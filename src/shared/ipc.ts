@@ -12,6 +12,7 @@ export const calls = {
   'pause.toggle': none,
   'app.quit': none,
   'app.openControl': z.object({ page: z.string().max(20).optional() }).optional(),
+  'session.open': none,
   'pill.interactive': z.boolean(),
   'pill.focus': z.boolean(),
   'camera.release': z.boolean(),
@@ -33,7 +34,6 @@ export const calls = {
   'models.cancel': id,
   'models.remove': id,
   'gaze.calibrate': z.object({ kind: z.enum(['full', 'touchup']), zones: z.array(z.enum(['tablet', 'paper', 'phone'])), name: z.string().max(40) }),
-  'gaze.zoneReady': none,
   'gaze.cancel': none,
   'gaze.useProfile': id,
   'gaze.removeProfile': id,
@@ -52,7 +52,7 @@ export const calls = {
   'audio.level': z.number().min(0).max(1),
   'audio.data': z.object({ pcm: z.instanceof(Float32Array), error: z.string().max(200).nullable() }),
   'model.result': z.object({ id: z.number(), ok: z.boolean(), text: z.string().max(8000), ms: z.number() }),
-  'model.status': z.object({ status: z.enum(['ready', 'failed']), detail: z.string().max(500) }),
+  'model.status': z.object({ status: z.enum(['hello', 'ready', 'failed']), detail: z.string().max(500) }),
   'sim.set': z.object({ key: z.string().max(40), value: z.union([z.number(), z.boolean(), z.string().max(200), z.null()]) }),
   'sim.run': z.string().max(60)
 } as const

@@ -1,0 +1,25 @@
+import type { GestureAction, GestureId, GuardMode, Place } from './settings'
+
+export const MODES: [GuardMode, string, string][] = [
+  ['nudge', 'Nudge', 'Only a reminder in the pill.'],
+  ['escalate', 'Escalate', 'Reminder, then dimming, then a cover.'],
+  ['adaptive', 'Adaptive', 'Like Escalate. Turns Hardcore after two strikes.'],
+  ['hardcore', 'Hardcore', 'Covers distractions at once.'],
+  ['custom', 'Custom', 'Your own steps and delays.']
+]
+export const modeName = (m: GuardMode) => MODES.find(([id]) => id === m)![1]
+export const PLACES: [Place, string][] = [['laptop', 'Laptop'], ['tablet', 'Tablet'], ['paper', 'Paper']]
+export const GESTURE_NAMES: Record<GestureId, [name: string, how: string]> = {
+  pinch: ['Pinch', 'Touch thumb and index finger. Hold to drag, twice for a double click.'],
+  middlePinch: ['Middle pinch', 'Touch thumb and middle finger.'],
+  scroll: ['Two fingers', 'Hold index and middle finger together and move them up or down.'],
+  swipeLeft: ['Swipe left', 'Move your open hand quickly to the left.'],
+  swipeRight: ['Swipe right', 'Move your open hand quickly to the right.'],
+  fist: ['Fist', 'Close your hand to freeze the cursor.'],
+  ringPinch: ['Ring pinch', 'Hold thumb and ring finger together, then point at an action.'],
+  twoHandZoom: ['Two hands', 'Pinch with both hands and pull them apart.']
+}
+export const ACTION_NAMES: Record<GestureAction, string> = {
+  click: 'Click', rightClick: 'Right click', middleClick: 'Middle click', scroll: 'Scroll', previousApp: 'Previous app', nextApp: 'Next app',
+  back: 'Back', forward: 'Forward', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'
+}

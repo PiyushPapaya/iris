@@ -4,6 +4,7 @@ import * as w from './api'
 import { mouseEvent, send } from './input'
 
 const text = Buffer.alloc(1024)
+const long = Buffer.alloc(65536)
 const small = Buffer.alloc(16)
 const rectBuf = Buffer.alloc(16)
 
@@ -18,8 +19,8 @@ function processPath(pid: number): string {
   let path = ''
   const h = w.OpenProcess(0x1000, false, pid)
   if (h) {
-    small.writeUInt32LE(512, 0)
-    if (w.QueryFullProcessImageNameW(h, 0, text, small)) path = text.toString('utf16le', 0, small.readUInt32LE(0) * 2)
+    small.writeUInt32LE(32767, 0)
+    if (w.QueryFullProcessImageNameW(h, 0, long, small)) path = long.toString('utf16le', 0, small.readUInt32LE(0) * 2)
     w.CloseHandle(h)
   }
   if (paths.size > 500) paths.clear()
@@ -89,8 +90,8 @@ export function listWindows(displays: Rect[], ownPids: Set<number>): WindowInfo[
       state: hwnd === front ? 'front' : minimized ? 'minimized' : visible > 0.2 ? 'visible' : 'covered',
       maximized: w.IsZoomed(hwnd)
     })
-    // See-through click-through layers (recorders, other overlays) hide nothing.
-    if (!minimized && (ex & 0x20) === 0) above.push(rect)
+    // Layered windows may be see-through, so they are not counted as hiding anything.
+    if (!minimized && (ex & 0x80000) === 0) above.push(rect)
   }
   return out
 }

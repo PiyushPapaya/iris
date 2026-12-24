@@ -13,6 +13,7 @@ export class ModelHost {
   detail = ''
   private win: BrowserWindow | null = null
   private waiting = new Map<number, (r: ModelResult) => void>()
+  private modelId = ''
   private nextId = 1
   private crashes: number[] = []
 
@@ -35,6 +36,7 @@ export class ModelHost {
   start(id: string): void {
     if (this.win) return
     this.set('starting', 'Loading the model')
+    this.modelId = id
     const win = this.create()
     this.win = win
     win.webContents.on('render-process-gone', (_e, d) => this.crashed(win, id, d.reason))
@@ -44,7 +46,6 @@ export class ModelHost {
       } catch {
         // The process may already be gone; the crash handler deals with that.
       }
-      win.webContents.send('model.load', { kind: this.kind, id })
     })
   }
 
@@ -60,7 +61,11 @@ export class ModelHost {
     }
   }
 
-  onStatus(s: 'ready' | 'failed', detail: string): void {
+  onStatus(s: 'hello' | 'ready' | 'failed', detail: string): void {
+    if (s === 'hello') {
+      this.win?.webContents.send('model.load', { kind: this.kind, id: this.modelId })
+      return
+    }
     if (s === 'failed') this.stop()
     this.set(s, detail)
   }

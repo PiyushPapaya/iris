@@ -1,0 +1,366 @@
+import { animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { EXIT_PHRASE } from '../../shared/app'
+import { modeName, MODES, PLACES } from '../../shared/labels'
+import { pillKind } from '../../shared/pill'
+import type { GuardMode, Place, Preset } from '../../shared/settings'
+import type { SessionRecord, UiState } from '../../shared/state'
+import { call, clock, set, span, useUi } from '../store'
+import { Segment, Select } from '../ui/controls'
+import { DotField } from '../ui/DotField'
+import { Glyph } from '../ui/Glyph'
+import { figure, STRIP, type Look } from './figures'
+import { Timeline } from './Timeline'
+
+type View = 'idle' | 'session' | 'checking' | 'gaze' | 'hand' | 'lips' | 'nudge' | 'ask' | 'hover' | 'start' | 'exit' | 'finish' | 'report'
+const SIZE: Record<View, [w: number, h: number]> = {
+  idle: [120, 10], session: [220, 36], checking: [220, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [440, 56],
+  hover: [420, 220], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 356]
+}
+const PANELS: View[] = ['hover', 'start', 'exit', 'finish', 'report']
+
+/** Flush with the screen edge: the upper corners curve outwards into it, the lower ones are round. */
+function outline(w: number, h: number): string {
+  const f = Math.min(12, h * 0.4)
+  const r = Math.min(28, h - f, w / 2)
+  const l = STRIP.width / 2 - w / 2
+  const e = STRIP.width / 2 + w / 2
+  return `M${l - f} 0A${f} ${f} 0 0 1 ${l} ${f}V${h - r}A${r} ${r} 0 0 0 ${l + r} ${h}H${e - r}A${r} ${r} 0 0 0 ${e} ${h - r}V${f}A${f} ${f} 0 0 1 ${e + f} 0Z`
+}
+
+export function Pill() {
+  const s = useUi()
+  const g = s.session
+  const [panel, setPanel] = useState<'start' | 'exit' | null>(null)
+  const [hover, setHover] = useState(false)
+  const [quiet, setQuiet] = useState(false)
+  const [shift, setShift] = useState(0)
+
+  const kind = pillKind(s)
+  const view: View =
+    panel === 'start' && !g ? 'start'
+    : g?.phase === 'asking' ? 'finish'
+    : s.report && !g ? 'report'
+    : panel === 'exit' && g ? 'exit'
+    : kind === 'nudge' ? (g?.question ? 'ask' : 'nudge')
+    : hover ? 'hover'
+    : kind === 'session' && s.judge.checking ? 'checking'
+    : kind
+  const [w, h] = SIZE[view]
+  const hidden = s.suspended === 'fullscreen' && !g?.block
+
+  const mw = useMotionValue(w)
+  const mh = useMotionValue(h)
+  const d = useTransform([mw, mh], ([a, b]) => outline(a as number, b as number))
+  useEffect(() => {
+    const spring = s.reducedMotion ? { duration: 0 } : { type: 'spring' as const, visualDuration: PANELS.includes(view) ? 0.34 : 0.28, bounce: 0 }
+    const a = [animate(mw, w, spring), animate(mh, h, spring)]
+    return () => a.forEach((x) => x.stop())
+  }, [w, h, view, s.reducedMotion, mw, mh])
+
+  // Clicks only land on the black shape; everything around it belongs to the desktop.
+  const on = useRef(false)
+  useEffect(() => {
+    let leave: ReturnType<typeof setTimeout> | undefined
+    const inside = (x: number, y: number) => !hidden && Math.abs(x - STRIP.width / 2) <= Math.max(mw.get(), 120) / 2 && y <= Math.max(mh.get(), 14)
+    const update = (now: boolean) => {
+      if (now === on.current) return
+      on.current = now
+      void call('pill.interactive', now)
+      clearTimeout(leave)
+      if (now) setHover(true)
+      // A slip over the edge does not close the panel.
+      else leave = setTimeout(() => setHover(false), 220)
+    }
+    const move = (e: MouseEvent) => update(inside(e.clientX, e.clientY))
+    const out = () => update(false)
+    window.addEventListener('mousemove', move)
+    document.addEventListener('mouseleave', out)
+    if (hidden) update(false)
+    return () => {
+      window.removeEventListener('mousemove', move)
+      document.removeEventListener('mouseleave', out)
+      clearTimeout(leave)
+    }
+  }, [hidden, mw, mh])
+
+  // Panels with a text field need the keyboard. The pill gives it back when they close.
+  const typing = view === 'start' || view === 'exit'
+  useEffect(() => {
+    if (!typing) return
+    void call('pill.focus', true)
+    return () => void call('pill.focus', false)
+  }, [typing])
+  useEffect(() => window.iris.on('nav', (to: string) => to === 'start' && setPanel('start')), [])
+  useEffect(() => {
+    if (g) setPanel((p) => (p === 'start' ? null : p))
+    else setPanel((p) => (p === 'exit' ? null : p))
+  }, [g === null]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setPanel(null)
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [])
+
+  // Kind to OLED panels: rest dimmer, and move by a pixel now and then.
+  useEffect(() => {
+    setQuiet(false)
+    if (view !== 'idle') return
+    const t = setTimeout(() => setQuiet(true), 20_000)
+    return () => clearTimeout(t)
+  }, [view])
+  useEffect(() => {
+    const t = setInterval(() => setShift((x) => (x === 1 ? -1 : x + 1)), 180_000)
+    return () => clearInterval(t)
+  }, [])
+
+  const fig = useMemo(() => {
+    const left = -w / 2
+    const looks: Record<View, [Look, number, number, number?]> = {
+      idle: ['idle', 0, 5], session: ['shield', left + 28, 18], checking: ['checking', left + 28, 18], gaze: ['eye', 0, 18], hand: [s.air.frozen ? 'frozen' : 'hand', 0, 19],
+      lips: s.lips.phase === 'whisper' ? ['whisper', 0, 18] : s.lips.phase === 'transcribing' ? ['writing', left + 28, 18] : s.lips.phase === 'listening' && !s.lips.text ? ['wave', 0, 18] : ['lips', left + 34, 18],
+      nudge: [g ? 'alert' : 'plain', left + 28, 28], ask: ['shield', left + 30, 28],
+      hover: g ? ['shield', left + 42, 40, 2.6] : ['eye', left + 41, 40, 2.2], start: ['shield', left + 42, 44, 2.6], exit: ['shield', left + 42, 38, 2.6], finish: ['shield', left + 42, 38, 2.6], report: ['shield', left + 42, 40, 2.6]
+    }
+    const [look, x, y, pitch] = looks[view]
+    const cam = view === 'idle' ? { x: 0, y: 5 } : { x: w / 2 - 16, y: PANELS.includes(view) ? 16 : h / 2 }
+    return figure(look, x, y, { on: s.camera === 'on' || s.camera === 'covered', ...cam }, pitch)
+  }, [view, w, h, s.air.frozen, s.lips.phase, s.lips.text === '', s.camera, g === null]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (hidden) return null
+  return (
+    <div className="pill" style={{ transform: `translateX(${shift}px)` }} data-view={view}>
+      <svg className="shape" width={STRIP.width} height={560} aria-hidden="true"><motion.path d={d} fill="#000" /></svg>
+      <motion.div className="clip" style={{ width: mw, height: mh, x: '-50%' }}>
+        <Face key={view} view={view} size={[w, h]} still={s.reducedMotion}>
+          {view === 'start' ? <Start s={s} close={() => setPanel(null)} />
+          : view === 'hover' ? <Hover s={s} open={setPanel} />
+          : view === 'exit' ? <Exit s={s} close={() => setPanel(null)} />
+          : view === 'finish' ? <Finish />
+          : view === 'report' && s.report ? <Report r={s.report} again={() => { void call('session.closeReport'); setPanel('start') }} />
+          : view === 'nudge' || view === 'ask' ? <Nudge s={s} />
+          : view === 'lips' ? <Lips s={s} />
+          : (view === 'session' || view === 'checking') && g ? <Session g={g} />
+          : null}
+        </Face>
+      </motion.div>
+      <DotField className="dots" figure={fig} width={STRIP.width} height={STRIP.height} pitch={1} radius={1} style={{ opacity: quiet ? 0.45 : 1, transition: 'opacity 600ms ease' }} />
+    </div>
+  )
+}
+
+/** Content appears once the shape has room for it. */
+function Face({ size: [w, h], view, still, children }: { size: [number, number]; view: View; still: boolean; children: ReactNode }) {
+  return (
+    <div className="face" style={{ width: w, height: h }}>
+      <motion.div style={{ height: '100%' }} initial={{ opacity: 0, y: still || !PANELS.includes(view) ? 0 : -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, delay: still ? 0 : 0.09, ease: [0.23, 1, 0.32, 1] }}>{children}</motion.div>
+    </div>
+  )
+}
+
+type G = NonNullable<UiState['session']>
+const stateWord = (g: G) => (g.phase === 'break' ? 'Break' : g.state === 'AWAY' ? 'Away' : '')
+
+function Session({ g }: { g: G }) {
+  return (
+    <div className="row" style={{ height: 36, padding: '0 28px 0 52px' }}>
+      <span className="grow dim cut" style={{ fontSize: 12 }}>{stateWord(g)}</span>
+      <span style={{ fontWeight: 500 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining)}</span>
+      <div className="progress"><i style={{ transform: `scaleX(${g.total ? 1 - g.remaining / g.total : 0})` }} /></div>
+    </div>
+  )
+}
+
+function Lips({ s }: { s: UiState }) {
+  if (s.lips.phase === 'whisper' || !(s.lips.text || s.lips.phase === 'transcribing')) return <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
+  return <div className="cut" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: s.lips.phase === 'listening' ? 0.6 : 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
+}
+
+function useSeconds(since: number | null): number {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (since === null) return
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [since])
+  return since === null ? 0 : Math.max(0, Math.round((now - since) / 1000))
+}
+
+function Nudge({ s }: { s: UiState }) {
+  const g = s.session
+  const seconds = useSeconds(g?.reason?.since ?? null)
+  if (g?.question) return (
+    <div className="row" style={{ height: 56, padding: '0 32px 0 56px' }}>
+      <span className="grow" style={{ fontSize: 14, lineHeight: '18px' }}>{g.question.text}</span>
+      {g.question.options.map((o, i) => <button key={o} className={i === 0 ? 'btn main' : 'btn'} onClick={() => void call('session.answer', o)}>{o}</button>)}
+    </div>
+  )
+  if (g && g.step !== 'none' && g.reason) return (
+    <div className="row" style={{ height: 56, padding: '0 32px 0 52px' }}>
+      <div className="grow" role="status">
+        <div className="cut">{g.reason.text}{seconds > 0 && seconds < 600 ? `, ${seconds} seconds` : ''}</div>
+        <button className="link" onClick={() => void call('session.wrong')}>That was wrong</button>
+      </div>
+      <button className="btn main" onClick={() => void call('session.backToWork')}>Back to work</button>
+    </div>
+  )
+  return <div className="cut" role="status" style={{ height: 56, lineHeight: '56px', padding: g ? '0 32px 0 52px' : '0 32px', textAlign: g ? 'left' : 'center' }}>{g?.notice ?? s.hint}</div>
+}
+
+function Hover({ s, open }: { s: UiState; open: (p: 'start' | 'exit') => void }) {
+  const g = s.session
+  const toggles = [['guard', 'Guard'], ['air', 'Air'], ['gaze', 'Gaze'], ['lips', 'Lips']] as const
+  const end = () => (g?.effectiveMode === 'hardcore' ? open('exit') : void call('session.end', { phrase: '' }))
+  const preset = s.settings.guard.presets[0]
+  return (
+    <div style={{ padding: '20px 24px 18px', height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div className="row" style={{ height: 40, paddingLeft: 44, paddingRight: 12 }}>
+        <div className="grow">
+          <div className="cut" style={{ fontSize: 17, lineHeight: '22px', fontWeight: 500 }}>{g ? g.goal : s.paused ? 'Control is paused' : 'No session'}</div>
+          <small className="cut" style={{ display: 'block' }}>{g ? `${modeName(g.effectiveMode === 'hardcore' ? 'hardcore' : g.mode)}${g.strikes ? `, ${g.strikes} ${g.strikes === 1 ? 'strike' : 'strikes'}` : ''}` : `${span(s.today.focused)} focused today`}</small>
+        </div>
+        {g && <span className="big" style={{ fontSize: 34 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining)}</span>}
+      </div>
+      <div className="row" style={{ marginTop: 16 }}>
+        {g ? <>
+          {g.phase === 'break' ? <button className="btn main" onClick={() => void call('session.endBreak')}>End break</button>
+          : <button className="btn" disabled={g.breaksLeft === 0} onClick={() => void call('session.break')}>Take a break</button>}
+          {g.effectiveMode !== 'hardcore' && <button className="btn" onClick={() => void call('session.setMode', 'hardcore')}>Go hardcore</button>}
+          <button className="btn" onClick={end}>End</button>
+        </> : <>
+          <button className="btn main" disabled={!s.settings.features.guard} onClick={() => open('start')}>Start session</button>
+          {preset && s.settings.features.guard && <button className="btn cut" title={`${preset.goal}, ${preset.minutes} min`} onClick={() => void call('session.start', preset)}>{preset.goal}, {preset.minutes} min</button>}
+        </>}
+      </div>
+      <div className="row" style={{ marginTop: 'auto', justifyContent: 'space-between' }}>
+        {toggles.map(([id, name]) => (
+          <button key={id} className="link" role="switch" aria-checked={s.settings.features[id]} aria-label={name} disabled={id === 'guard' && g !== null} style={{ display: 'grid', justifyItems: 'center', gap: 4, width: 56 }} onClick={() => set(`features.${id}`, !s.settings.features[id])}>
+            <Glyph id={id} pitch={2} width={40} height={26} off={!s.settings.features[id]} />
+            <span style={{ color: s.settings.features[id] ? '#fff' : undefined }}>{name}</span>
+          </button>
+        ))}
+        <div style={{ display: 'grid', gap: 6, justifyItems: 'end', width: 112 }}>
+          <button className="link" onClick={() => void call('app.openControl')}>Settings</button>
+          <button className="link" onClick={() => void call('camera.release', !s.cameraReleased)}>{s.cameraReleased ? 'Use camera again' : 'Release camera'}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Start({ s, close }: { s: UiState; close: () => void }) {
+  const last = s.settings.guard.presets[0]
+  const [goal, setGoal] = useState('')
+  const [minutes, setMinutes] = useState(last?.minutes ?? 50)
+  const [places, setPlaces] = useState<Place[]>(last?.places ?? ['laptop'])
+  const [mode, setMode] = useState<GuardMode>(s.settings.guard.mode)
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    const t = setTimeout(() => field.current?.focus(), 60)
+    return () => clearTimeout(t)
+  }, [])
+  const start = (p: Preset) => {
+    void call('session.start', p)
+    close()
+  }
+  const toggle = (p: Place) => setPlaces((x) => (x.includes(p) ? (x.length > 1 ? x.filter((y) => y !== p) : x) : [...x, p]))
+  const ready = goal.trim().length > 0 && minutes >= 1
+  return (
+    <form style={{ padding: '22px 24px 0 24px' }} onSubmit={(e) => { e.preventDefault(); if (ready) start({ goal: goal.trim(), minutes, mode, places }) }}>
+      <div style={{ paddingLeft: 44, paddingRight: 16 }}>
+        <input ref={field} className="goal-input" aria-label="What will you finish?" placeholder="What will you finish?" maxLength={200} value={goal} onChange={(e) => setGoal(e.target.value)} />
+      </div>
+      <div className="row" style={{ marginTop: 20, justifyContent: 'space-between' }}>
+        <div className="row" style={{ gap: 4 }}>
+          <Segment label="Duration" value={minutes} options={[[25, '25'], [50, '50'], [90, '90']]} onChange={setMinutes} />
+          <input className="field" type="number" aria-label="Minutes" min={1} max={480} value={minutes || ''} style={{ width: 62 }} onChange={(e) => setMinutes(Math.min(480, Math.max(0, Math.round(Number(e.target.value)))))} />
+          <span className="dim">min</span>
+        </div>
+        <div className="seg" role="group" aria-label="Place">
+          {PLACES.map(([id, name]) => <button key={id} type="button" aria-pressed={places.includes(id)} onClick={() => toggle(id)}>{name}</button>)}
+        </div>
+        <Select label="Strictness" value={mode} options={MODES.map(([id, name]) => [id, name])} onChange={setMode} />
+      </div>
+      <div className="row" style={{ marginTop: 24, height: 32 }}>
+        <div className="grow row" style={{ gap: 16, overflow: 'hidden' }}>
+          {s.settings.guard.presets.slice(0, 3).map((p) => <button key={p.goal} type="button" className="link cut" style={{ maxWidth: 160 }} title={`Start again: ${p.goal}`} onClick={() => start(p)}>{p.goal}</button>)}
+        </div>
+        <button type="button" className="btn" style={{ background: 'none' }} onClick={close}>Cancel</button>
+        <button className="btn main" disabled={!ready}>Start</button>
+      </div>
+    </form>
+  )
+}
+
+function Exit({ s, close }: { s: UiState; close: () => void }) {
+  const [held, setHeld] = useState(false)
+  const [down, setDown] = useState(false)
+  const [phrase, setPhrase] = useState('')
+  const [no, setNo] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const release = () => {
+    clearTimeout(timer.current)
+    setDown(false)
+    void call('session.holdExit', false)
+  }
+  const press = () => {
+    setDown(true)
+    void call('session.holdExit', true)
+    timer.current = setTimeout(() => { release(); setHeld(true) }, 10_100)
+  }
+  return (
+    <div style={{ padding: '18px 24px' }}>
+      <div style={{ paddingLeft: 44 }}>
+        <h2>End this session early</h2>
+        <small>{s.session?.goal}</small>
+      </div>
+      {held ? (
+        <form className="row" style={{ marginTop: 28 }} onSubmit={async (e) => { e.preventDefault(); if (await call('session.end', { phrase })) close(); else setNo(true) }}>
+          <input className="field grow" autoFocus aria-label={`Type: ${EXIT_PHRASE}`} placeholder={EXIT_PHRASE} value={phrase} onChange={(e) => { setPhrase(e.target.value); setNo(false) }} style={{ height: 40, borderRadius: 20, borderColor: no ? '#fff' : undefined }} />
+          <button className="btn tall main" disabled={phrase.trim() !== EXIT_PHRASE}>End session</button>
+        </form>
+      ) : (
+        <div className="row" style={{ marginTop: 28 }}>
+          <button className="btn tall grow" style={{ position: 'relative', overflow: 'hidden' }} onPointerDown={press} onPointerUp={release} onPointerLeave={() => down && release()}>
+            <span style={{ position: 'absolute', inset: 0, background: 'rgba(255,255,255,.24)', transformOrigin: 'left', transform: `scaleX(${down ? 1 : 0})`, transition: down ? 'transform 10s linear' : 'transform 200ms var(--out)' }} />
+            <span style={{ position: 'relative' }}>Hold for 10 seconds</span>
+          </button>
+          <button className="btn tall main" onClick={close}>Keep going</button>
+        </div>
+      )}
+      <small style={{ display: 'block', marginTop: 12 }}>{held ? `Type "${EXIT_PHRASE}"` : 'Then type one sentence.'}</small>
+    </div>
+  )
+}
+
+function Finish() {
+  return (
+    <div style={{ padding: '18px 24px' }}>
+      <div style={{ paddingLeft: 44, height: 40, display: 'flex', alignItems: 'center' }}><h2>Did you finish it?</h2></div>
+      <div className="row" style={{ marginTop: 20 }}>
+        {(['yes', 'partly', 'no'] as const).map((a) => <button key={a} className="btn tall grow" onClick={() => void call('session.finish', a)}>{a === 'yes' ? 'Yes' : a === 'partly' ? 'Partly' : 'No'}</button>)}
+      </div>
+    </div>
+  )
+}
+
+function Report({ r, again }: { r: SessionRecord; again: () => void }) {
+  const strikes = r.strikes.filter((x) => !x.wrong).length
+  const numbers: [string, string][] = [[span(r.focused), 'Focused'], [span(r.longest), 'Longest streak'], [String(strikes), strikes === 1 ? 'Strike' : 'Strikes']]
+  return (
+    <div style={{ padding: '20px 24px 24px', height: '100%', display: 'flex', flexDirection: 'column' }}>
+      <div style={{ paddingLeft: 44, paddingRight: 20, height: 44 }}>
+        <h2 className="cut">{r.goal}</h2>
+        <small>{r.finished === 'yes' ? 'Finished' : r.finished === 'partly' ? 'Partly finished' : 'Not finished'}{r.early ? ', ended early' : ''}</small>
+      </div>
+      <Timeline minutes={r.minutes} width={592} />
+      <div className="row" style={{ gap: 40, marginTop: 'auto' }}>
+        {numbers.map(([n, label]) => <div key={label}><div className="big" style={{ fontSize: 34, lineHeight: '40px', whiteSpace: 'nowrap' }}>{n}</div><small>{label}</small></div>)}
+      </div>
+      <div className="row" style={{ marginTop: 28, justifyContent: 'flex-end' }}>
+        <button className="btn" onClick={() => void call('session.closeReport')}>Close</button>
+        <button className="btn main" onClick={again}>Next session</button>
+      </div>
+    </div>
+  )
+}

@@ -13,6 +13,8 @@ export interface WindowInfo {
   /** Share of the window that nothing else covers, 0 to 1. */
   visible: number
   maximized: boolean
+  /** Set when the browser itself reports a private window. */
+  private?: boolean
 }
 export interface TabInfo { domain: string; path: string }
 
@@ -32,7 +34,8 @@ export interface Classified {
 
 export const BROWSERS = new Set(['zen.exe', 'firefox.exe', 'librewolf.exe', 'waterfox.exe', 'brave.exe', 'chrome.exe', 'msedge.exe', 'vivaldi.exe', 'opera.exe', 'arc.exe'])
 const BROWSER_SUFFIX = /\s[-—–]\s(zen browser|zen|mozilla firefox|firefox|brave|google chrome|microsoft\W*edge|vivaldi|opera|arc|librewolf)( private browsing)?$/i
-const PRIVATE = /(private browsing|privater modus|inprivate|incognito|inkognito|\(private\)|\(privat\))/i
+/** English, German, French, Spanish, Italian, Dutch and Portuguese browser wording. */
+export const PRIVATE = /(private browsing|privater modus|inprivate|incognito|inkognito|navigation privée|navegación privada|navigazione anonima|navigazione in incognito|privénavigatie|navegação privativa|anônima|\(private\)|\(privat\)|\(privé\))/i
 const BANKING = /\b(online[- ]?banking|sparkasse|comdirect|commerzbank|deutsche bank|dkb|ing-diba|volksbank|n26|paypal|trade republic|revolut)\b/i
 
 export function pageTitle(title: string): string {
@@ -45,7 +48,7 @@ export function siteOf(title: string): string {
   return (parts[parts.length - 1] ?? '').trim().toLowerCase()
 }
 
-export const isPrivateWindow = (w: { process: string; title: string }) => BROWSERS.has(w.process) && PRIVATE.test(w.title)
+export const isPrivateWindow = (w: { process: string; title: string; private?: boolean }) => w.private === true || (BROWSERS.has(w.process) && PRIVATE.test(w.title))
 
 export function isExcluded(w: { process: string; title: string }, exclusions: string[]): boolean {
   const t = w.title.toLowerCase()

@@ -1,1 +1,798 @@
-export {}
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron'
+import { rm, writeFile } from 'node:fs/promises'
+import { join, sep } from 'node:path'
+import { calibrate } from '../engine/gaze'
+import { APP_ID, APP_NAME } from '../shared/app'
+import { allowed, calls, type CallArg, type CallName, type WindowRole } from '../shared/ipc'
+import { pillKind } from '../shared/pill'
+import { migrateSettings, type Action, type Settings } from '../shared/settings'
+import type { VisionFrame } from '../shared/signals'
+import type { BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
+import { runAction, type IrisFn } from './actions'
+import { AirController } from './air/controller'
+import { Bridge, newToken } from './bridge'
+import { emptyLive, type Core } from './core'
+import { GazeController } from './gaze/controller'
+import { focusedToday, GuardController } from './guard/controller'
+import { classify } from './guard/rules'
+import { captureScreens } from './judge/capture'
+import { LocalJudge } from './judge/judge'
+import { ModelHost } from './models/host'
+import { download, isInstalled, MODELS } from './models/store'
+import { registerScheme, setupSession, type Roots } from './protocol'
+import { Simulator } from './sim/sim'
+import { SpeechController } from './speech/controller'
+import { Store } from './store'
+import { pillBounds, WindowFactory } from './ui/windows'
+import { applyFrame, VisionController } from './vision/controller'
+import { realActuator, RecordingActuator, type Actuator } from './win32/actuator'
+import { rectToDip, type DisplayMap } from './win32/coords'
+import { watchPhysical } from './win32/physical'
+import { exclusiveFullscreen, frameOf, idleMs, isProtected, keyDown, listWindows, pixelsPerCm } from './win32/windows'
+
+const argv = process.argv
+const SIM = argv.includes('--sim') || process.env['IRIS_SIM'] === '1'
+/** Lets design reviews take screenshots of Iris. Never on by default. */
+const CAPTURE_ALLOWED = argv.includes('--allow-capture') || process.env['IRIS_ALLOW_CAPTURE'] === '1'
+
+app.setAppUserModelId(APP_ID)
+app.setName(APP_NAME)
+const dataDir = join(app.getPath('appData'), APP_NAME)
+app.setPath('userData', process.env['IRIS_DATA'] ?? (SIM ? `${dataDir}-sim` : dataDir))
+registerScheme()
+// Without this Chromium stops painting covered transparent windows and slows the hidden camera window.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+app.on('window-all-closed', () => {})
+
+if (!app.requestSingleInstanceLock()) app.exit(0)
+else void app.whenReady().then(main)
+
+function main(): void {
+  const devUrl = process.env['ELECTRON_RENDERER_URL'] ?? null
+  const res = app.isPackaged ? join(process.resourcesPath, 'res') : join(__dirname, '../../resources')
+  const art = app.isPackaged ? join(process.resourcesPath, 'art') : join(__dirname, '../../build')
+  const modelsDir = join(dataDir, 'models')
+  const roots: Roots = { app: join(__dirname, '../renderer'), res, models: modelsDir }
+  setupSession(roots, devUrl)
+
+  const store = new Store(app.getPath('userData'))
+  const windows = new WindowFactory(devUrl, join(art, 'icon.ico'), !CAPTURE_ALLOWED)
+
+  // Core --------------------------------------------------------------------
+
+  const readDisplays = (): DisplayMap[] => {
+    const primary = screen.getPrimaryDisplay().id
+    return screen.getAllDisplays().sort((a, b) => Number(b.id === primary) - Number(a.id === primary)).map((d) => {
+      const o = screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y })
+      return { id: d.id, dip: d.bounds, scale: d.scaleFactor, physical: { x: o.x, y: o.y, width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) } }
+    })
+  }
+  const settings = store.settings()
+  if (SIM) {
+    settings.general.setupDone = true
+    settings.general.developer = true
+    settings.devices.cameraAllowed = true
+    settings.guard.screenChecks = true
+    settings.features = { guard: true, air: true, gaze: true, lips: true }
+  }
+  let displays = readDisplays()
+  const sim = SIM ? new Simulator(() => core.displays[0]!) : null
+  const recorder = new RecordingActuator({ x: displays[0]!.physical.width / 2, y: displays[0]!.physical.height / 2 })
+  const actuator: Actuator = sim
+    ? Object.assign(recorder, { focus: (h: number) => (sim.focus(h), recorder.log.push(`focus ${h}`), true), minimize: (h: number) => (sim.minimize(h), recorder.log.push(`minimize ${h}`), true) })
+    : realActuator
+
+  let timeShift = 0
+  let hintTimer: ReturnType<typeof setTimeout> | undefined
+  const state: UiState = {
+    settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null },
+    gaze: { calibrated: false, errorCm: null, profiles: [], touchUp: false, zones: [] }, calibration: null,
+    lips: { phase: 'idle', text: '' }, training: null, lipStats: { counts: {}, report: [], similar: [] },
+    judge: { status: 'off', detail: '', checking: false, log: [] },
+    models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
+    session: null, report: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, hotkeyProblems: [], hint: null
+  }
+  const core: Core = {
+    settings, state, live: emptyLive(), actuator, displays, windows: [], front: null, lastPhysical: 0, lastKey: 0,
+    now: () => Date.now() + timeShift,
+    idleMs: () => (sim ? (sim.input.idle ? 600_000 : 0) : idleMs()),
+    changed: () => {
+      dirty = true
+    },
+    hint: (text) => {
+      state.hint = text
+      clearTimeout(hintTimer)
+      hintTimer = setTimeout(() => {
+        state.hint = null
+        dirty = true
+      }, 3500)
+      dirty = true
+    }
+  }
+  let dirty = true
+
+  // Windows -----------------------------------------------------------------
+
+  const overlayJson = new Map<number, string>()
+  const cursorJson = new Map<number, string>()
+
+  let pill = windows.pill()
+  let overlays = new Map<number, BrowserWindow>()
+  let blockers: BrowserWindow[] = []
+  const blockerAt = new WeakMap<BrowserWindow, string>()
+  let control: BrowserWindow | null = null
+  let calibration: BrowserWindow | null = null
+  const dev = SIM && !argv.includes('--no-dev') ? windows.dev() : null
+
+  const revive = (win: BrowserWindow, again: () => void) => win.webContents.on('render-process-gone', () => {
+    if (!win.isDestroyed()) win.destroy()
+    if (!quitting) setTimeout(again, 500)
+  })
+  const makePill = () => {
+    pill = windows.pill()
+    revive(pill, makePill)
+    watchInput()
+  }
+  revive(pill, makePill)
+
+  const layOut = () => {
+    displays = core.displays = readDisplays()
+    if (!pill.isDestroyed()) windows.place(pill, pillBounds())
+    for (const o of overlays.values()) if (!o.isDestroyed()) o.destroy()
+    for (const b of blockers) if (!b.isDestroyed()) b.destroy()
+    blockers = []
+    overlays = new Map(displays.map((d) => {
+      const win = windows.overlay(d.dip)
+      revive(win, layOut)
+      // A fresh page has seen nothing yet.
+      win.webContents.on('did-finish-load', () => {
+        overlayJson.delete(d.id)
+        cursorJson.delete(d.id)
+      })
+      return [d.id, win]
+    }))
+    dirty = true
+  }
+  layOut()
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', layOut)
+
+  const openControl = (page?: string) => {
+    if (!control || control.isDestroyed()) {
+      control = windows.control()
+      const win = control
+      win.on('closed', () => {
+        if (control === win) control = null
+        state.air.practice = false
+        air.sync()
+      })
+      if (page) win.webContents.once('did-finish-load', () => setTimeout(() => !win.isDestroyed() && win.webContents.send('nav', page), 200))
+    } else {
+      if (control.isMinimized()) control.restore()
+      control.show()
+      control.focus()
+      if (page) control.webContents.send('nav', page)
+    }
+  }
+
+  // Features ----------------------------------------------------------------
+
+  const saveSettings = () => {
+    if (!SIM) store.saveSettings(settings)
+    dirty = true
+  }
+  const judgeHost = new ModelHost('judge', () => windows.hidden('model'), () => {
+    if (!sim) Object.assign(state.judge, { status: judgeHost.status, detail: judgeHost.detail })
+    dirty = true
+  }, 20_000)
+  const whisperHost = new ModelHost('whisper', () => windows.hidden('model'), () => (dirty = true), 60_000)
+  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings)
+  const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
+
+  const vision = new VisionController(core, () => windows.hidden('vision'), () => {
+    const f = settings.features
+    const session = guard.engine.checking && f.guard
+    const airOn = !state.paused && !state.suspended && (f.air || state.air.practice)
+    const gazeOn = f.gaze && !state.paused && !state.suspended
+    const lipsOn = speech.listening || state.training !== null || speech.watching
+    return {
+      face: state.calibration || lipsOn ? 30 : gazeOn ? 20 : session || airOn ? 5 : 0,
+      hands: airOn || speech.needsHands ? 30 : 0,
+      phone: session ? 1.5 : 0
+    }
+  }, () => micOn)
+  let micOn = false
+
+  const runIris = (fn: IrisFn, target: number | null) => {
+    const hwnd = target ?? core.front?.hwnd ?? null
+    switch (fn) {
+      case 'startSession': return void pill.webContents.send('nav', 'start')
+      case 'takeBreak': return void (guard.engine.takeBreak() ? guard.publish() : core.hint('No break left right now'))
+      case 'pause': return togglePause()
+      case 'openControl': return openControl()
+      case 'minimize': return void (hwnd !== null && actuator.minimize(hwnd))
+      case 'scrollDown':
+      case 'scrollUp': {
+        if (target !== null && target !== core.front?.hwnd) actuator.focus(target)
+        return actuator.wheel(fn === 'scrollDown' ? -480 : 480)
+      }
+    }
+  }
+  const run = (a: Action, target: number | null = null) => runAction(core, a, runIris, target)
+
+  const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm())
+  const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), () => (sim ? 50 : pixelsPerCm() / core.displays[0]!.scale), (on) => {
+    if (on) {
+      calibration?.destroy()
+      calibration = windows.calibration(core.displays[0]!.dip)
+    } else {
+      calibration?.destroy()
+      calibration = null
+    }
+  })
+  const speech: SpeechController = new SpeechController(core, store, whisperHost, {
+    start: () => {
+      micOn = true
+      vision.send('audio.record', { on: true, deviceId: settings.devices.micId })
+    },
+    stop: () => {
+      micOn = false
+      vision.send('audio.record', { on: false, deviceId: settings.devices.micId })
+    }
+  }, () => installed(settings.dictation.modelId), (a) => run(a, gaze.lookedAt))
+  const bridge = new Bridge((t) => guard.onTab(t), (on) => {
+    state.bridge.connected = on
+    dirty = true
+  })
+
+  if (sim) {
+    gaze.install(calibrate(sim.profile(50, core.now())))
+    speech.install(sim.templates())
+    state.camera = 'on'
+    state.judge.status = 'ready'
+  }
+
+  const syncJudge = () => {
+    if (sim) return
+    const wanted = settings.guard.screenChecks && settings.features.guard && guard.engine.running
+    if (!settings.guard.screenChecks) state.judge.status = 'off'
+    else if (!installed(settings.guard.modelId)) state.judge.status = 'noModel'
+    // The model only takes up memory while a session runs.
+    if (wanted && installed(settings.guard.modelId)) {
+      if (judgeHost.status === 'off') judgeHost.start(settings.guard.modelId)
+    } else if (judgeHost.status !== 'off') judgeHost.stop()
+  }
+  let bridgeKey = ''
+  const syncBridge = () => {
+    const b = settings.bridge
+    const key = `${b.enabled}|${b.port}|${b.token}`
+    if (key === bridgeKey) return
+    bridgeKey = key
+    if (b.enabled && b.token) bridge.start(b.port, b.token)
+    else bridge.stop()
+  }
+  const syncAll = () => {
+    state.reducedMotion = settings.general.reducedMotion || systemPreferences.getAnimationSettings().prefersReducedMotion
+    guard.sync()
+    air.sync()
+    syncJudge()
+    syncBridge()
+    vision.sync()
+    if (!settings.features.lips) speech.abort()
+    if (!settings.features.gaze) gaze.clear()
+    if (!SIM && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.general.startWithWindows })
+    dirty = true
+  }
+
+  const refreshModels = async () => {
+    for (const m of MODELS) state.models.find((x) => x.id === m.id)!.installed = await isInstalled(modelsDir, m)
+    syncJudge()
+    dirty = true
+  }
+
+  // Emergency exits ---------------------------------------------------------
+
+  let quitting = false
+  const quit = () => {
+    if (quitting) return
+    quitting = true
+    try {
+      air.stop()
+      speech.abort()
+      // Everything visible goes first, so nothing stays on screen if the rest is slow.
+      for (const w of BrowserWindow.getAllWindows()) w.destroy()
+      bridge.stop()
+    } finally {
+      app.exit(0)
+    }
+  }
+  const togglePause = () => {
+    state.paused = !state.paused
+    air.sync()
+    gaze.clear()
+    if (state.paused) {
+      speech.abort()
+      if (state.calibration) gaze.cancel()
+    }
+    vision.sync()
+    dirty = true
+    flush()
+  }
+
+  const PAUSE = 'Ctrl+Alt+Space'
+  const QUIT = 'Ctrl+Alt+Shift+Q'
+  const held = { lips: false, dictate: false }
+  const shortcutKeys = (a: string) => a.split('+').map((k) => ({ ctrl: 0x11, alt: 0x12, shift: 0x10, space: 0x20 })[k.toLowerCase()] ?? k.toUpperCase().charCodeAt(0))
+  const register = () => {
+    globalShortcut.unregisterAll()
+    const bad: string[] = []
+    const bind = (keys: string, fn: () => void) => {
+      try {
+        if (!globalShortcut.register(keys, fn)) bad.push(keys)
+      } catch {
+        bad.push(keys)
+      }
+    }
+    bind(PAUSE, togglePause)
+    bind(QUIT, quit)
+    bind(settings.hotkeys.lips, () => {
+      held.lips = true
+      speech.startListening(null)
+    })
+    bind(settings.hotkeys.dictate, () => {
+      if (held.dictate) return
+      held.dictate = true
+      speech.startDictation()
+    })
+    state.hotkeyProblems = bad
+    dirty = true
+  }
+  register()
+  // Another program may own a shortcut. The two emergency exits then still work by reading the keys directly.
+  const down = { pause: false, quit: false }
+  setInterval(() => {
+    const on = (k: string) => shortcutKeys(k).every(keyDown)
+    if (state.hotkeyProblems.includes(QUIT) && on(QUIT)) quit()
+    if (state.hotkeyProblems.includes(PAUSE)) {
+      const p = on(PAUSE) && !keyDown(0x10)
+      if (p && !down.pause) togglePause()
+      down.pause = p
+    }
+    // Shortcuts only report the press, so the release is read here.
+    if (held.lips && !on(settings.hotkeys.lips)) {
+      held.lips = false
+      speech.stopListening()
+    }
+    if (held.dictate && !on(settings.hotkeys.dictate)) {
+      held.dictate = false
+      speech.stopDictation()
+    }
+  }, 40)
+
+  // Real input --------------------------------------------------------------
+
+  const watchInput = () => {
+    if (sim) return
+    watchPhysical(pill, (e) => {
+      core.lastPhysical = core.now()
+      if (e.kind === 'key') core.lastKey = core.now()
+      if (settings.features.air) air.onPhysical()
+      if (e.kind === 'mouse' && e.down === 'left' && settings.features.gaze) gaze.onClick(actuator.cursor())
+    })
+  }
+  watchInput()
+
+  // Loops -------------------------------------------------------------------
+
+  const ownPids = () => new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)])
+  let ours = ownPids()
+  const readWindows = () => {
+    core.windows = sim ? sim.windows() : listWindows(displays.map((d) => d.physical), ours)
+    core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? null
+  }
+
+  const onFrame = (f: VisionFrame) => {
+    applyFrame(core, f)
+    vision.onFrame()
+    gaze.onFrame(f)
+    if (settings.features.air || state.air.practice) air.onFrame(f)
+    speech.onFrame(f)
+  }
+
+  const tickSecond = () => {
+    guard.tick()
+    if (state.session?.phase === 'asking') syncJudge()
+  }
+  let n = 0
+  setInterval(() => {
+    n++
+    const eager = settings.features.gaze && !state.paused
+    if (n % (eager ? 5 : 20) === 0) readWindows()
+    if (n % 20 === 0) {
+      if (n % 200 === 0) ours = ownPids()
+      const s = sim ? null : exclusiveFullscreen() ? ('fullscreen' as const) : null
+      if (s !== state.suspended) {
+        state.suspended = s
+        air.sync()
+        vision.sync()
+        dirty = true
+      }
+      vision.tick()
+      tickSecond()
+    }
+    gaze.tick()
+    speech.tick()
+    draw()
+  }, 50)
+  if (sim) setInterval(() => {
+    // During a calibration the simulated eyes follow the dot, as real ones would.
+    const step = state.calibration?.step
+    const d = core.displays[0]!.dip
+    if (step?.type === 'dot') Object.assign(sim.input, { gazeX: step.at.x / d.width, gazeY: step.at.y / d.height })
+    else if (step?.type === 'zone') Object.assign(sim.input, { paper: { gazeX: 0.5, gazeY: 1.9 }, tablet: { gazeX: -0.8, gazeY: 0.9 }, phone: { gazeX: 1.8, gazeY: 1.4 } }[step.zone])
+    else if (step) Object.assign(sim.input, { gazeX: 0.5, gazeY: 0.5 })
+    const f = sim.frame(core.now())
+    if (sim.input.camera !== state.camera) vision.status(sim.input.camera)
+    if (sim.input.camera === 'on') onFrame(f)
+  }, 33)
+
+  // Drawing -----------------------------------------------------------------
+
+  const sendTo = (w: BrowserWindow | null, channel: string, data: unknown) => {
+    if (w && !w.isDestroyed() && !w.webContents.isDestroyed()) w.webContents.send(channel, data)
+  }
+  const flush = () => {
+    if (!dirty) return
+    dirty = false
+    for (const w of [pill, control, calibration, dev, ...overlays.values(), ...blockers]) sendTo(w, 'state', state)
+  }
+  setInterval(() => {
+    flush()
+    for (const w of [pill, control, dev]) sendTo(w, 'live', core.live)
+    if (sim) sendTo(dev, 'dev.log', { log: recorder.log, input: sim.input, pill: pillKind(state), pos: recorder.pos })
+  }, 33)
+
+  setInterval(() => {
+    const at = state.suspended ? null : air.cursor
+    const cursor = at ? rectToDip(displays, { ...at, width: 0, height: 0 }) : null
+    for (const d of displays) {
+      const view: CursorView | null = cursor && inside(d, cursor) ? { x: cursor.x - d.dip.x, y: cursor.y - d.dip.y, pinch: Math.round(core.live.pinch * 50) / 50, frozen: state.air.frozen, clicks: air.clicks } : null
+      const json = JSON.stringify(view)
+      if (cursorJson.get(d.id) === json) continue
+      cursorJson.set(d.id, json)
+      sendTo(overlays.get(d.id) ?? null, 'cursor', view)
+    }
+  }, 8)
+
+  const inside = (d: DisplayMap, r: { x: number; y: number }) => r.x >= d.dip.x && r.y >= d.dip.y && r.x < d.dip.x + d.dip.width && r.y < d.dip.y + d.dip.height
+
+  function draw(): void {
+    const v = state.session
+    const hide = state.suspended === 'fullscreen'
+    const guardDim = v?.step === 'dim'
+    const gazeDim = settings.features.gaze && !state.paused && core.front && !isProtected(core.front.process) && !core.front.maximized ? settings.gaze.dim : 0
+    const frontRect = core.front ? rectToDip(displays, sim ? core.front.rect : (frameOf(core.front.hwnd) ?? core.front.rect)) : null
+    const target = gaze.active ? gaze.frameRect() : null
+    const wheelAt = air.wheel ? rectToDip(displays, { ...air.wheel.at, width: 0, height: 0 }) : null
+    for (const d of displays) {
+      const win = overlays.get(d.id)
+      if (!win || win.isDestroyed()) continue
+      const local = <T extends { x: number; y: number }>(r: T): T => ({ ...r, x: r.x - d.dip.x, y: r.y - d.dip.y })
+      const view: OverlayView = {
+        dim: hide || v?.step === 'block' ? 0 : guardDim ? 0.62 : gazeDim,
+        hole: !guardDim && gazeDim > 0 && frontRect ? local(frontRect) : null,
+        frame: !hide && target ? local(target) : null,
+        wheel: !hide && air.wheel && wheelAt && inside(d, wheelAt) ? { ...local({ x: wheelAt.x, y: wheelAt.y }), items: settings.air.wheel, index: air.wheel.index } : null
+      }
+      const json = JSON.stringify(view)
+      if (overlayJson.get(d.id) === json) continue
+      overlayJson.set(d.id, json)
+      sendTo(win, 'overlay', view)
+    }
+    drawBlockers(hide)
+  }
+
+  function drawBlockers(hide: boolean): void {
+    const v = state.session
+    const why = guard.engine.blocked
+    let areas: Electron.Rectangle[] = []
+    // Task Manager and accessibility tools stay reachable, whatever is being covered.
+    const system = core.front && isProtected(core.front.process) && core.front.process !== 'explorer.exe'
+    if (v?.block && why && !hide && !system) {
+      if (why.target) {
+        const w = core.windows.find((x) => x.hwnd === why.target!.hwnd && x.state !== 'minimized') ??
+          core.windows.find((x) => x.state !== 'minimized' && classify(x, settings.guard.rules, guard.engine.subject).key === why.key)
+        const r = w && (w.state === 'front' || w.visible > 0.2) ? rectToDip(displays, sim ? w.rect : (frameOf(w.hwnd) ?? w.rect)) : null
+        if (r) areas = [{ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }]
+      } else areas = displays.map((d) => d.dip)
+    }
+    while (blockers.length < areas.length) {
+      const win = windows.blocker(areas[blockers.length]!)
+      win.webContents.once('did-finish-load', () => (dirty = true))
+      blockers.push(win)
+    }
+    blockers.forEach((win, i) => {
+      if (win.isDestroyed()) return
+      const a = areas[i]
+      if (!a) {
+        if (win.isVisible()) win.hide()
+        return
+      }
+      const at = `${a.x},${a.y},${a.width},${a.height}`
+      if (blockerAt.get(win) !== at) {
+        blockerAt.set(win, at)
+        windows.place(win, a)
+      }
+      const data: BlockerView = { goal: v!.goal, remaining: v!.remaining, reason: v!.reason?.text ?? '', since: v!.reason?.since ?? 0, unlockAt: v!.block!.unlockAt - timeShift, allowancesLeft: v!.allowancesLeft }
+      sendTo(win, 'blocker', data)
+      if (!win.isVisible()) {
+        win.showInactive()
+        win.setAlwaysOnTop(true, 'screen-saver')
+        // The pill stays in reach above every cover.
+        pill.moveTop()
+      }
+    })
+    blockers = blockers.filter((w) => !w.isDestroyed())
+  }
+
+  // Requests from windows ---------------------------------------------------
+
+  const downloads = new Map<string, AbortController>()
+  type Handlers = { [K in CallName]: (arg: CallArg<K>, sender: Electron.WebContents) => unknown }
+  const handlers: Handlers = {
+    'state.get': () => state,
+    'settings.set': ({ path, value }) => setSetting(path, value),
+    'pause.toggle': togglePause,
+    'app.quit': () => (guard.engine.running && guard.engine.effectiveMode() === 'hardcore' ? core.hint('Hardcore session. Press Ctrl+Alt+Shift+Q to quit') : quit()),
+    'app.openControl': (a) => openControl(a?.page),
+    'session.open': () => pill.webContents.send('nav', 'start'),
+    'pill.interactive': (on) => pill.setIgnoreMouseEvents(!on, { forward: true }),
+    'pill.focus': (on) => {
+      pill.setFocusable(on)
+      if (on) pill.focus()
+      else pill.blur()
+      // Changing focusability on Windows resets both of these.
+      pill.setSkipTaskbar(true)
+      pill.setAlwaysOnTop(true, 'screen-saver')
+    },
+    'camera.release': (on) => {
+      state.cameraReleased = on
+      vision.sync()
+      if (on) vision.status('off')
+      dirty = true
+    },
+    'session.start': (a) => {
+      if (!settings.features.guard) return core.hint('Turn on Guard first')
+      if (guard.engine.running) return
+      guard.start(a)
+      syncAll()
+    },
+    'session.setMode': (m) => {
+      guard.engine.setMode(m)
+      guard.publish()
+    },
+    'session.break': () => {
+      guard.engine.takeBreak()
+      guard.publish()
+      vision.sync()
+    },
+    'session.endBreak': () => {
+      guard.engine.endBreak()
+      guard.publish()
+    },
+    'session.backToWork': () => guard.backToWork(),
+    'session.wrong': () => guard.wrong(),
+    'session.answer': (a) => guard.answer(a),
+    'session.holdExit': (on) => guard.engine.holdExit(on, core.now()),
+    'session.end': ({ phrase }) => {
+      const ok = guard.engine.endEarly(phrase)
+      guard.publish()
+      syncAll()
+      return ok
+    },
+    'session.finish': (a) => {
+      guard.finish(a)
+      syncAll()
+    },
+    'session.closeReport': () => guard.closeReport(),
+    'rules.add': (r) => {
+      const id = `u:${r.field}:${r.pattern.toLowerCase()}`
+      settings.guard.rules = [...settings.guard.rules.filter((x) => x.id !== id), { ...r, pattern: r.pattern.toLowerCase(), id, source: 'user' }]
+      saveSettings()
+    },
+    'rules.remove': (id) => {
+      settings.guard.rules = settings.guard.rules.filter((r) => r.id !== id)
+      saveSettings()
+    },
+    'stats.get': () => store.sessions(),
+    'models.download': (id) => void startDownload(id),
+    'models.cancel': (id) => downloads.get(id)?.abort(),
+    'models.remove': async (id) => {
+      if (!MODELS.some((m) => m.id === id) || downloads.has(id)) return
+      judgeHost.stop()
+      whisperHost.stop()
+      const dir = join(modelsDir, id)
+      if (dir.startsWith(modelsDir + sep)) await rm(dir, { recursive: true, force: true })
+      await refreshModels()
+    },
+    'gaze.calibrate': ({ kind, zones, name }) => {
+      if (state.camera !== 'on') return core.hint('The camera is off')
+      gaze.start(kind, zones, name)
+      vision.sync()
+    },
+    'gaze.cancel': () => {
+      gaze.cancel()
+      vision.sync()
+    },
+    'gaze.useProfile': (id) => {
+      gaze.useProfile(id)
+      saveSettings()
+    },
+    'gaze.removeProfile': (id) => gaze.removeProfile(id),
+    'air.practice': (on) => {
+      state.air.practice = on
+      state.air.lastGesture = null
+      syncAll()
+    },
+    'lips.train': (id) => {
+      speech.train(id)
+      vision.sync()
+    },
+    'lips.take': (on) => speech.take(on),
+    'lips.stopTraining': () => {
+      speech.stopTraining()
+      vision.sync()
+    },
+    'lips.clear': (id) => speech.clear(id),
+    'lips.saveCommand': (c) => {
+      const list = settings.lips.commands
+      settings.lips.commands = list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c]
+      saveSettings()
+    },
+    'lips.removeCommand': (id) => {
+      settings.lips.commands = settings.lips.commands.filter((c) => c.id !== id)
+      speech.clear(id)
+      saveSettings()
+    },
+    'data.export': async () => {
+      const r = await dialog.showSaveDialog({ defaultPath: `${APP_NAME.toLowerCase()}-data.json`, filters: [{ name: 'JSON', extensions: ['json'] }] })
+      if (r.canceled || !r.filePath) return false
+      await writeFile(r.filePath, store.exportAll(), 'utf8')
+      return true
+    },
+    'data.deleteAll': () => {
+      if (guard.engine.running) return core.hint('End the session first')
+      store.deleteAll()
+      if (!SIM && app.isPackaged) app.setLoginItemSettings({ openAtLogin: false })
+      app.relaunch()
+      quit()
+    },
+    'bridge.newToken': () => {
+      settings.bridge.token = newToken()
+      settings.bridge.enabled = true
+      saveSettings()
+      syncBridge()
+    },
+    'vision.frame': (f) => onFrame(f),
+    'vision.status': ({ status }) => (status === 'starting' ? vision.hello() : vision.status(status)),
+    'audio.level': (l) => {
+      core.live.level = l
+    },
+    'audio.data': ({ pcm, error }) => void speech.onAudio(pcm, error),
+    'model.result': (r, from) => (judgeHost.owns(from.id) ? judgeHost : whisperHost).onResult(r.id, r),
+    'model.status': (r, from) => (judgeHost.owns(from.id) ? judgeHost : whisperHost).onStatus(r.status, r.detail),
+    'sim.set': ({ key, value }) => sim?.set(key, value),
+    'sim.run': (name) => {
+      if (!sim) return
+      if (name.startsWith('skip:')) {
+        // Fast forward: the same ticks, only quicker.
+        for (let i = 0; i < Math.min(3600, Number(name.slice(5)) || 0); i++) {
+          timeShift += 1000
+          readWindows()
+          tickSecond()
+        }
+      } else if (name.startsWith('lips:')) {
+        speech.startListening(1800)
+        sim.set('mouth', name.slice(5))
+      } else sim.run(name, core.now())
+    }
+  }
+
+  function setSetting(path: string, value: unknown): void {
+    const keys = path.split('.')
+    if (['version', 'bridge.token'].includes(path) || keys.some((k) => k === '__proto__' || k === 'constructor' || k === 'prototype')) return
+    // During a session the guard can only get stricter, so its rules cannot be loosened on the side.
+    if (guard.engine.running && (path.startsWith('guard.') || path === 'features.guard')) return core.hint('Guard settings are locked during a session')
+    const draft = structuredClone(settings) as Settings
+    let node = draft as unknown as Record<string, unknown>
+    for (const k of keys.slice(0, -1)) {
+      const next = Object.hasOwn(node, k) ? node[k] : undefined
+      if (typeof next !== 'object' || next === null) return
+      node = next as Record<string, unknown>
+    }
+    const last = keys.at(-1)!
+    if (!Object.hasOwn(node, last)) return
+    node[last] = value
+    const clean = migrateSettings(draft)
+    // Migration replaces broken values by defaults. A rejected value must not reset the old one.
+    let got: unknown = clean
+    for (const k of keys) got = (got as Record<string, unknown>)[k]
+    if (JSON.stringify(got) !== JSON.stringify(value)) return
+    // The modules hold references to these objects, so they are updated in place.
+    for (const k of Object.keys(clean) as (keyof Settings)[]) Object.assign(settings, { [k]: clean[k] })
+    saveSettings()
+    if (keys[0] === 'hotkeys') register()
+    if (path === 'guard.modelId') judgeHost.stop()
+    if (path === 'dictation.modelId') whisperHost.stop()
+    syncAll()
+  }
+
+  async function startDownload(id: string): Promise<void> {
+    const m = MODELS.find((x) => x.id === id)
+    const view = state.models.find((x) => x.id === id)
+    if (!m || !view || downloads.has(id)) return
+    const ctrl = new AbortController()
+    downloads.set(id, ctrl)
+    Object.assign(view, { progress: 0, error: null })
+    dirty = true
+    try {
+      await download(modelsDir, m, (done, total) => {
+        view.progress = done / total
+        dirty = true
+      }, ctrl.signal)
+    } catch (e) {
+      if (!ctrl.signal.aborted) view.error = `Download failed. ${e instanceof Error ? e.message : ''}`.trim()
+    }
+    view.progress = null
+    downloads.delete(id)
+    await refreshModels()
+  }
+
+  ipcMain.handle('call', (e, name: CallName, arg: unknown) => {
+    const role: WindowRole | undefined = windows.roles.get(e.sender.id)
+    if (!role || !Object.hasOwn(calls, name) || !allowed(role, name)) throw new Error('not allowed')
+    const parsed = calls[name].safeParse(arg)
+    if (!parsed.success) throw new Error(`bad request: ${name}`)
+    return (handlers[name] as (a: unknown, s: Electron.WebContents) => unknown)(parsed.data, e.sender)
+  })
+
+  // System ------------------------------------------------------------------
+
+  for (const [event, on] of [['suspend', true], ['lock-screen', true], ['resume', false], ['unlock-screen', false]] as const)
+    powerMonitor.on(event as 'suspend', () => vision.setAsleep(on))
+  for (const [event, on] of [['on-battery', true], ['on-ac', false]] as const)
+    powerMonitor.on(event as 'on-ac', () => {
+      state.onBattery = on
+      vision.sync()
+      dirty = true
+    })
+
+  const tray = new Tray(nativeImage.createFromPath(join(art, 'tray.png')))
+  const trayMenu = () => tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Open ${APP_NAME}`, click: () => openControl() },
+    { label: state.paused ? 'Resume control' : 'Pause control', accelerator: PAUSE, registerAccelerator: false, click: () => { togglePause(); trayMenu() } },
+    { type: 'separator' },
+    { label: 'Quit', accelerator: QUIT, registerAccelerator: false, click: quit }
+  ]))
+  tray.setToolTip(APP_NAME)
+  tray.on('click', () => openControl())
+  tray.on('right-click', trayMenu)
+  trayMenu()
+
+  app.on('second-instance', () => openControl())
+  app.on('before-quit', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    quit()
+  })
+  for (const s of ['SIGINT', 'SIGTERM'] as const) process.on(s, quit)
+  process.on('uncaughtException', (e) => {
+    // A held mouse button is worse than a lost feature.
+    console.error(e)
+    air.stop()
+  })
+
+  syncAll()
+  void refreshModels()
+  if (!settings.general.setupDone || argv.includes('--open')) openControl()
+}

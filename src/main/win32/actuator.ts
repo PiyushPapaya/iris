@@ -41,7 +41,7 @@ export class RecordingActuator implements Actuator {
     this.pos = start
   }
   private add(s: string): void {
-    this.log = [...this.log.slice(-49), s]
+    this.log = [...this.log.slice(-999), s]
   }
   cursor = () => this.pos
   moveTo = (p: Point) => void (this.pos = p)

@@ -29,6 +29,7 @@ export interface SessionView {
   block: { hwnd: number | null; unlockAt: number } | null
   notice: string | null
   question: Question | null
+  /** Milliseconds. */
   remaining: number; total: number; breakLeft: number; breaksLeft: number
   strikes: number; allowancesLeft: number; focused: number
   minutes: MinuteDot[]
@@ -103,12 +104,11 @@ export interface OverlayView {
   /** The bright area left out of the dimming. */
   hole: Rect | null
   frame: Rect | null
-  cursor: { x: number; y: number; pinch: number; frozen: boolean } | null
-  /** Increases by one with every click. */
-  clicks: number
   wheel: { x: number; y: number; items: LipCommand[]; index: number | null } | null
-  hint: string | null
 }
+
+/** The ring that follows the hand. Sent far more often than the rest. */
+export interface CursorView { x: number; y: number; pinch: number; frozen: boolean; /** Increases by one with every click. */ clicks: number }
 
 export interface BlockerView {
   goal: string

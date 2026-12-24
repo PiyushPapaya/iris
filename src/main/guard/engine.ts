@@ -1,3 +1,4 @@
+import { EXIT_PHRASE } from '../../shared/app'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
 import type { Zone } from '../../shared/signals'
 import type { GuardState, GuardStep, MinuteDot, Question, SessionRecord, SessionView, Strike } from '../../shared/state'
@@ -56,7 +57,6 @@ export const canSwitch = (from: GuardMode, to: GuardMode) => to !== 'custom' && 
 export const LOCKS = [10, 30, 60]
 export const BREAK_MS = 5 * 60_000
 export const MAX_ALLOWANCES = 3
-export const EXIT_PHRASE = 'I am choosing to stop'
 export const EXIT_HOLD_MS = 10_000
 
 interface Running extends Omit<SessionStart, 'minutes'> {
@@ -147,6 +147,10 @@ export class GuardEngine {
     if (s.mode === 'adaptive') return strikes >= 2 ? 'hardcore' : 'escalate'
     if (s.mode === 'custom') return this.cfg.custom.strikeLimit > 0 && strikes >= this.cfg.custom.strikeLimit ? 'hardcore' : 'custom'
     return s.mode
+  }
+
+  get blocked(): Evidence | null {
+    return this.block?.why ?? null
   }
 
   setMode(mode: GuardMode): boolean {

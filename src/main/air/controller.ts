@@ -1,0 +1,189 @@
+import { fork, type ChildProcess } from 'node:child_process'
+import { join } from 'node:path'
+import { AirEngine, type AirEvent, type Button } from '../../engine/hand'
+import { ALLOWED_ACTIONS, GESTURES, type Action, type GestureAction, type GestureId } from '../../shared/settings'
+import type { Point, VisionFrame } from '../../shared/signals'
+import { warnIfAdmin } from '../actions'
+import type { Core } from '../core'
+import { clampToDisplays } from '../win32/coords'
+
+const STEP_MS = 8
+
+/** Turns hand events into mouse and keyboard input. */
+export class AirController {
+  private engine: AirEngine
+  private target: Point | null = null
+  private pausedUntil = 0
+  private swallow = false
+  private wheelRest = 0
+  private timer: ReturnType<typeof setInterval> | null = null
+  private dog: ChildProcess | null = null
+  clicks = 0
+  wheel: { at: Point; index: number | null } | null = null
+
+  constructor(
+    private readonly core: Core,
+    private readonly run: (a: Action) => void,
+    /** Lets a pinch focus the window the eyes rest on. Returns the point to move to. */
+    private readonly gazePinch: () => Point | null
+  ) {
+    this.engine = new AirEngine(core.settings.air)
+  }
+
+  /** On when the feature is on, or while the practice screen is open. */
+  private get active(): boolean {
+    const s = this.core.state
+    return !s.paused && !s.suspended && (this.core.settings.features.air || s.air.practice)
+  }
+
+  sync(): void {
+    const { mapping, ...rest } = this.core.settings.air
+    // A mapping that makes no sense for its gesture does nothing instead of something odd.
+    const safe = Object.fromEntries(GESTURES.map((g) => [g, ALLOWED_ACTIONS[g].includes(mapping[g]) ? mapping[g] : 'none'])) as Record<GestureId, GestureAction>
+    this.engine.configure({ ...rest, mapping: safe })
+    if (this.active && !this.timer) {
+      this.timer = setInterval(() => this.step(), STEP_MS)
+      if (!this.core.state.sim) this.startWatchdog()
+    } else if (!this.active && this.timer) {
+      this.stop()
+    }
+  }
+
+  stop(): void {
+    this.handle(this.engine.reset())
+    if (this.timer) clearInterval(this.timer)
+    this.timer = null
+    this.target = null
+    this.publish()
+    this.dog?.disconnect()
+    this.dog = null
+  }
+
+  private startWatchdog(): void {
+    const dog = fork(join(__dirname, 'watchdog.js'), { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'ignore' })
+    dog.on('error', () => (this.dog = null))
+    dog.on('exit', () => {
+      if (this.dog === dog) this.dog = null
+    })
+    this.dog = dog
+  }
+
+  onPhysical(): void {
+    this.pausedUntil = this.core.now() + 1000
+    this.target = null
+    if (this.engine.state.engaged) this.handle(this.engine.suspend())
+  }
+
+  onFrame(f: VisionFrame): void {
+    if (!this.active || this.core.now() < this.pausedUntil) return
+    const s = this.core.state.session
+    const zone = this.core.live.zone
+    const paper = s?.phase === 'running' && (s.places.includes('paper') || s.places.includes('tablet'))
+    this.engine.suppressScroll = paper === true && (zone === 'paper' || zone === 'tablet' || zone === null)
+    this.handle(this.engine.frame(f, this.core.now()))
+    this.publish()
+  }
+
+  private publish(): void {
+    const e = this.engine.state
+    const a = this.core.state.air
+    this.core.live.pinch = e.pinch
+    this.core.live.hand = { present: e.present, engageProgress: e.engageProgress }
+    if (a.engaged !== e.engaged || a.frozen !== e.frozen) {
+      a.engaged = e.engaged
+      a.frozen = e.frozen
+      this.core.changed()
+    }
+  }
+
+  /** Runs faster than the camera, so the cursor glides between two hand positions. */
+  private step(): void {
+    const now = this.core.now()
+    if (now >= this.pausedUntil) this.handle(this.engine.tick(now))
+    this.publish()
+    if (!this.target) return
+    const c = this.core.actuator.cursor()
+    const dx = this.target.x - c.x
+    const dy = this.target.y - c.y
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return
+    this.core.actuator.moveTo({ x: c.x + stepOf(dx), y: c.y + stepOf(dy) })
+  }
+
+  private handle(events: AirEvent[]): void {
+    const { actuator } = this.core
+    // The practice screen shows gestures without touching the desktop.
+    const practice = this.core.state.air.practice
+    for (const e of events) {
+      if (e.type === 'gesture') {
+        this.core.state.air.lastGesture = { id: e.id, at: this.core.now() }
+        this.core.changed()
+      }
+      if (practice && e.type !== 'move') continue
+      switch (e.type) {
+        case 'move': {
+          const from = this.target ?? actuator.cursor()
+          const scale = this.core.displays[0]?.scale ?? 1
+          this.target = clampToDisplays(this.core.displays, { x: from.x + e.dx * scale, y: from.y + e.dy * scale })
+          break
+        }
+        case 'down': this.down(e.button); break
+        case 'up': this.up(e.button); break
+        case 'scroll': {
+          this.wheelRest -= e.dy * 1.2
+          const whole = Math.trunc(this.wheelRest / 8) * 8
+          if (whole !== 0) actuator.wheel(whole)
+          this.wheelRest -= whole
+          break
+        }
+        case 'zoom': actuator.zoom(e.steps); break
+        case 'swipe':
+          actuator.keys({ previousApp: 'alt+shift+escape', nextApp: 'alt+escape', back: 'alt+left', forward: 'alt+right' }[e.action as string] ?? 'alt+escape')
+          break
+        case 'wheelOpen': this.wheel = { at: actuator.cursor(), index: null }; break
+        case 'wheelMove': if (this.wheel) this.wheel.index = e.index; break
+        case 'wheelRun': {
+          this.wheel = null
+          const item = e.index === null ? undefined : this.core.settings.air.wheel[e.index]
+          if (item) this.run(item.action)
+          break
+        }
+        case 'engage':
+        case 'disengage': this.target = null
+      }
+    }
+  }
+
+  private down(b: Button): void {
+    const jump = b === 'left' ? this.gazePinch() : null
+    if (jump) {
+      this.swallow = true
+      this.target = jump
+      this.core.actuator.moveTo(jump)
+      return
+    }
+    // The click lands where the ring is, not where the glide has got to.
+    if (this.target) this.core.actuator.moveTo(this.target)
+    warnIfAdmin(this.core, this.core.front?.hwnd ?? null)
+    this.dog?.send([b])
+    this.core.actuator.button(b, true)
+    this.clicks++
+  }
+
+  private up(b: Button): void {
+    if (this.swallow) {
+      this.swallow = false
+      return
+    }
+    this.core.actuator.button(b, false)
+    this.dog?.send([])
+  }
+
+  get cursor(): Point | null {
+    return this.engine.state.engaged && !this.core.state.air.practice ? this.core.actuator.cursor() : null
+  }
+  get held(): boolean {
+    return this.engine.buttonHeld !== null
+  }
+}
+
+const stepOf = (d: number) => (Math.abs(d) <= 2 ? d : d * 0.42)

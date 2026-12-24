@@ -17,3 +17,5 @@ window.iris.on('model.load', (r: LoadRequest) => {
 })
 window.iris.on('model.judge', (r: JudgeRequest) => void answer(r.id, () => judge(r)))
 window.iris.on('model.whisper', (r: WhisperRequest) => void answer(r.id, () => transcribe(r)))
+// Only now can this page hear what it should load.
+void window.iris.call('model.status', { status: 'hello', detail: '' })

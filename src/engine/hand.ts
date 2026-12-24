@@ -134,6 +134,16 @@ export class AirEngine {
     return out
   }
 
+  /** Real input took over: let go, but stay engaged. */
+  suspend(): AirEvent[] {
+    const out: AirEvent[] = []
+    this.letGo(out)
+    this.scrollVel = 0
+    this.scrolling = false
+    this.clearMotion()
+    return out
+  }
+
   private clearMotion(): void {
     this.last = null
     this.trail = []

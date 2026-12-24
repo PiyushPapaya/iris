@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { EXIT_PHRASE, GuardEngine, type Facts } from '../src/main/guard/engine'
+import { EXIT_PHRASE } from '../src/shared/app'
+import { GuardEngine, type Facts } from '../src/main/guard/engine'
 import { classify, type Classified } from '../src/main/guard/rules'
 import { defaultSettings, type GuardMode } from '../src/shared/settings'
 

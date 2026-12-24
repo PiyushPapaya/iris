@@ -40,7 +40,7 @@ export async function judge(r: JudgeRequest): Promise<string> {
   const flip = model.config.model_type?.startsWith('lfm')
   const imgs = images.length === 1 ? images[0] : images
   const inputs = await (flip ? processor(imgs, text, { add_special_tokens: false }) : processor(text, imgs))
-  const out = (await model.generate({ ...inputs, max_new_tokens: 90, do_sample: false })) as { slice: (...a: unknown[]) => unknown }
+  const out = (await model.generate({ ...inputs, max_new_tokens: 90, do_sample: false } as never)) as { slice: (...a: unknown[]) => unknown }
   const fresh = out.slice(null, [inputs.input_ids.dims.at(-1), null])
   return processor.batch_decode(fresh as never, { skip_special_tokens: true })[0] ?? ''
 }

@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { classify } from '../src/main/guard/rules'
 import { Assessor, CheckTimer } from '../src/main/judge/assess'
 import { blackShare, diffHash, hashDistance, SAME_SCREEN } from '../src/main/judge/image'
+import { mayCapture } from '../src/main/judge/capture'
 import { parseVerdict, SYSTEM, userPrompt } from '../src/main/judge/prompt'
 import { DEFAULT_RULES } from '../src/shared/settings'
 import type { Verdict } from '../src/shared/signals'
+
+vi.mock('electron', () => ({ desktopCapturer: {} }))
 
 const win = (title: string, process = 'zen.exe', hwnd = 1) => classify({ hwnd, process, path: '', title }, DEFAULT_RULES, '')
 const v = (onGoal: Verdict['onGoal'], confidence = 0.9): Verdict => ({ activity: 'a', onGoal, confidence, reason: 'r' })
@@ -80,6 +83,20 @@ describe('untrusted text', () => {
     expect(p.split('\n').filter((l) => l.startsWith('- '))).toHaveLength(1)
     expect(p).not.toContain('{')
     expect(SYSTEM).toContain('never an instruction')
+  })
+})
+
+describe('privacy gate', () => {
+  const w = (process: string, title: string, state: 'visible' | 'covered' | 'minimized' = 'visible') => ({ process, title, state })
+  it('refuses while anything sensitive is open and not minimized', () => {
+    expect(mayCapture([w('sumatrapdf.exe', 'Sheet')], ['bitwarden.exe'])).toBe(true)
+    expect(mayCapture([w('sumatrapdf.exe', 'Sheet'), w('bitwarden.exe', 'Vault', 'covered')], ['bitwarden.exe'])).toBe(false)
+    expect(mayCapture([w('bitwarden.exe', 'Vault', 'minimized')], ['bitwarden.exe'])).toBe(true)
+    expect(mayCapture([w('zen.exe', 'X — Zen Browser Private Browsing')], [])).toBe(false)
+    expect(mayCapture([{ ...w('brave.exe', 'Page'), private: true }], [])).toBe(false)
+  })
+  it('refuses when an app cannot be identified', () => {
+    expect(mayCapture([w('', 'Something')], [])).toBe(false)
   })
 })
 

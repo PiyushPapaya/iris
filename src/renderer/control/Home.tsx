@@ -1,0 +1,56 @@
+import type { FeatureId } from '../../shared/settings'
+import type { UiState } from '../../shared/state'
+import { modeName } from '../../shared/labels'
+import { call, clock, set, span, useUi } from '../store'
+import { Switch } from '../ui/controls'
+import { CELLS, Glyph } from '../ui/Glyph'
+import type { PageProps } from './Control'
+
+export const CAMERA: Record<UiState['camera'], string> = {
+  off: 'Camera off', starting: 'Camera starting', on: 'Camera on', busy: 'Camera used by another app. Trying again', denied: 'Camera blocked in Windows settings', missing: 'No camera found', covered: 'Camera covered'
+}
+
+function status(id: FeatureId, s: UiState): string {
+  if (!s.settings.features[id]) return 'Off'
+  if (id === 'guard') return s.session ? `${s.session.goal}, ${clock(s.session.remaining)} left` : 'Ready for a session'
+  if (!s.settings.devices.cameraAllowed) return 'Needs the camera'
+  if (s.paused) return 'Paused'
+  if (id === 'air') return s.air.frozen ? 'Cursor frozen' : s.air.engaged ? 'Following your hand' : 'Show an open palm to start'
+  if (id === 'gaze') return !s.gaze.calibrated ? 'Not calibrated yet' : s.gaze.touchUp ? 'Accuracy dropped. A touch-up helps' : `${s.gaze.errorCm?.toFixed(1)} cm off on average`
+  const trained = Object.keys(s.lipStats.counts).length
+  return trained ? `${trained} ${trained === 1 ? 'command' : 'commands'} trained` : 'No commands trained yet'
+}
+
+export function Home({ go }: PageProps) {
+  const s = useUi()
+  const tiles: [FeatureId, string][] = [['guard', 'Guard'], ['air', 'Air Control'], ['gaze', 'Gaze'], ['lips', 'Silent Speech']]
+  return (
+    <>
+      <header className="row" style={{ alignItems: 'flex-end', gap: 24 }}>
+        <div className="grow">
+          <div className="big" style={{ fontSize: 64, lineHeight: '64px', marginLeft: -4 }}>{span(s.today.focused)}</div>
+          <p>Focused today</p>
+        </div>
+        {s.session ? <span className="dim">{modeName(s.session.effectiveMode)} session running</span>
+        : <button className="btn tall main" disabled={!s.settings.features.guard} onClick={() => void call('session.open')}>Start session</button>}
+      </header>
+      <div className="tiles">
+        {tiles.map(([id, name]) => (
+          <div className="tile" key={id}>
+            <button className="open" aria-label={`Open ${name}`} onClick={() => go(id)} />
+            <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+              <div style={{ pointerEvents: 'none' }}><Glyph id={id} pitch={5} width={CELLS[id] * 5} height={60} off={!s.settings.features[id]} moving /></div>
+              <Switch label={name} on={s.settings.features[id]} onChange={(on) => set(`features.${id}`, on)} />
+            </div>
+            <div className="foot" style={{ pointerEvents: 'none' }}><h2>{name}</h2><small>{status(id, s)}</small></div>
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 20, justifyContent: 'space-between' }}>
+        <small>{CAMERA[s.camera]}{s.cameraReleased ? ', released for a call' : ''}</small>
+        <button className="link" onClick={() => go('sees')}>What Iris sees</button>
+      </div>
+      {s.hotkeyProblems.length > 0 && <p className="dim" style={{ marginTop: 16 }}>Another app already uses {s.hotkeyProblems.join(' and ')}. The emergency shortcuts still work; the others can be changed in Settings.</p>}
+    </>
+  )
+}

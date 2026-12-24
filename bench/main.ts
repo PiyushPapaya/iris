@@ -33,17 +33,17 @@ void app.whenReady().then(async () => {
   stage.destroy()
 
   const win = new BrowserWindow({ show: false, webPreferences: { preload: resolve('out/preload/index.cjs'), backgroundThrottling: false, additionalArguments: ['--iris-role=model'] } })
-  win.webContents.on('console-message', (e) => e.level === 'error' && console.log('[model]', e.message.slice(0, 300)))
+  win.webContents.on('console-message', (e) => console.log('[model]', e.message.slice(0, 300)))
   let done: ((r: { ok: boolean; text: string; ms: number }) => void) | null = null
   const ready = new Promise<void>((ok, bad) => ipcMain.handle('call', (_e, name: string, a: { status?: string; detail?: string; ok: boolean; text: string; ms: number }) => {
-    if (name === 'model.status') return void (a.status === 'ready' ? ok() : bad(new Error(a.detail)))
+    if (name === 'model.status') return void (a.status === 'hello' ? win.webContents.send('model.load', { kind: 'judge', id }) : a.status === 'ready' ? ok() : bad(new Error(a.detail)))
     if (name === 'model.result') done?.(a)
   }))
   const t0 = Date.now()
   await win.loadURL('iris://app/index.html?role=model')
-  win.webContents.send('model.load', { kind: 'judge', id })
   await ready
   const loadMs = Date.now() - t0
+  console.log('loaded', loadMs)
   const ask = (c: (typeof CASES)[number], confirm: boolean) => new Promise<{ ok: boolean; text: string; ms: number }>((r) => {
     done = r
     const p = PAGES[c.page]!
@@ -51,7 +51,7 @@ void app.whenReady().then(async () => {
     win.webContents.send('model.judge', { id: 1, system: SYSTEM, prompt: userPrompt(c.goal, windows, confirm), images: [shots.get(c.page)!] })
   })
   const cases = CASES.filter((c) => !only || only.includes(c.page))
-  await ask(cases[0]!, false)
+  console.log('warm up', Math.round((await ask(cases[0]!, false)).ms))
   const rows = []
   for (const c of cases) {
     const a = await ask(c, false)

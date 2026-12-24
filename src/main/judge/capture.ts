@@ -5,9 +5,12 @@ import type { Shot } from './judge'
 
 export const SHOT_WIDTH = 1280
 
-/** The one privacy gate in front of every capture: nothing sensitive may be on screen, not even partly. */
-export const mayCapture = (windows: Pick<WindowInfo, 'process' | 'title' | 'visible'>[], exclusions: string[]) =>
-  !windows.some((w) => w.visible > 0 && (isPrivateWindow(w) || isExcluded(w, exclusions)))
+/**
+ * The one privacy gate in front of every capture. It fails closed: a sensitive window stops the capture
+ * unless it is minimized, even when it seems hidden, and so does a window whose app cannot be identified.
+ */
+export const mayCapture = (windows: Pick<WindowInfo, 'process' | 'title' | 'state' | 'private'>[], exclusions: string[]) =>
+  !windows.some((w) => w.state !== 'minimized' && (!w.process || isPrivateWindow(w) || isExcluded(w, exclusions)))
 
 const pixels = (i: NativeImage): Shot => ({ data: i.toBitmap(), ...i.getSize() })
 

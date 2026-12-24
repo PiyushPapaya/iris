@@ -1,0 +1,175 @@
+import { calibrate } from '../../engine/gaze'
+import { prepare } from '../../engine/lips'
+import { gazeFeatures, lipFrames, synthFace, synthHand, type HandPose } from '../../engine/synth'
+import { DEFAULT_COMMANDS } from '../../shared/settings'
+import type { CameraStatus, Rect, Verdict, VisionFrame } from '../../shared/signals'
+import type { WindowInfo } from '../guard/rules'
+import type { ScreenJudge, Shot } from '../judge/judge'
+
+/** Scripted signals for a machine without a usable camera. They enter where the real ones do. */
+export interface SimInput {
+  hand: 'none' | HandPose['pose']
+  pinch: 'none' | 'index' | 'middle' | 'ring'
+  handX: number
+  handY: number
+  second: boolean
+  secondX: number
+  face: boolean
+  gazeX: number
+  gazeY: number
+  light: number
+  phone: boolean
+  camera: CameraStatus
+  mouth: string
+  app: string
+  beside: string
+  verdict: Verdict['onGoal']
+  idle: boolean
+}
+export const SIM_START: SimInput = {
+  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, light: 0.5, phone: false,
+  camera: 'on', mouth: '', app: 'sheet', beside: 'none', verdict: 'yes', idle: false
+}
+
+const APPS: Record<string, [process: string, title: string]> = {
+  sheet: ['sumatrapdf.exe', 'Blatt08.pdf - SumatraPDF'],
+  notes: ['onenote.exe', 'Analysis 1 – Notes - OneNote'],
+  browser: ['zen.exe', 'Convergence of series - Mathematics Stack Exchange — Zen Browser'],
+  lecture: ['zen.exe', 'Series, Analysis 1, Lecture 12 - YouTube — Zen Browser'],
+  instagram: ['zen.exe', 'Instagram — Zen Browser'],
+  code: ['code.exe', 'Pill.tsx - portfolio-site - Visual Studio Code'],
+  steam: ['steam.exe', 'Steam'],
+  private: ['zen.exe', 'New page — Zen Browser Private Browsing']
+}
+export const SIM_APPS = Object.keys(APPS)
+
+const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+
+export class Simulator implements ScreenJudge {
+  input: SimInput = { ...SIM_START }
+  private readonly random = rng(20)
+  private mouth: number[][] = []
+  private hwndOf = (app: string) => SIM_APPS.indexOf(app) + 101
+  private minimized = new Set<number>()
+  private script: { at: number; run: () => void }[] = []
+
+  constructor(private readonly screen: () => { physical: Rect; dip: Rect }) {}
+
+  set(key: string, value: unknown): void {
+    if (!(key in this.input)) return
+    const k = key as keyof SimInput
+    if (typeof value !== typeof SIM_START[k]) return
+    Object.assign(this.input, { [k]: value })
+    if (k === 'mouth' && value) this.mouth = lipFrames(String(value), this.random)
+    if (k === 'app') this.minimized.delete(this.hwndOf(String(value)))
+  }
+
+  // ScreenJudge
+  ready = () => true
+  judge = async (): Promise<{ verdict: Verdict; ms: number }> => {
+    await new Promise((r) => setTimeout(r, 600))
+    const v = this.input.verdict
+    return { verdict: { activity: 'Simulated screen', onGoal: v, confidence: v === 'unsure' ? 0.3 : 0.9, reason: v === 'yes' ? 'Fits the goal' : v === 'no' ? 'Different subject' : 'Hard to tell' }, ms: 600 }
+  }
+  capture = async (): Promise<{ shots: Shot[]; hash: Uint8Array }> => ({
+    shots: [{ data: new Uint8Array(64).fill(120), width: 4, height: 4 }],
+    hash: Uint8Array.from({ length: 256 }, (_, i) => (this.input.idle ? 0 : (i * 7 + this.hwndOf(this.input.app) * 13 + Math.floor(Date.now() / 1000)) % 3 === 0 ? 1 : 0))
+  })
+
+  windows(): WindowInfo[] {
+    const s = this.screen().physical
+    const w = (app: string, state: WindowInfo['state'], x: number, width: number): WindowInfo => {
+      const [process, title] = APPS[app]!
+      const hwnd = this.hwndOf(app)
+      const min = this.minimized.has(hwnd)
+      return { hwnd, pid: hwnd, process, path: `C:\\${process}`, title, state: min ? 'minimized' : state, visible: min ? 0 : 1, maximized: false, rect: { x: s.x + x * s.width, y: s.y + 0.1 * s.height, width: width * s.width, height: 0.78 * s.height } }
+    }
+    const list = [w(this.input.app, 'front', 0.04, 0.5)]
+    const other = this.input.beside !== 'none' ? this.input.beside : this.input.app === 'notes' ? 'sheet' : 'notes'
+    if (other !== this.input.app) list.push(w(other, 'visible', 0.56, 0.4))
+    return list
+  }
+  minimize(hwnd: number): void {
+    this.minimized.add(hwnd)
+    if (this.hwndOf(this.input.app) === hwnd) this.input.app = 'sheet'
+    if (this.hwndOf(this.input.beside) === hwnd) this.input.beside = 'none'
+  }
+  focus(hwnd: number): void {
+    const app = SIM_APPS[hwnd - 101]
+    if (app) this.set('app', app)
+  }
+
+  frame(now: number): VisionFrame {
+    const i = this.input
+    for (const s of this.script.filter((x) => x.at <= now)) s.run()
+    this.script = this.script.filter((x) => x.at > now)
+    const jitter = () => (this.random() - 0.5) * 0.0015
+    const hand = (pose: HandPose['pose'], x: number) => ({
+      score: 0.95, right: true,
+      points: synthHand({ pose, x: x + jitter(), y: i.handY + jitter(), ...(i.pinch === 'none' ? {} : { pinch: i.pinch }) })
+    })
+    const lips = this.mouth.shift() ?? new Array<number>(30).fill(0)
+    return {
+      t: now, latency: 12, fps: 30, light: i.light,
+      face: i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.abs(lips[21] ?? 0) * 3) }) : null,
+      hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
+      phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 }
+    }
+  }
+
+  /** A finished calibration and trained commands, so gaze and lips work from the first second. */
+  profile(pxPerCm: number, now: number): Parameters<typeof calibrate>[0] {
+    const s = this.screen().dip
+    const rows = (x: number, y: number) => Array.from({ length: 16 }, () => gazeFeatures(x, y, this.random))
+    const dot = (x: number, y: number) => ({ target: { x: s.x + x * s.width, y: s.y + y * s.height }, rows: rows(x, y) })
+    return {
+      id: 'sim', name: 'Simulator', now, screen: s, pxPerCm,
+      dots: [0.06, 0.5, 0.94].flatMap((y) => [0.06, 0.5, 0.94].map((x) => dot(x, y))),
+      validation: [dot(0.3, 0.3), dot(0.7, 0.3), dot(0.5, 0.6), dot(0.25, 0.7), dot(0.8, 0.8)],
+      zones: [{ zone: 'paper', rows: rows(0.5, 1.9) }, { zone: 'phone', rows: rows(1.8, 1.4) }]
+    }
+  }
+  templates = () => DEFAULT_COMMANDS.flatMap((c) => Array.from({ length: 8 }, () => ({ command: c.id, frames: prepare(lipFrames(c.id, this.random))! })))
+
+  // Scripts -----------------------------------------------------------------
+
+  private timeline(now: number, steps: [ms: number, change: Partial<SimInput>][]): void {
+    this.script = []
+    let t = now
+    for (const [ms, change] of steps) {
+      this.script.push({ at: t, run: () => Object.entries(change).forEach(([k, v]) => this.set(k, v)) })
+      t += ms
+    }
+  }
+  private glide(from: Partial<SimInput>, to: Partial<SimInput>, ms: number): [number, Partial<SimInput>][] {
+    const n = Math.round(ms / 33)
+    return Array.from({ length: n + 1 }, (_, i) => {
+      const u = i / n
+      const e = u * u * (3 - 2 * u)
+      return [33, Object.fromEntries(Object.keys(to).map((k) => [k, (from[k as keyof SimInput] as number) + ((to[k as keyof SimInput] as number) - (from[k as keyof SimInput] as number)) * e]))]
+    })
+  }
+
+  run(name: string, now: number): boolean {
+    const point = { hand: 'point' as const, pinch: 'none' as const }
+    const engage: [number, Partial<SimInput>][] = [[700, { hand: 'palm', pinch: 'none', handX: 0.8, handY: 0.6 }], [200, point]]
+    const scripts: Record<string, [number, Partial<SimInput>][]> = {
+      click: [...engage, ...this.glide({ handX: 0.8 }, { handX: 0.95 }, 500), [150, { pinch: 'index' }], [400, { pinch: 'none' }]],
+      doubleClick: [...engage, [120, { pinch: 'index' }], [120, { pinch: 'none' }], [120, { pinch: 'index' }], [300, { pinch: 'none' }]],
+      drag: [...engage, [200, { pinch: 'index' }], ...this.glide({ handX: 0.8, handY: 0.6 }, { handX: 1.0, handY: 0.5 }, 900), [300, { pinch: 'none' }]],
+      rightClick: [...engage, [200, { pinch: 'middle' }], [300, { pinch: 'none' }]],
+      scroll: [...engage, [100, { hand: 'two' }], ...this.glide({ handY: 0.7 }, { handY: 0.45 }, 600), [900, point]],
+      swipe: [...engage, [900, { hand: 'palm', handX: 1.2 }], ...this.glide({ handX: 1.2 }, { handX: 0.8 }, 260), [400, point]],
+      wheel: [...engage, [200, { pinch: 'ring' }], ...this.glide({ handX: 0.8 }, { handX: 0.88 }, 500), [900, {}], [300, { pinch: 'none' }]],
+      zoom: [...engage, [200, { second: true, secondX: 1.1 }], [200, { pinch: 'index' }], ...this.glide({ secondX: 1.1 }, { secondX: 1.4 }, 700), [300, { pinch: 'none' }], [100, { second: false }]],
+      dropHand: [...engage, [500, { pinch: 'index' }], [100, { hand: 'none', pinch: 'none' }]],
+      lookAside: [...this.glide({ gazeX: 0.3 }, { gazeX: 0.78 }, 300), [1500, {}]],
+      paper: [[8000, { gazeX: 0.5, gazeY: 1.9, idle: true }], [100, { gazeY: 0.5, idle: false }]],
+      phone: [[30_000, { phone: true, gazeX: 1.8, gazeY: 1.4, idle: true }], [100, { phone: false, gazeX: 0.5, gazeY: 0.5, idle: false }]],
+      reset: [[0, SIM_START]]
+    }
+    const s = scripts[name]
+    if (s) this.timeline(now, s)
+    return s !== undefined
+  }
+}
