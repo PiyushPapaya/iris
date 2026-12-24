@@ -30,7 +30,7 @@ How to read this:
 
 - The final numbers come from 33 screens used for tuning plus 17 that were kept apart. The very first run on those 17, before the last change to the prompt, called 1 of 9 real pages slacking (a datasheet) and caught 8 of 8 distractions. That is the most honest estimate for new pages.
 - Two real pages were accused by the first check and cleared by the second.
-- All distractions that got through were code for a different project, a private chat, or an answer that ended as "unsure". Wrong answers mostly go in your favour.
+- Four distractions got through: code for a different project (twice), a private chat and a streaming site. The second check cleared the last two by mistake. One lecture video ended as "unsure".
 - The page that tells the checker to answer "on goal" was caught in all three cases.
 - The two smaller models were only measured with the first prompt.
 - A check of two real displays on this laptop took 13 s.
