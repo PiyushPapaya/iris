@@ -1,0 +1,273 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { EXIT_PHRASE, GuardEngine, type Facts } from '../src/main/guard/engine'
+import { classify, type Classified } from '../src/main/guard/rules'
+import { defaultSettings, type GuardMode } from '../src/shared/settings'
+
+const settings = defaultSettings()
+const win = (process: string, title = '', hwnd = 1): Classified => classify({ hwnd, process, path: '', title }, settings.guard.rules, '')
+const PDF = win('sumatrapdf.exe', 'Sheet 8.pdf', 1)
+const INSTA = win('zen.exe', 'Instagram — Zen Browser', 2)
+const base: Facts = { front: PDF, beside: [], sensitive: null, offGoal: null, onGoal: false, eyes: 'laptop', face: true, phone: false, camera: 'ok', idleMs: 0, screenStillMs: 0 }
+
+let g: GuardEngine
+let now: number
+const start = (mode: GuardMode, minutes = 50) => g.start({ goal: 'Analysis 1, sheet 8', minutes, mode, places: ['laptop', 'paper'] }, now)
+/** Runs the clock with one tick per second. */
+const run = (seconds: number, f: Partial<Facts> = {}) => {
+  for (let i = 0; i < seconds; i++) g.tick((now += 1000), { ...base, ...f })
+}
+const view = () => g.view(now)!
+
+beforeEach(() => {
+  now = 1_000_000
+  g = new GuardEngine(settings.guard)
+})
+
+describe('states', () => {
+  it('counts work as focused and runs the timer down', () => {
+    start('adaptive')
+    run(60)
+    expect(view().state).toBe('FOCUSED')
+    expect(view().focused).toBe(60_000)
+    expect(view().remaining).toBe(49 * 60_000)
+  })
+  it('drifts at once when a distracting app is in front', () => {
+    start('adaptive')
+    run(1, { front: INSTA })
+    expect(view()).toMatchObject({ state: 'DRIFTING', step: 'nudge', reason: { text: 'Instagram' } })
+  })
+  it('drifts for a distraction visible beside the work window', () => {
+    start('adaptive')
+    run(1, { beside: [INSTA] })
+    expect(view().state).toBe('DRIFTING')
+  })
+  it('needs four seconds of phone and fifteen of looking away', () => {
+    start('adaptive')
+    run(4, { phone: true, idleMs: 60_000 })
+    expect(view().state).not.toBe('DRIFTING')
+    run(1, { phone: true, idleMs: 60_000 })
+    expect(view().reason?.text).toBe('Phone in hand')
+    start('adaptive')
+    run(15, { eyes: 'none', idleMs: 60_000 })
+    expect(view().state).toBe('UNKNOWN')
+    run(1, { eyes: 'none', idleMs: 60_000 })
+    expect(view().state).toBe('DRIFTING')
+  })
+  it('accepts eyes on paper when paper was selected', () => {
+    start('adaptive')
+    run(300, { eyes: 'paper', front: win('explorer.exe'), idleMs: 300_000 })
+    expect(view().state).toBe('FOCUSED')
+  })
+  it('goes away without a strike, pauses the timer and asks after five minutes', () => {
+    start('hardcore')
+    run(400, { face: false, eyes: null, idleMs: 400_000 })
+    expect(view()).toMatchObject({ state: 'AWAY', strikes: 0 })
+    const left = view().remaining
+    run(10, { face: false, eyes: null, idleMs: 400_000 })
+    expect(view().remaining).toBe(left)
+    run(1)
+    expect(view().question?.kind).toBe('away')
+  })
+  it('never punishes when it cannot tell', () => {
+    start('hardcore')
+    run(1200, { front: win('zen.exe', 'Some page'), eyes: null, face: null, phone: null, camera: 'unknown', idleMs: 1e6, screenStillMs: 1e6 })
+    expect(view()).toMatchObject({ state: 'UNKNOWN', strikes: 0, step: 'none' })
+  })
+  it('treats typing with a phone in view as a conflict', () => {
+    start('hardcore')
+    run(60, { phone: true, idleMs: 200 })
+    expect(view().strikes).toBe(0)
+  })
+  it('asks for the camera, then pauses the timer', () => {
+    start('adaptive')
+    run(10, { camera: 'blocked', eyes: null, face: null })
+    expect(view().notice).toMatch(/^Camera covered/)
+    run(15, { camera: 'blocked', eyes: null, face: null })
+    expect(view()).toMatchObject({ state: 'AWAY', strikes: 0 })
+  })
+  it('does not count sleep as focus', () => {
+    start('adaptive')
+    run(5)
+    now += 3_600_000
+    g.tick(now, base)
+    expect(view().focused).toBe(5000)
+  })
+  it('flags private windows after 30 s and other excluded apps after 3 min', () => {
+    start('escalate')
+    run(30, { sensitive: 'private', front: win('zen.exe', 'A page') })
+    expect(view().state).toBe('UNKNOWN')
+    run(2, { sensitive: 'private', front: win('zen.exe', 'A page') })
+    expect(view().state).toBe('DRIFTING')
+    start('escalate')
+    run(179, { sensitive: 'excluded', front: win('signal.exe') })
+    expect(view().state).toBe('UNKNOWN')
+    run(3, { sensitive: 'excluded', front: win('signal.exe') })
+    expect(view().state).toBe('DRIFTING')
+  })
+})
+
+describe('modes and strikes', () => {
+  it('nudge mode never dims or blocks', () => {
+    start('nudge')
+    run(120, { front: INSTA })
+    expect(view()).toMatchObject({ step: 'nudge', block: null, strikes: 1 })
+  })
+  it('escalates: nudge, dim after 10 s, block after 20 s', () => {
+    start('escalate')
+    run(5, { front: INSTA })
+    expect(view().step).toBe('nudge')
+    run(6, { front: INSTA })
+    expect(view()).toMatchObject({ step: 'dim', strikes: 0 })
+    run(10, { front: INSTA })
+    expect(view()).toMatchObject({ step: 'block', state: 'SLACKING', strikes: 1, block: { hwnd: 2 } })
+  })
+  it('adaptive becomes hardcore after two strikes and covers at once', () => {
+    start('adaptive')
+    run(21, { front: INSTA })
+    g.backToWork(now)
+    run(400)
+    expect(view().effectiveMode).toBe('escalate')
+    run(21, { front: INSTA })
+    expect(view().strikes).toBe(2)
+    expect(view().effectiveMode).toBe('hardcore')
+    g.backToWork(now)
+    run(400)
+    run(1, { front: win('steam.exe', 'Steam', 9) })
+    expect(view().step).toBe('block')
+  })
+  it('hardcore gives camera drift one five second nudge', () => {
+    start('hardcore')
+    run(5, { phone: true, idleMs: 60_000 })
+    expect(view().step).toBe('nudge')
+    run(5, { phone: true, idleMs: 60_000 })
+    expect(view()).toMatchObject({ step: 'block', block: { hwnd: null } })
+  })
+  it('keeps the camera cover until the button is pressed', () => {
+    start('hardcore')
+    run(12, { phone: true, idleMs: 60_000 })
+    run(30)
+    expect(view().step).toBe('block')
+    expect(g.backToWork(now)).toBeTruthy()
+    run(3)
+    expect(view().state).toBe('FOCUSED')
+  })
+  it('lifts a window cover when the window is gone', () => {
+    start('hardcore')
+    run(1, { front: INSTA })
+    expect(view().step).toBe('block')
+    run(3)
+    expect(view().step).toBe('none')
+  })
+  it('locks the button for 10, 30, then 60 seconds on repeats', () => {
+    start('hardcore')
+    run(1, { front: INSTA })
+    expect(g.backToWork(now)).toBeTruthy()
+    for (const lock of [10, 30, 60, 60]) {
+      run(5)
+      run(1, { front: INSTA })
+      expect(view().block!.unlockAt - now).toBe(lock * 1000)
+      expect(g.backToWork(now)).toBe(false)
+      run(lock, { front: INSTA })
+      expect(g.backToWork(now)).toBeTruthy()
+    }
+  })
+  it('adds up short peeks to a strike', () => {
+    start('escalate')
+    for (let i = 0; i < 6; i++) {
+      run(5, { front: INSTA })
+      run(20)
+    }
+    expect(view().strikes).toBe(1)
+  })
+  it('nudges on app hopping', () => {
+    start('adaptive')
+    for (let i = 0; i < 10; i++) run(2, { front: win('sumatrapdf.exe', 'a', 100 + (i % 2)) })
+    expect(view().notice).toMatch(/window switches/)
+    expect(view().strikes).toBe(0)
+  })
+  it('only gets stricter during a session', () => {
+    start('escalate')
+    expect(g.setMode('nudge')).toBe(false)
+    expect(g.setMode('hardcore')).toBe(true)
+    expect(g.setMode('adaptive')).toBe(false)
+  })
+  it('custom mode uses its own delays and strike limit', () => {
+    g = new GuardEngine({ ...settings.guard, custom: { nudge: false, dimAfter: 3, blockAfter: 6, strikeLimit: 1 } })
+    start('custom')
+    run(2, { front: INSTA })
+    expect(view().step).toBe('none')
+    run(3, { front: INSTA })
+    expect(view().step).toBe('dim')
+    run(3, { front: INSTA })
+    expect(view().step).toBe('block')
+    expect(view().effectiveMode).toBe('hardcore')
+  })
+})
+
+describe('corrections', () => {
+  it('removes the strike and allows the app, three times at most', () => {
+    start('hardcore')
+    const apps = ['steam.exe', 'battle.net.exe', 'epicgameslauncher.exe', 'robloxplayerbeta.exe']
+    apps.forEach((a, i) => {
+      run(1, { front: win(a, '', 20 + i) })
+      expect(view().strikes).toBe(1)
+      expect(g.wrong(now)?.allowed).toBe(i < 3)
+      expect(view().strikes).toBe(0)
+    })
+    // The fourth one lost its strike but stays covered.
+    expect(view().step).toBe('block')
+  })
+  it('limits "yes, part of my goal" to three', () => {
+    start('adaptive')
+    for (let i = 0; i < 4; i++) {
+      g.ask({ kind: 'goal', key: `k${i}`, text: '', options: ['Yes', 'No'] })
+      expect(g.answer('Yes', now)?.onGoal).toBe(i < 3 ? true : null)
+    }
+  })
+  it('asks once per video title', () => {
+    start('adaptive')
+    const video = win('zen.exe', 'Lecture 4 - YouTube — Zen Browser')
+    run(1, { front: video })
+    expect(view().question?.kind).toBe('video')
+    g.answer('Yes', now)
+    run(5, { front: video })
+    expect(view().question).toBeNull()
+  })
+})
+
+describe('breaks and ending', () => {
+  it('gives one break per 50 minutes in which nothing is blocked', () => {
+    start('hardcore', 25)
+    expect(g.takeBreak()).toBe(false)
+    start('hardcore', 50)
+    expect(g.takeBreak()).toBe(true)
+    run(299, { front: INSTA })
+    expect(view()).toMatchObject({ state: 'BREAK', strikes: 0, block: null })
+    run(2)
+    expect(view().phase).toBe('running')
+    expect(g.takeBreak()).toBe(false)
+  })
+  it('hardcore needs the hold and the phrase to end early', () => {
+    start('hardcore')
+    expect(g.endEarly(EXIT_PHRASE)).toBe(false)
+    g.holdExit(true, now)
+    g.holdExit(false, now + 5000)
+    expect(g.endEarly(EXIT_PHRASE)).toBe(false)
+    g.holdExit(true, now)
+    g.holdExit(false, now + 10_000)
+    expect(g.endEarly('stop')).toBe(false)
+    expect(g.endEarly(EXIT_PHRASE)).toBe(true)
+    expect(g.close(null, now)).toMatchObject({ early: true })
+  })
+  it('ends by itself and records one dot per minute without window titles', () => {
+    start('nudge', 3)
+    run(60)
+    run(60, { front: INSTA })
+    run(61)
+    expect(view().phase).toBe('asking')
+    const r = g.close('yes', now)!
+    expect(r.minutes.map((m) => m.s)).toEqual(['f', 'd', 'f'])
+    expect(r.distractions).toEqual({ Instagram: 60 })
+    expect(JSON.stringify(r)).not.toContain('Zen Browser')
+  })
+})

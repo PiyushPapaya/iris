@@ -1,0 +1,51 @@
+import { z } from 'zod'
+
+const num = z.number().finite()
+export type Point = { x: number; y: number }
+export type Rect = { x: number; y: number; width: number; height: number }
+
+export const cameraStatus = z.enum(['off', 'starting', 'on', 'covered', 'busy', 'missing', 'denied'])
+export type CameraStatus = z.infer<typeof cameraStatus>
+
+/** What the vision window sends. Numbers only: no pixels ever leave that window. */
+export const visionFrame = z.object({
+  t: num,
+  /** Milliseconds from camera frame to finished landmarks. */
+  latency: num,
+  fps: num,
+  /** Mean image brightness, 0 to 1. */
+  light: num,
+  face: z.object({
+    confidence: num,
+    /** Image position of the face centre and its width, 0 to 1. */
+    x: num, y: num, size: num,
+    /** Raw gaze features, see engine/gaze.ts. */
+    gaze: z.array(num).length(14),
+    /** Lip features, see engine/lips.ts. */
+    lips: z.array(num).length(30),
+    blink: num, browRaise: num, jawOpen: num
+  }).nullable().optional(),
+  hands: z.array(z.object({ score: num, right: z.boolean(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+  phone: z.object({ visible: z.boolean(), confidence: num }).optional()
+})
+/** `undefined` means "model did not run on this frame"; `null` or [] means "ran and found nothing". */
+export type VisionFrame = z.infer<typeof visionFrame>
+export type HandPoints = [number, number, number][]
+
+export type Zone = 'laptop' | 'tablet' | 'paper' | 'phone' | 'none'
+
+export interface VisionRates {
+  camera: boolean
+  face: number
+  hands: number
+  phone: number
+  deviceId: string
+}
+
+export const verdictSchema = z.object({
+  activity: z.string().max(80),
+  onGoal: z.enum(['yes', 'no', 'unsure']),
+  confidence: z.number().min(0).max(1),
+  reason: z.string().max(120)
+})
+export type Verdict = z.infer<typeof verdictSchema>

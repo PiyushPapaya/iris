@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "target": "ES2024", "module": "ESNext", "moduleResolution": "bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["node", "vite/client"],
+    "strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true, "jsx": "react-jsx", "resolveJsonModule": true, "skipLibCheck": true,
+    "esModuleInterop": true, "allowImportingTsExtensions": true, "noEmit": true, "isolatedModules": true
+  },
+  "include": ["src", "tests", "bench/*.ts", "*.config.ts"]
+}

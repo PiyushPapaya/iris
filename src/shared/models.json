@@ -1,0 +1,377 @@
+[
+  {
+    "id": "qwen3.5-2b",
+    "kind": "judge",
+    "label": "Qwen3.5 2B",
+    "repo": "onnx-community/Qwen3.5-2B-ONNX-OPT",
+    "revision": "ed446636739bf426e73c5a00714fd8e010d36c21",
+    "size": 1600201123,
+    "files": [
+      {
+        "path": "chat_template.jinja",
+        "size": 7755,
+        "sha256": null
+      },
+      {
+        "path": "config.json",
+        "size": 2993,
+        "sha256": null
+      },
+      {
+        "path": "generation_config.json",
+        "size": 248,
+        "sha256": null
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx",
+        "size": 707377,
+        "sha256": "c567d4d34dc97185e85bb40c9c30d6f73133858b1f8a32b90166b7fea4b653bf"
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx_data",
+        "size": 1088892928,
+        "sha256": "06dd7841f90e5c4ecc029193a29478750ae9dcbfeaf8cfb223cf8b69cc5666d6"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx",
+        "size": 1064,
+        "sha256": "802a072ff21f540eda7f343aa71dbb0354c8859caaf34f09b3bf8117725d7de8"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx_data",
+        "size": 294010880,
+        "sha256": "650aa8eb39b7404ca2c908d78243c82b6fd88321feeb8fca175745806c6b3a81"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx",
+        "size": 394142,
+        "sha256": "2999a8fb031d394a0697c5413eb0bb624e45e4c3aacefd67524d4627679423d5"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx_data",
+        "size": 196945920,
+        "sha256": "c54ed06141904a99fa05a9ffaf460ee05441d50dde54f784ec2ae71a43c58314"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 336,
+        "sha256": null
+      },
+      {
+        "path": "processor_config.json",
+        "size": 1300,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 19226111,
+        "sha256": "89da80cc6689bef4d90cc1028249436975ffb0814618f1d93c65310e05801a9b"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 10069,
+        "sha256": null
+      }
+    ]
+  },
+  {
+    "id": "lfm3-vl-2b",
+    "kind": "judge",
+    "label": "LFM3-VL 2B",
+    "repo": "onnx-community/LFM3-VL-2B-ONNX",
+    "revision": "d40cacd75af603679f80574054ab763d3ebd8f3b",
+    "size": 1314762583,
+    "files": [
+      {
+        "path": "chat_template.jinja",
+        "size": 12129,
+        "sha256": null
+      },
+      {
+        "path": "config.json",
+        "size": 3421,
+        "sha256": null
+      },
+      {
+        "path": "generation_config.json",
+        "size": 323,
+        "sha256": null
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx",
+        "size": 303156,
+        "sha256": "8428c97f1c72b0dee668560f6af5030bc20ec3e57b4130f934b5eed2d0950ac8"
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx_data",
+        "size": 1036277760,
+        "sha256": "678e64d42eb43e70bf4c948df3f8c95f01f6eb9f3ef7bfb44d4909dc94731066"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx",
+        "size": 1064,
+        "sha256": "e46767d09dbef36322d0fbc7c592b3ae524192a144125122825e8c485b3cbddd"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx_data",
+        "size": 151552000,
+        "sha256": "0552b7cf47d18b7e1962b82e0c69e62bec96fc6c04f991860f2cd735a2fa1e48"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx",
+        "size": 188940,
+        "sha256": "04063fd02a07ad3b926b3dd36147183b9fe936d2e511b9892a416fd5fbf6a273"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx_data",
+        "size": 108498944,
+        "sha256": "004ee0a6014d189983c1e63feb458227511dc7b7292347150f39411bb51c503e"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 577,
+        "sha256": null
+      },
+      {
+        "path": "processor_config.json",
+        "size": 1535,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 17908258,
+        "sha256": "a39eed58008cbcbc09e5b629b81338a654269c64cd13348aaa6090f4db75c7e7"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 14476,
+        "sha256": null
+      }
+    ]
+  },
+  {
+    "id": "qwen3.5-0.8b",
+    "kind": "judge",
+    "label": "Qwen3.5 0.8B",
+    "repo": "onnx-community/Qwen3.5-0.8B-ONNX-OPT",
+    "revision": "9a4c21d8f724176b0a7edaaed36303044451886e",
+    "size": 664863403,
+    "files": [
+      {
+        "path": "chat_template.jinja",
+        "size": 7755,
+        "sha256": null
+      },
+      {
+        "path": "config.json",
+        "size": 2849,
+        "sha256": null
+      },
+      {
+        "path": "generation_config.json",
+        "size": 248,
+        "sha256": null
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx",
+        "size": 697833,
+        "sha256": "bd556c6ba812cb7c46328d0caf05e9c3a7e3b8b644add85ae21ad7054524d387"
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4f16.onnx_data",
+        "size": 435777536,
+        "sha256": "e3459410bf09b756150fb590778f09a52dda85ca1426f65ecac18192fac18b91"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx",
+        "size": 1064,
+        "sha256": "8218531ac44ae9978d50647f1d907c53c308f758514b992504238c77843c254d"
+      },
+      {
+        "path": "onnx/embed_tokens_q4f16.onnx_data",
+        "size": 147005440,
+        "sha256": "ec4a1f13ff942653b52000a7a0ec40504110d8be9a0ecab2da4d3063588ed563"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx",
+        "size": 213118,
+        "sha256": "1e76d0c16c1c196e7e6f33053284369e0bc82b10bdc2f14bdf103f86ae5eb11a"
+      },
+      {
+        "path": "onnx/vision_encoder_q4f16.onnx_data",
+        "size": 61919744,
+        "sha256": "0847376fcef41cb3874a21f0eb1b75428502537e16f360bdbf854e71ef552319"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 336,
+        "sha256": null
+      },
+      {
+        "path": "processor_config.json",
+        "size": 1300,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 19226111,
+        "sha256": "89da80cc6689bef4d90cc1028249436975ffb0814618f1d93c65310e05801a9b"
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 10069,
+        "sha256": null
+      }
+    ]
+  },
+  {
+    "id": "whisper-base",
+    "kind": "whisper",
+    "label": "Whisper base",
+    "repo": "onnx-community/whisper-base",
+    "revision": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
+    "size": 210470102,
+    "files": [
+      {
+        "path": "added_tokens.json",
+        "size": 34604,
+        "sha256": null
+      },
+      {
+        "path": "config.json",
+        "size": 2243,
+        "sha256": null
+      },
+      {
+        "path": "generation_config.json",
+        "size": 3832,
+        "sha256": null
+      },
+      {
+        "path": "merges.txt",
+        "size": 493869,
+        "sha256": null
+      },
+      {
+        "path": "normalizer.json",
+        "size": 52666,
+        "sha256": null
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4.onnx",
+        "size": 123602419,
+        "sha256": "09f83b71ceedc97dab1d90b914715dc532a646a147abda11d83c64867b7c319c"
+      },
+      {
+        "path": "onnx/encoder_model.onnx",
+        "size": 82468078,
+        "sha256": "a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 339,
+        "sha256": null
+      },
+      {
+        "path": "quantize_config.json",
+        "size": 10126,
+        "sha256": null
+      },
+      {
+        "path": "special_tokens_map.json",
+        "size": 2194,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 2480466,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 282682,
+        "sha256": null
+      },
+      {
+        "path": "vocab.json",
+        "size": 1036584,
+        "sha256": null
+      }
+    ]
+  },
+  {
+    "id": "whisper-small",
+    "kind": "whisper",
+    "label": "Whisper small",
+    "repo": "onnx-community/whisper-small",
+    "revision": "36050c46d777d46dc4b5f43f6d90574fc38f8732",
+    "size": 414156734,
+    "files": [
+      {
+        "path": "added_tokens.json",
+        "size": 34604,
+        "sha256": null
+      },
+      {
+        "path": "config.json",
+        "size": 2227,
+        "sha256": null
+      },
+      {
+        "path": "generation_config.json",
+        "size": 3893,
+        "sha256": null
+      },
+      {
+        "path": "merges.txt",
+        "size": 493869,
+        "sha256": null
+      },
+      {
+        "path": "normalizer.json",
+        "size": 52666,
+        "sha256": null
+      },
+      {
+        "path": "onnx/decoder_model_merged_q4.onnx",
+        "size": 233149327,
+        "sha256": "795c61b344576719c2b249cc9911c78b4cc552c8c6a5407be21a3380a0791b13"
+      },
+      {
+        "path": "onnx/encoder_model_fp16.onnx",
+        "size": 176607756,
+        "sha256": "5549cd8666ff4b694ceb128bfa48b95bdcceec29075cf2c2212f90002cc058de"
+      },
+      {
+        "path": "preprocessor_config.json",
+        "size": 339,
+        "sha256": null
+      },
+      {
+        "path": "quantize_config.json",
+        "size": 10126,
+        "sha256": null
+      },
+      {
+        "path": "special_tokens_map.json",
+        "size": 2194,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer.json",
+        "size": 2480466,
+        "sha256": null
+      },
+      {
+        "path": "tokenizer_config.json",
+        "size": 282683,
+        "sha256": null
+      },
+      {
+        "path": "vocab.json",
+        "size": 1036584,
+        "sha256": null
+      }
+    ]
+  }
+]

@@ -1,0 +1,10 @@
+node_modules/
+out/
+dist/
+resources/models/
+resources/wasm/
+resources/runtime/
+shots/
+bench/out/
+*.log
+resources/ort/

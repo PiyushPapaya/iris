@@ -1,0 +1,73 @@
+import { z } from 'zod'
+import { actionSchema, modeSchema, placeSchema, ruleSchema } from './settings'
+import { cameraStatus, visionFrame } from './signals'
+
+const none = z.undefined()
+const id = z.string().max(300)
+
+/** Every request a window may send to the main process. Anything else is rejected. */
+export const calls = {
+  'state.get': none,
+  'settings.set': z.object({ path: z.string().regex(/^[a-zA-Z.]+$/).max(80), value: z.unknown() }),
+  'pause.toggle': none,
+  'app.quit': none,
+  'app.openControl': z.object({ page: z.string().max(20).optional() }).optional(),
+  'pill.interactive': z.boolean(),
+  'pill.focus': z.boolean(),
+  'camera.release': z.boolean(),
+  'session.start': z.object({ goal: z.string().trim().min(1).max(200), minutes: z.number().int().min(1).max(480), mode: modeSchema, places: z.array(placeSchema).min(1).max(3) }),
+  'session.setMode': modeSchema,
+  'session.break': none,
+  'session.endBreak': none,
+  'session.backToWork': none,
+  'session.wrong': none,
+  'session.answer': z.string().max(40),
+  'session.holdExit': z.boolean(),
+  'session.end': z.object({ phrase: z.string().max(100) }),
+  'session.finish': z.enum(['yes', 'partly', 'no']),
+  'session.closeReport': none,
+  'rules.add': ruleSchema.pick({ field: true, pattern: true, cls: true }),
+  'rules.remove': id,
+  'stats.get': none,
+  'models.download': id,
+  'models.cancel': id,
+  'models.remove': id,
+  'gaze.calibrate': z.object({ kind: z.enum(['full', 'touchup']), zones: z.array(z.enum(['tablet', 'paper', 'phone'])), name: z.string().max(40) }),
+  'gaze.zoneReady': none,
+  'gaze.cancel': none,
+  'gaze.useProfile': id,
+  'gaze.removeProfile': id,
+  'air.practice': z.boolean(),
+  'lips.train': id,
+  'lips.take': z.boolean(),
+  'lips.stopTraining': none,
+  'lips.clear': id,
+  'lips.saveCommand': z.object({ id: z.string().min(1).max(60), label: z.string().trim().min(1).max(40), action: actionSchema }),
+  'lips.removeCommand': id,
+  'data.export': none,
+  'data.deleteAll': none,
+  'bridge.newToken': none,
+  'vision.frame': visionFrame,
+  'vision.status': z.object({ status: cameraStatus, detail: z.string().max(300) }),
+  'audio.level': z.number().min(0).max(1),
+  'audio.data': z.object({ pcm: z.instanceof(Float32Array), error: z.string().max(200).nullable() }),
+  'model.result': z.object({ id: z.number(), ok: z.boolean(), text: z.string().max(8000), ms: z.number() }),
+  'model.status': z.object({ status: z.enum(['ready', 'failed']), detail: z.string().max(500) }),
+  'sim.set': z.object({ key: z.string().max(40), value: z.union([z.number(), z.boolean(), z.string().max(200), z.null()]) }),
+  'sim.run': z.string().max(60)
+} as const
+
+export type CallName = keyof typeof calls
+export type CallArg<K extends CallName> = z.infer<(typeof calls)[K]>
+
+/** Which windows may use which part of the API. */
+export const WINDOW_ROLES = ['pill', 'control', 'overlay', 'blocker', 'calibration', 'vision', 'model', 'dev'] as const
+export type WindowRole = (typeof WINDOW_ROLES)[number]
+const UI: WindowRole[] = ['pill', 'control', 'blocker', 'calibration', 'dev']
+export function allowed(role: WindowRole, name: CallName): boolean {
+  if (name === 'state.get') return true
+  if (name.startsWith('vision.') || name.startsWith('audio.')) return role === 'vision'
+  if (name.startsWith('model.')) return role === 'model'
+  if (name.startsWith('sim.')) return role === 'dev'
+  return UI.includes(role)
+}
