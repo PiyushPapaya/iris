@@ -8,7 +8,7 @@
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
-    "postinstall": "node scripts/fetch-assets.mjs",
+    "postinstall": "node node_modules/electron/install.js && node scripts/fetch-assets.mjs",
     "dev": "electron-vite dev",
     "dev:sim": "electron-vite dev -- --sim",
     "typecheck": "tsc -p tsconfig.json --noEmit",
@@ -21,6 +21,7 @@
     "bench:judge": "node bench/run.mjs",
     "smoke": "node scripts/smoke.mjs",
     "camera": "node scripts/camera.mjs",
+    "real": "node scripts/real.mjs",
     "extension": "node scripts/extension.mjs"
   },
   "dependencies": {

@@ -81,6 +81,7 @@ npm run smoke      # drives every feature in the simulator [-- air gaze lips gua
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run extension                     # browser extension in a real Chromium
+npm run real -- file.mjpeg            # the real program for a minute: load, screenshots, screen model
 npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
 ```
 

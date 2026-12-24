@@ -28,11 +28,11 @@ try {
     await call('settings.set', { path: 'guard.screenChecks', value: true })
     const end = Date.now() + 70_000
     let s = await state()
-    while (Date.now() < end && !s.verdicts.length) {
+    while (Date.now() < end && !s.judge.log.length) {
       await wait(1000)
       s = await state()
     }
-    console.log('judge', s.judge, '- checks', s.verdicts.length, s.verdicts[0] && `${Math.round(s.verdicts[0].ms)} ms, answer ${s.verdicts[0].verdict.onGoal}`)
+    console.log('judge', s.judge.status, '- checks', s.judge.log.length, s.judge.log[0] && `${Math.round(s.judge.log[0].ms)} ms, answer ${s.judge.log[0].verdict.onGoal}`)
   }
   console.log('session', (await state()).session?.state)
 } finally {
