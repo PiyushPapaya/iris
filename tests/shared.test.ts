@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Bridge, newToken } from '../src/main/bridge'
+import { Bridge, newToken, proofOf } from '../src/main/bridge'
 import { cleanUp } from '../src/main/speech/text'
 import { DEFAULT_RULES, defaultSettings, migrateSettings, SETTINGS_VERSION } from '../src/shared/settings'
 import { pillKind } from '../src/shared/pill'
@@ -113,11 +113,25 @@ describe('browser link', () => {
     const { closed } = await open('https://example.com')
     expect(await closed).toBe('refused')
   })
-  it('closes on a wrong or odd code without falling over', async () => {
-    for (const bad of [newToken(), 'ü'.repeat(32), '', 7]) {
+  const pair = async (ws: WebSocket, code: string) => {
+    const nonce = newToken()
+    ws.send(JSON.stringify({ type: 'hello', nonce }))
+    const m = await new Promise<{ nonce: string; proof: string }>((r) => ws.once('message', (d: Buffer) => r(JSON.parse(d.toString()) as never)))
+    expect(m.proof === proofOf(code, 'iris', nonce, m.nonce)).toBe(code === token)
+    ws.send(JSON.stringify({ type: 'proof', proof: proofOf(code, 'tab', nonce, m.nonce) }))
+  }
+  it('closes on a wrong code', async () => {
+    const c = await open('moz-extension://x')
+    await c.opened
+    await pair(c.ws, newToken())
+    expect(await c.closed).toBe('closed')
+    expect(onConnected).not.toHaveBeenCalledWith(true)
+  })
+  it('closes on odd messages without falling over', async () => {
+    for (const bad of [{ type: 'hello', nonce: 'ü'.repeat(32) }, { type: 'hello' }, { type: 'proof', proof: 'a'.repeat(64) }, { type: 'proof', proof: 7 }, null]) {
       const c = await open('moz-extension://x')
       await c.opened
-      c.ws.send(JSON.stringify({ type: 'hello', token: bad }))
+      c.ws.send(JSON.stringify(bad))
       expect(await c.closed).toBe('closed')
       bridge.stop()
     }
@@ -131,7 +145,7 @@ describe('browser link', () => {
     bridge.stop()
     const b = await open('chrome-extension://x')
     await b.opened
-    b.ws.send(JSON.stringify({ type: 'hello', token }))
+    await pair(b.ws, token)
     await new Promise((r) => b.ws.once('message', r))
     b.ws.send('{"type":"tab","domain":"YouTube.com","path":"/shorts/1"}')
     await vi.waitFor(() => expect(onTab).toHaveBeenCalledWith({ domain: 'youtube.com', path: '/shorts/1' }))

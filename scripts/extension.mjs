@@ -5,16 +5,26 @@ import { join, resolve } from 'node:path'
 import { createServer } from 'node:http'
 import { chromium } from 'playwright-core'
 import { WebSocketServer } from 'ws'
+import { createHmac } from 'node:crypto'
 
 const token = 'a'.repeat(32)
 const dir = mkdtempSync(join(tmpdir(), 'iris-ext-'))
 const seen = []
 const server = new WebSocketServer({ host: '127.0.0.1', port: 47812 })
-server.on('connection', (ws, req) => ws.on('message', (m) => {
-  const x = JSON.parse(String(m))
-  seen.push({ ...x, origin: req.headers.origin })
-  if (x.type === 'hello') ws.send('{"type":"paired"}')
-}))
+let honest = false
+server.on('connection', (ws, req) => {
+  const nonce = 'b'.repeat(32)
+  let theirs = ''
+  const proof = (side) => createHmac('sha256', honest ? token : 'guess').update(`${side}:${theirs}:${nonce}`).digest('hex')
+  ws.on('message', (m) => {
+    const x = JSON.parse(String(m))
+    seen.push({ ...x, origin: req.headers.origin, valid: x.type === 'proof' && x.proof === proof('tab') })
+    if (x.type !== 'hello') return x.type === 'proof' && ws.send('{"type":"paired"}')
+    theirs = x.nonce
+    ws.send(JSON.stringify({ type: 'challenge', nonce, proof: proof('iris') }))
+    if (!honest) ws.send('{"type":"paired"}')
+  })
+})
 const page = createServer((_q, r) => r.end('<title>hi</title>')).listen(47813, '127.0.0.1')
 const ext = resolve('extension')
 const browser = await chromium.launchPersistentContext(dir, { ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chromium' }), headless: true, args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`] })
@@ -28,7 +38,12 @@ try {
   await options.fill('#token', token)
   await options.fill('#port', '47812')
   await options.click('button')
-  ok('pairs with the code', await until(() => seen.some((m) => m.type === 'hello' && m.token === token && m.origin.startsWith('chrome-extension://'))))
+  await until(() => seen.length > 0)
+  await new Promise((r) => setTimeout(r, 500))
+  ok('tells an impostor on the port nothing', seen.length === 1 && seen[0].type === 'hello' && !JSON.stringify(seen).includes(token))
+  honest = true
+  await options.click('button')
+  ok('pairs with the code', await until(() => seen.some((m) => m.valid && m.origin.startsWith('chrome-extension://'))))
   await options.waitForFunction(() => document.querySelector('output').textContent === 'Connected to Iris.', null, { timeout: 5000 }).then(() => ok('says that it is connected', true), () => ok('says that it is connected', false))
   if (process.env.SHOT) await options.screenshot({ path: process.env.SHOT })
   const tab = await browser.newPage()

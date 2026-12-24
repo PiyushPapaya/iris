@@ -34,6 +34,8 @@ export async function open({ scale = 1, args = [], env: extra = {}, sim: simulat
   const proc = app.process()
   const control = await page('control')
   const dev = simulated ? await page('dev') : control
+  // Windows take a moment to draw; before that they miss what is sent to them.
+  await (await page('pill')).locator('canvas').first().waitFor()
   const call = (name, arg) => dev.evaluate(([n, a]) => window.iris.call(n, a), [name, arg])
   return {
     app, proc, data, errors, page, control, dev, call,

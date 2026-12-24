@@ -1,21 +1,23 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { z } from 'zod'
 import type { TabInfo } from './guard/rules'
 
 const message = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('hello'), token: z.string().regex(/^[0-9a-f]{32}$/) }),
+  z.object({ type: z.literal('hello'), nonce: z.string().regex(/^[0-9a-f]{32}$/) }),
+  z.object({ type: z.literal('proof'), proof: z.string().regex(/^[0-9a-f]{64}$/) }),
   z.object({ type: z.literal('tab'), domain: z.string().max(253), path: z.string().max(500) }),
   z.object({ type: z.literal('none') })
 ])
 
 export const newToken = () => randomBytes(16).toString('hex')
-const same = (a: string, b: string) => {
-  const [x, y] = [Buffer.from(a), Buffer.from(b)]
-  return x.length === y.length && timingSafeEqual(x, y)
-}
+/**
+ * Both sides prove that they know the pairing code; the code itself never travels. So a program that
+ * grabs the port before Iris does learns neither the code nor the address of a tab.
+ */
+export const proofOf = (token: string, side: 'iris' | 'tab', theirs: string, ours: string) => createHmac('sha256', token).update(`${side}:${theirs}:${ours}`).digest('hex')
 
-/** Receives the active tab from the optional browser extension. Local connections with the pairing token only. */
+/** Receives the active tab from the optional browser extension. Local and paired connections only. */
 export class Bridge {
   private server: WebSocketServer | null = null
   private paired = new Set<WebSocket>()
@@ -32,6 +34,8 @@ export class Bridge {
     server.on('error', () => this.onConnected(false))
     server.on('connection', (ws) => {
       const timer = setTimeout(() => ws.close(), 3000)
+      const nonce = newToken()
+      let expected: string | null = null
       ws.on('message', (raw) => {
         let m
         try {
@@ -40,7 +44,11 @@ export class Bridge {
           return ws.close()
         }
         if (m.type === 'hello') {
-          if (!same(m.token, token)) return ws.close()
+          if (expected) return ws.close()
+          expected = proofOf(token, 'tab', m.nonce, nonce)
+          ws.send(JSON.stringify({ type: 'challenge', nonce, proof: proofOf(token, 'iris', m.nonce, nonce) }))
+        } else if (m.type === 'proof') {
+          if (!expected || !timingSafeEqual(Buffer.from(m.proof), Buffer.from(expected))) return ws.close()
           clearTimeout(timer)
           this.paired.add(ws)
           ws.send('{"type":"paired"}')

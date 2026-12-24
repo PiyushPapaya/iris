@@ -8,7 +8,7 @@ export const SYSTEM = `You check screenshots for a student who asked for help st
 
 You get the student's GOAL, a list of open windows and a screenshot. Decide whether the screen fits the goal.
 
-"yes": material for the goal or its subject: lecture slides, sheets, notes, textbook, lecture video, solver, forum answers, an encyclopedia article, a chat or search about the subject, course pages, file lists of the course.
+"yes": material for the goal or its subject: lecture slides, sheets, notes, textbook, lecture video, solver, forum answers, an encyclopedia article, a datasheet or documentation, a chat or search about the subject, course pages, file lists of the course.
 "no": clearly something else: entertainment, social media, shopping, games, news, private chat, or work for a different subject or project.
 "unsure": you cannot tell, for example an empty page, a desktop, a login page or unreadable text.
 
@@ -20,7 +20,7 @@ First name what is visible, then its subject, then the subject of the goal. A na
 {"activity": "what is on the screen, max 8 words", "screenSubject": "1 to 3 words", "goalSubject": "1 to 3 words", "reason": "max 8 words", "onGoal": "yes" | "no" | "unsure", "confidence": 0.0 to 1.0}`
 
 /** The confirming check asks from the other side, so it does not just repeat its first answer. */
-const CONFIRM = 'Look again with fresh eyes and in the student\'s favour. Is there any sensible way in which the main window helps with the goal or its subject? If there is, answer "yes" or "unsure".'
+const CONFIRM = 'Look again with fresh eyes and in the student\'s favour. Read the headings. Does the page name anything that also appears in the goal, or that belongs to its subject? Then answer "yes". Reference works, datasheets and forums count as work when their topic fits.'
 
 export function userPrompt(goal: string, windows: Pick<WindowInfo, 'process' | 'title' | 'state'>[], confirm: boolean): string {
   const list = windows.filter((w) => w.state !== 'covered').slice(0, 8)
@@ -41,7 +41,10 @@ export function parseVerdict(text: string): Verdict {
   const b = text.indexOf('}', a)
   if (a < 0 || b < 0) return UNSURE
   try {
-    const r = verdictSchema.safeParse(JSON.parse(text.slice(a, b + 1)))
+    const raw = JSON.parse(text.slice(a, b + 1)) as Record<string, unknown>
+    // Wordy is not wrong: long texts are cut, not refused.
+    const cut = (v: unknown) => (typeof v === 'string' ? v.slice(0, 80) : v)
+    const r = verdictSchema.safeParse({ ...raw, activity: cut(raw['activity']), reason: cut(raw['reason']) })
     if (!r.success) return UNSURE
     const v = { ...r.data, activity: words(r.data.activity, 8), reason: words(r.data.reason, 8) }
     return contradicts(r.data) ? { ...v, onGoal: 'unsure' } : v

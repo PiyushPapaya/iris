@@ -75,6 +75,9 @@ describe('verdicts', () => {
     expect(ok.onGoal).toBe('yes')
     expect(ok.reason.split(' ')).toHaveLength(8)
   })
+  it('cuts wordy answers instead of refusing them', () => {
+    expect(parseVerdict(JSON.stringify({ activity: 'x', onGoal: 'yes', confidence: 1, reason: 'long '.repeat(60) })).onGoal).toBe('yes')
+  })
   it('does not trust a "no" that explains why the screen fits', () => {
     const say = (reason: string) => parseVerdict(JSON.stringify({ activity: 'x', onGoal: 'no', confidence: 1, reason })).onGoal
     expect(say('Content matches the goal subject')).toBe('unsure')

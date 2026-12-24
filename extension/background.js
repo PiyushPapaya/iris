@@ -8,17 +8,37 @@ let focused = true
 
 const status = (text) => api.storage.session.set({ status: text })
 
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('')
+async function proofOf(token, side, ours, theirs) {
+  const text = new TextEncoder()
+  const key = await crypto.subtle.importKey('raw', text.encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  return hex(await crypto.subtle.sign('HMAC', key, text.encode(`${side}:${ours}:${theirs}`)))
+}
+
 async function connect() {
   if (socket) return
   const { token, port = DEFAULT_PORT } = await api.storage.local.get(['token', 'port'])
   if (!token || socket) return token ? undefined : status('Not paired yet.')
   const ws = new WebSocket(`ws://127.0.0.1:${port}`)
   socket = ws
-  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', token }))
-  ws.onmessage = () => {
-    paired = true
-    void status('Connected to Iris.')
-    void report()
+  // Iris has to prove that it knows the code before it learns anything. The code itself is never sent.
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(16)))
+  let proved = false
+  ws.onopen = () => ws.send(JSON.stringify({ type: 'hello', nonce }))
+  ws.onmessage = async ({ data }) => {
+    try {
+      const m = JSON.parse(data)
+      if (m.type === 'challenge' && !proved && m.proof === await proofOf(token, 'iris', nonce, m.nonce)) {
+        proved = true
+        ws.send(JSON.stringify({ type: 'proof', proof: await proofOf(token, 'tab', nonce, m.nonce) }))
+      } else if (m.type === 'paired' && proved && socket === ws) {
+        paired = true
+        void status('Connected to Iris.')
+        void report()
+      } else ws.close()
+    } catch {
+      ws.close()
+    }
   }
   ws.onclose = () => {
     if (socket !== ws) return
