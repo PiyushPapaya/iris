@@ -37,6 +37,11 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - While an Iris window has the focus and no app was in front before, the topmost visible window counts as the app in use.
 - The browser extension and Iris prove to each other that they know the pairing code. The code itself is never sent, so a program that takes the port first learns nothing.
 
+## Camera
+
+- Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
+- The camera is shown as off only once it really is off.
+
 ## Installer
 
 - MSI for the current user instead of NSIS. electron-builder has to start an unsigned helper to make an NSIS installer, and Smart App Control blocks that here. The MSI linker's lint pass is off because it needs admin rights.

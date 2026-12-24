@@ -1,10 +1,20 @@
-import { app, type BrowserWindow } from 'electron'
+import { webContents, type BrowserWindow } from 'electron'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import type { Core } from '../core'
 
 export interface Needs { face: number; hands: number; phone: number }
 const SILENT_MS = 6000
 const START_MS = 10_000
+const OFF_MS = 1500
+
+/** Ends the window with its process. Otherwise the next window may get the old process while it is still shutting down. */
+function end(win: BrowserWindow): void {
+  if (win.isDestroyed()) return
+  const pid = win.webContents.getOSProcessId()
+  const shared = webContents.getAllWebContents().some((w) => w !== win.webContents && w.getOSProcessId() === pid)
+  if (!shared && !win.webContents.isCrashed()) win.webContents.forcefullyCrashRenderer()
+  win.destroy()
+}
 
 /** Owns the hidden camera window: decides which models run and how fast, and restarts it when it dies. */
 export class VisionController {
@@ -13,8 +23,9 @@ export class VisionController {
   private lastFrame = 0
   private restartAt = 0
   private asleep = false
-  private delay = 1000
+  private delay = 1500
   private silent = 0
+  private usedCamera = false
 
   constructor(
     private readonly core: Core,
@@ -41,12 +52,27 @@ export class VisionController {
     const r = this.rates()
     if ((r.camera || this.micWanted()) && !this.win && this.core.now() >= this.restartAt) this.open()
     if (!r.camera && !this.win) return this.status('off')
+    this.usedCamera ||= r.camera
     const s = JSON.stringify(r)
     if (s !== this.sent && this.win) {
       this.sent = s
       this.lastFrame = this.core.now()
       this.win.webContents.send('vision.rates', r)
     }
+    if (r.camera && this.core.state.camera === 'off') this.status('starting')
+  }
+
+  /** The page has stopped the camera. The next use gets a fresh window, which also frees the models. */
+  released(): void {
+    if (this.rates().camera) return
+    if (this.win && this.usedCamera && !this.micWanted()) {
+      const win = this.win
+      this.win = null
+      this.sent = ''
+      win.destroy()
+    }
+    this.usedCamera = false
+    this.status('off')
   }
 
   private open(): void {
@@ -65,14 +91,11 @@ export class VisionController {
   private lose(win: BrowserWindow): void {
     if (this.win !== win) return
     this.win = null
+    this.usedCamera = false
     this.sent = ''
     this.restartAt = this.core.now() + this.delay
     this.delay = Math.min(this.delay * 2, 30_000)
-    if (!win.isDestroyed()) {
-      // A hung page would otherwise hand its hung process on to the next window.
-      if (!win.webContents.isCrashed()) win.webContents.forcefullyCrashRenderer()
-      win.destroy()
-    }
+    end(win)
     this.status('starting')
     this.clearLive()
   }
@@ -84,7 +107,7 @@ export class VisionController {
 
   onFrame(): void {
     this.lastFrame = this.core.now()
-    this.delay = 1000
+    this.delay = 1500
     this.silent = 0
   }
   status(s: CameraStatus): void {
@@ -100,15 +123,19 @@ export class VisionController {
   /** A camera that is on but silent means a stuck driver or a hung page. */
   tick(): void {
     this.sync()
-    if (!this.win || !this.rates().camera) return
+    if (!this.win) return
+    if (!this.rates().camera) {
+      // A page that does not let go of the camera is ended, so "off" is always true.
+      if (this.usedCamera && this.core.now() - this.lastFrame > OFF_MS) {
+        this.lose(this.win)
+        this.status('off')
+      }
+      return
+    }
     const limit = { on: SILENT_MS, starting: START_MS }[this.core.state.camera as string]
     if (limit && this.core.now() - this.lastFrame > limit) {
       this.lose(this.win)
-      // Still no frames after a fresh start: Chromium's own capture process hangs. It comes back with the next request.
-      if (++this.silent < 2) return
-      const capture = app.getAppMetrics().find((m) => m.name === 'Video Capture')
-      if (capture) process.kill(capture.pid)
-      this.restartAt = this.core.now() + 3000
+      if (++this.silent === 2) this.core.hint('The camera does not answer. Restart Iris if this stays')
     }
   }
   stop(): void {

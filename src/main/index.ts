@@ -558,7 +558,6 @@ function main(): void {
     'camera.release': (on) => {
       state.cameraReleased = on
       vision.sync()
-      if (on) vision.status('off')
       dirty = true
     },
     'session.start': (a) => {
@@ -674,7 +673,7 @@ function main(): void {
       syncBridge()
     },
     'vision.frame': (f) => onFrame(f),
-    'vision.status': ({ status }) => (status === 'starting' ? vision.hello() : vision.status(status)),
+    'vision.status': ({ status }) => (status === 'starting' ? vision.hello() : status === 'off' ? vision.released() : vision.status(status)),
     'audio.level': (l) => {
       core.live.level = l
     },

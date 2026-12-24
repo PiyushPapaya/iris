@@ -44,7 +44,7 @@ Measured with a video file as the camera, share of the whole processor: idle 0.3
 - Real hands, eyes, lips, whispering and light have not been tried by anyone yet. All thresholds are starting values.
 - Smart App Control blocks the installed program on this laptop, because it is not signed. `npm run dev` works. See README.
 - The screen model lets some distractions through and is sometimes wrong about real work. That is why a "no" needs a second "no", and why every warning has "That was wrong".
-- If the camera window is killed in the first seconds after the camera was taken back, Chromium's capture process can hang. Seen only with a video file as the camera. Iris restarts both, but in some runs the camera stayed "missing" until Iris was restarted.
+- If the camera window dies within about a second of the camera starting, Chromium's capture process can hang. Iris keeps retrying, but in about half of those test runs the camera stayed off until Iris was restarted. After two failed starts Iris says so. Crashes later on healed within 2 to 4 s in every run (test pictures and a video file as the camera).
 - On this laptop another program already uses `Ctrl+Alt+Space`. Iris still reads it, but the other program reacts too.
 - Gaze from a webcam is only good enough for whole windows, not for buttons.
 - Zen drops unsigned extensions at every restart. See README.

@@ -1,9 +1,9 @@
 // Runs the real camera pipeline (camera, MediaPipe, signals) with a video file in place of the webcam.
-// Usage: node scripts/camera.mjs file.mjpeg
+// Usage: node scripts/camera.mjs file.mjpeg|pattern [half seconds]
 import { open, wait } from './sim.mjs'
 
 const file = process.argv[2]
-const t = await open({ sim: false, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${file}`] })
+const t = await open({ sim: false, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', ...(file === 'pattern' ? [] : [`--use-file-for-fake-video-capture=${file}`])] })
 try {
   const seen = {}
   const live = () => t.control.evaluate(() => new Promise((r) => { const off = window.iris.on('live', (l) => { off(); r(l) }) }))
