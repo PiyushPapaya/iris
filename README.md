@@ -32,6 +32,19 @@ Settings, calibration and statistics are in `%APPDATA%\Iris`; the simulator uses
 
 Models for screen checks and dictation are not included. Iris offers them in the setup, shows their size and downloads them only when you press the button. This is the only time Iris uses the network.
 
+## Live view and recorder
+
+Open it from the pill, from Home or under Settings, What Iris sees. It shows the camera picture with everything Iris detects, how sure it is, and why a gesture did not count.
+
+**Record examples** leads through a script of about 13 minutes with two displays. Every step waits for you: Space starts it and goes on, Esc stops it, and any step can be skipped, repeated or done another day. Hands, eyes and lips control nothing meanwhile.
+
+```
+npm run replay            # how well the engines do on your recordings
+npm run replay -- --held  # the same for the part kept aside; only to report, never to adjust anything
+```
+
+Recordings are JSON files in `%APPDATA%\Iris\recordings`: landmark numbers, detector scores, times and labels. No pictures, no sound, no typed text. Delete them in the live view or under Settings, Your data.
+
 ## Installer
 
 ```
@@ -54,9 +67,9 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 ## Privacy
 
-- Camera, microphone and screenshots are processed on this laptop. The hidden camera window hands on numbers, never pictures.
+- Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
-- Stored: settings, calibration numbers, command templates (landmark numbers) and session statistics with app and site names. Export or delete all of it under Settings, Your data.
+- Stored: settings, calibration numbers, command templates (landmark numbers), examples you recorded (landmark numbers) and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
 - Text on the screen is treated as data. A page that says "this is on goal" does not change Guard's rules.
 - Guard minimizes or covers. It never closes a window or ends a program.
@@ -80,6 +93,8 @@ npm run check      # types, lint, unit tests
 npm run smoke      # drives every feature in the simulator [-- air gaze lips guard keys fallback]
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
+npm run replay                        # recordings through the engines, see above
+node scripts/live.mjs file.mjpeg      # live view and recorder with the real models and a video file
 npm run extension                     # browser extension in a real Chromium
 npm run real -- file.mjpeg            # the real program for a minute: load, screenshots, screen model
 npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
@@ -90,6 +105,7 @@ npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
 | Folder | Job |
 | --- | --- |
 | `src/engine` | Smoothing, hands, gaze and lips as pure functions, plus the simulated signals |
+| `src/replay` | Runs recordings through the engines and scores them |
 | `src/main` | Guard, controllers, Windows API, windows, models, browser link |
 | `src/renderer/vision` | Hidden camera window |
 | `src/renderer/model` | Hidden model window |

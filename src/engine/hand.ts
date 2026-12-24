@@ -37,6 +37,9 @@ export interface HandShape {
   pinch: { index: number; middle: number; ring: number }
   extended: { index: boolean; middle: boolean; ring: boolean; pinky: boolean; thumb: boolean }
   palmOpen: boolean
+  /** The single conditions behind `palmOpen` and `scrollPose`, so the live view can say which one failed. */
+  palm: Record<'fingers' | 'thumb' | 'upright' | 'facing' | 'apart', boolean>
+  scroll: Record<'fingers' | 'ring' | 'pinky' | 'together' | 'thumb', boolean>
   fist: boolean
   scrollPose: boolean
 }
@@ -55,14 +58,19 @@ export function handShape(p: HandPoints): HandShape {
   // Fingers up and the palm (or back) turned to the camera; a typing hand seen from the front is foreshortened.
   const upright = at(0)[1] - at(12)[1] > size * 1.4
   const facing = dist(at(5), at(17)) / size > 0.45
+  const palm = { fingers: four, thumb: extended.thumb, upright, facing, apart: pinch.index > 0.6 }
+  const scroll = { fingers: extended.index && extended.middle, ring: !extended.ring, pinky: !extended.pinky, together: dist(at(8), at(12)) / size < 0.38, thumb: pinch.index > PINCH_APPROACH }
+  const all = (c: Record<string, boolean>) => Object.values(c).every(Boolean)
   return {
     size,
     anchor: { x: (at(5)[0] + at(9)[0]) / 2, y: (at(5)[1] + at(9)[1]) / 2 },
     pinch,
     extended,
-    palmOpen: four && extended.thumb && upright && facing && pinch.index > 0.6,
+    palmOpen: all(palm),
+    palm,
+    scroll,
     fist: curled(8, 5) && curled(12, 9) && curled(16, 13) && curled(20, 17),
-    scrollPose: extended.index && extended.middle && !extended.ring && !extended.pinky && dist(at(8), at(12)) / size < 0.38 && pinch.index > PINCH_APPROACH
+    scrollPose: all(scroll)
   }
 }
 

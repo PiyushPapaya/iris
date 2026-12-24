@@ -48,7 +48,7 @@ export function Home({ go }: PageProps) {
       </div>
       <div className="row" style={{ marginTop: 20, justifyContent: 'space-between' }}>
         <small>{CAMERA[s.camera]}{s.cameraReleased ? ', released for a call' : ''}</small>
-        <button className="link" onClick={() => go('sees')}>What Iris sees</button>
+        <div className="row" style={{ gap: 20 }}><button className="link" onClick={() => go('sees')}>What Iris sees</button><button className="link" onClick={() => void call('view.open')}>Live view</button></div>
       </div>
       {s.hotkeyProblems.length > 0 && <p className="dim" style={{ marginTop: 16 }}>Another app already uses {s.hotkeyProblems.join(' and ')}. The emergency shortcuts still work; the others can be changed in Settings.</p>}
     </>

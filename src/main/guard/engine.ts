@@ -83,6 +83,8 @@ export class GuardEngine {
   private awayText = ''
   private last = 0
   private cfg: GuardConfig
+  /** How long each camera signal has been true, for the live view. */
+  private ran: Record<'phone' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
   private holds = { phone: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000) }
   private episode: { key: string; since: number; struck: string | null } | null = null
   private block: { why: Evidence; since: number; unlockAt: number; goneSince: number | null } | null = null
@@ -223,6 +225,8 @@ export class GuardEngine {
       idle: h.idle.update(f.camera === 'ok' && (f.eyes === 'none' || f.eyes === 'phone') && f.idleMs > 1000 && (f.screenStillMs ?? 0) > 1000, now),
       sensitive: h.sensitive.update(f.sensitive !== null, now)
     }
+
+    this.ran = ms
 
     if (ms.camera >= t.cameraRestore * 1000) return { state: 'AWAY', why: null, text: 'Camera covered' }
     if (ms.face >= t.away * 1000 && f.idleMs > 5000) return { state: 'AWAY', why: null, text: 'Away' }
@@ -534,6 +538,13 @@ export class GuardEngine {
     const n = Math.max(1, Math.min(480, Math.round((f + d + a + u) / 60_000)))
     for (let i = 0; i < n; i++) this.s!.minutes.push({ s, reason })
     this.minute = null
+  }
+
+  /** Seconds each signal has lasted, and when it starts to count. */
+  evidence(): { text: string; seconds: number; limit: number }[] {
+    const t = this.cfg.thresholds
+    const e = (text: string, ms: number, limit: number) => ({ text, seconds: Math.round(ms / 1000), limit })
+    return [e('Phone in hand', this.ran.phone, t.phone), e('Eyes off your work', this.ran.eyes, t.offZone), e('Nobody in view', this.ran.face, t.away), e('Nothing has moved', this.ran.idle, t.fakeStudy), e('Camera covered', this.ran.camera, t.cameraRestore)]
   }
 
   view(now: number): SessionView | null {

@@ -1,4 +1,4 @@
-import { useLive, useUi } from '../store'
+import { call, useLive, useUi } from '../store'
 import { Setting } from '../ui/controls'
 import type { PageProps } from './Control'
 import { CAMERA } from './Home'
@@ -23,6 +23,7 @@ export function Sees({ go }: PageProps) {
   return (
     <>
       <header><button className="link" onClick={() => go('settings')}>Settings</button><h1>What Iris sees</h1><p>The camera picture is turned into these few facts and then dropped. Nothing here is stored.</p></header>
+      <Setting name="Live view" about="The camera picture with everything Iris detects, and a recorder for examples to improve it."><button className="btn main" onClick={() => void call('view.open')}>Open</button></Setting>
       <Setting name="Camera"><Value>{CAMERA[s.camera] + (on && dark ? ', too dark to rely on' : '')}</Value></Setting>
       <Setting name="Face"><Value>{yes(on ? face : null, 'In view', 'Nobody in view')}</Value></Setting>
       <Setting name="Eyes on"><Value>{!on || zone === null ? (s.gaze.calibrated ? 'Not checked right now' : 'Needs a calibration') : ZONE[zone]}</Value></Setting>

@@ -42,6 +42,16 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
 - The camera is shown as off only once it really is off.
 
+## Live view and recorder
+
+- The live view is the camera window itself, made visible. Sending pictures to another window would have broken the rule that they never leave it.
+- A look at the live view never controls anything. With Air Control off, the hand engine only runs to explain itself.
+- The recorder stores the raw face points for eyes, brows, lips and head, not the whole face mesh, and the 3D hand points. That is enough to try other features later without a new recording.
+- While recording, a larger phone detector (EfficientDet-Lite2), both detectors on an enlarged hand, and MediaPipe's gesture recognizer look at the same moments. Without pictures this is the only way to compare them later. They take a few hand frames per second away in the steps where they run, but not in the click, pinch and swipe steps.
+- What a recording cannot answer: whether a higher camera resolution helps. That needs a second, short recording.
+- Kept aside: tries 3, 6 and 9 of ten, the last 30 % of every continuous step, and two of the four check dots per display. The replay tool shows them only with `--held`.
+- In the replay, gestures are judged with hand control already on. Otherwise a missed palm would count against every gesture after it.
+
 ## Installer
 
 - MSI for the current user instead of NSIS. electron-builder has to start an unsigned helper to make an NSIS installer, and Smart App Control blocks that here. The MSI linker's lint pass is off because it needs admin rights.

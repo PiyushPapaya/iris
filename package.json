@@ -22,7 +22,8 @@
     "smoke": "node scripts/smoke.mjs",
     "camera": "node scripts/camera.mjs",
     "real": "node scripts/real.mjs",
-    "extension": "node scripts/extension.mjs"
+    "extension": "node scripts/extension.mjs",
+    "replay": "node scripts/replay.mjs"
   },
   "dependencies": {
     "koffi": "^3.5.1",

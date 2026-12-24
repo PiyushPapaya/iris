@@ -19,13 +19,18 @@ export class AirController {
   private timer: ReturnType<typeof setInterval> | null = null
   private dog: ChildProcess | null = null
   clicks = 0
+  /** The button this controller really pressed. */
+  private pressed: Button | null = null
   wheel: { at: Point; index: number | null } | null = null
 
   constructor(
     private readonly core: Core,
     private readonly run: (a: Action) => void,
     /** Lets a pinch focus the window the eyes rest on. Returns the point to move to. */
-    private readonly gazePinch: () => Point | null
+    private readonly gazePinch: () => Point | null,
+    /** The live view wants to know what the engine makes of the hand, also while the feature is off. */
+    private readonly watched: () => boolean = () => false,
+    private readonly onEvents: (e: AirEvent[]) => void = () => {}
   ) {
     this.engine = new AirEngine(core.settings.air)
   }
@@ -33,7 +38,14 @@ export class AirController {
   /** On when the feature is on, or while the practice screen is open. */
   private get active(): boolean {
     const s = this.core.state
-    return !s.paused && !s.suspended && (this.core.settings.features.air || s.air.practice)
+    return !s.paused && !s.suspended && !s.recorder && (this.core.settings.features.air || s.air.practice || this.watched())
+  }
+  /** Only looking: no mouse, no keys, no change in the pill. */
+  private get observing(): boolean {
+    return !this.core.settings.features.air && !this.core.state.air.practice
+  }
+  get view(): { engaged: boolean; frozen: boolean; scrollOff: boolean } {
+    return { engaged: this.engine.state.engaged, frozen: this.engine.state.frozen, scrollOff: this.engine.suppressScroll }
   }
 
   sync(): void {
@@ -41,6 +53,7 @@ export class AirController {
     // A mapping that makes no sense for its gesture does nothing instead of something odd.
     const safe = Object.fromEntries(GESTURES.map((g) => [g, ALLOWED_ACTIONS[g].includes(mapping[g]) ? mapping[g] : 'none'])) as Record<GestureId, GestureAction>
     this.engine.configure({ ...rest, mapping: safe })
+    if (this.observing && this.pressed) this.up(this.pressed)
     if (this.active && !this.timer) {
       this.timer = setInterval(() => this.step(), STEP_MS)
       if (!this.core.state.sim) this.startWatchdog()
@@ -89,9 +102,11 @@ export class AirController {
     const a = this.core.state.air
     this.core.live.pinch = e.pinch
     this.core.live.hand = { present: e.present, engageProgress: e.engageProgress }
-    if (a.engaged !== e.engaged || a.frozen !== e.frozen) {
-      a.engaged = e.engaged
-      a.frozen = e.frozen
+    const engaged = e.engaged && !this.observing
+    const frozen = e.frozen && !this.observing
+    if (a.engaged !== engaged || a.frozen !== frozen) {
+      a.engaged = engaged
+      a.frozen = frozen
       this.core.changed()
     }
   }
@@ -110,6 +125,15 @@ export class AirController {
   }
 
   private handle(events: AirEvent[]): void {
+    if (events.length > 0) this.onEvents(events)
+    if (this.observing) {
+      // Switched off in the middle of something: let go, start nothing.
+      this.wheel = null
+      this.target = null
+      this.swallow = false
+      for (const e of events) if (e.type === 'up' && this.pressed === e.button) this.up(e.button)
+      return
+    }
     const { actuator } = this.core
     // The practice screen shows gestures without touching the desktop.
     const practice = this.core.state.air.practice
@@ -166,6 +190,7 @@ export class AirController {
     warnIfAdmin(this.core, this.core.front?.hwnd ?? null)
     this.dog?.send([b])
     this.core.actuator.button(b, true)
+    this.pressed = b
     this.clicks++
   }
 
@@ -175,11 +200,12 @@ export class AirController {
       return
     }
     this.core.actuator.button(b, false)
+    this.pressed = null
     this.dog?.send([])
   }
 
   get cursor(): Point | null {
-    return this.engine.state.engaged && !this.core.state.air.practice ? this.core.actuator.cursor() : null
+    return this.engine.state.engaged && !this.observing && !this.core.state.air.practice ? this.core.actuator.cursor() : null
   }
   get held(): boolean {
     return this.engine.buttonHeld !== null

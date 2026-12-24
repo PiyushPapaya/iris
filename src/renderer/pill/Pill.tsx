@@ -239,7 +239,8 @@ function Hover({ s, open }: { s: UiState; open: (p: 'start' | 'exit') => void })
             <span style={{ color: s.settings.features[id] ? '#fff' : undefined }}>{name}</span>
           </button>
         ))}
-        <div style={{ display: 'grid', gap: 6, justifyItems: 'end', width: 112 }}>
+        <div style={{ display: 'grid', gap: 4, justifyItems: 'end', width: 112 }}>
+          <button className="link" onClick={() => void call('view.open')}>Live view</button>
           <button className="link" onClick={() => void call('app.openControl')}>Settings</button>
           <button className="link" onClick={() => void call('camera.release', !s.cameraReleased)}>{s.cameraReleased ? 'Use camera again' : 'Release camera'}</button>
         </div>

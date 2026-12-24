@@ -2,10 +2,12 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import { rm, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
 import { calibrate } from '../engine/gaze'
+import { Observer } from '../engine/observe'
 import { APP_ID, APP_NAME } from '../shared/app'
 import { allowed, calls, type CallArg, type CallName, type WindowRole } from '../shared/ipc'
 import { pillKind } from '../shared/pill'
 import { migrateSettings, type Action, type Settings } from '../shared/settings'
+import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
 import type { BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
 import { runAction, type IrisFn } from './actions'
@@ -21,6 +23,8 @@ import { ModelHost } from './models/host'
 import { download, isInstalled, MODELS } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
+import { Recorder } from './recorder/controller'
+import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
 import { Store } from './store'
 import { pillBounds, WindowFactory } from './ui/windows'
@@ -91,7 +95,7 @@ function main(): void {
     lips: { phase: 'idle', text: '' }, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
-    session: null, report: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, hotkeyProblems: [], hint: null
+    session: null, report: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, recorder: null, hotkeyProblems: [], hint: null
   }
   const core: Core = {
     settings, state, live: emptyLive(), actuator, displays, windows: [], front: null, lastPhysical: 0, lastKey: 0,
@@ -123,6 +127,7 @@ function main(): void {
   const blockerAt = new WeakMap<BrowserWindow, string>()
   let control: BrowserWindow | null = null
   let calibration: BrowserWindow | null = null
+  let target: BrowserWindow | null = null
   const dev = SIM && !argv.includes('--no-dev') ? windows.dev() : null
 
   const revive = (win: BrowserWindow, again: () => void) => win.webContents.on('render-process-gone', () => {
@@ -155,7 +160,11 @@ function main(): void {
     dirty = true
   }
   layOut()
-  for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', layOut)
+  const observer = new Observer()
+  for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', () => {
+    layOut()
+    takes.displaysChanged()
+  })
 
   const openControl = (page?: string) => {
     if (!control || control.isDestroyed()) {
@@ -189,18 +198,24 @@ function main(): void {
   const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows())
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
 
-  const vision = new VisionController(core, () => windows.hidden('vision'), () => {
+  const vision: VisionController = new VisionController(core, () => windows.hidden('vision'), () => {
+    const step = takes.active ? takes.step : null
+    if (step) return { ...step.rates, record: step.extra }
     const f = settings.features
     const session = guard.engine.checking && f.guard
     const airOn = !state.paused && !state.suspended && (f.air || state.air.practice)
     const gazeOn = f.gaze && !state.paused && !state.suspended
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
-      face: state.calibration || lipsOn ? 30 : gazeOn ? 20 : session || airOn ? 5 : 0,
-      hands: airOn || speech.needsHands ? 30 : 0,
-      phone: session ? 1.5 : 0
+      face: state.calibration || lipsOn ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
+      hands: airOn || speech.needsHands || vision.viewing ? 30 : 0,
+      phone: session || vision.viewing ? 1.5 : 0
     }
-  }, () => micOn)
+  }, () => micOn, (on) => {
+    if (!on) takes.close()
+    dirty = true
+    air.sync()
+  })
   let micOn = false
 
   const runIris = (fn: IrisFn, target: number | null) => {
@@ -220,7 +235,7 @@ function main(): void {
   }
   const run = (a: Action, target: number | null = null) => runAction(core, a, runIris, target)
 
-  const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm())
+  const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm(), () => vision.viewing, (e) => observer.events(e, Date.now()))
   const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), () => (sim ? 50 : pixelsPerCm() / core.displays[0]!.scale), (on) => {
     if (on) {
       calibration?.destroy()
@@ -243,6 +258,24 @@ function main(): void {
   const bridge = new Bridge((t) => guard.onTab(t), (on) => {
     state.bridge.connected = on
     dirty = true
+  })
+
+  const takes: Recorder = new Recorder(core, new RecordingFiles(join(app.getPath('userData'), 'recordings')), {
+    sound: (s) => vision.post('sound', s),
+    target: (id) => {
+      const had = target !== null
+      target?.destroy()
+      target = null
+      const d = displays.find((x) => x.id === id)
+      if (d) target = windows.calibration(d.dip)
+      else if (had) vision.view(true)
+    },
+    changed: () => {
+      air.sync()
+      gaze.clear()
+      vision.sync()
+    },
+    pxPerCm: () => (sim ? 50 : pixelsPerCm() / core.displays[0]!.scale)
   })
 
   if (sim) {
@@ -308,6 +341,7 @@ function main(): void {
   }
   const togglePause = () => {
     state.paused = !state.paused
+    takes.run('stop')
     air.sync()
     gaze.clear()
     if (state.paused) {
@@ -336,11 +370,12 @@ function main(): void {
     bind(PAUSE, togglePause)
     bind(QUIT, quit)
     bind(settings.hotkeys.lips, () => {
+      if (state.recorder) return
       held.lips = true
       speech.startListening(null)
     })
     bind(settings.hotkeys.dictate, () => {
-      if (held.dictate) return
+      if (held.dictate || state.recorder) return
       held.dictate = true
       speech.startDictation()
     })
@@ -394,14 +429,29 @@ function main(): void {
   const onFrame = (f: VisionFrame) => {
     applyFrame(core, f)
     vision.onFrame()
+    if (sim && vision.viewing) vision.post('view.frame', f)
+    // Nothing reacts to the hands, eyes or lips that are being recorded.
+    if (state.recorder) return
     gaze.onFrame(f)
-    if (settings.features.air || state.air.practice) air.onFrame(f)
+    if (settings.features.air || state.air.practice || vision.viewing) air.onFrame(f)
     speech.onFrame(f)
+    if (vision.viewing) observer.frame(f, Date.now(), air.view)
   }
 
   const tickSecond = () => {
     guard.tick()
     if (state.session?.phase === 'asking') syncJudge()
+  }
+  const PLACE = { laptop: 'Your display', tablet: 'Your tablet', paper: 'Your paper', phone: 'Your phone spot', none: 'Somewhere else' }
+  const watch = (): Watch => {
+    const v = state.session
+    const said = !v ? 'No session is running, so Guard does nothing.' : `${{ FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[v.state]}${v.reason ? `: ${v.reason.text}` : ''}`
+    observer.state('guard', Date.now(), `Guard: ${said}`)
+    return {
+      gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
+      look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.zone ? PLACE[core.live.zone] : 'Eyes not visible',
+      phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
+    }
   }
   let n = 0
   setInterval(() => {
@@ -421,7 +471,9 @@ function main(): void {
       tickSecond()
     }
     gaze.tick()
+    takes.tick()
     speech.tick()
+    if (vision.viewing && n % 2 === 0) vision.post('watch', watch())
     draw()
   }, 50)
   if (sim) setInterval(() => {
@@ -433,7 +485,10 @@ function main(): void {
     else if (step) Object.assign(sim.input, { gazeX: 0.5, gazeY: 0.5 })
     const f = sim.frame(core.now())
     if (sim.input.camera !== state.camera) vision.status(sim.input.camera)
-    if (sim.input.camera === 'on') onFrame(f)
+    if (sim.input.camera === 'on') {
+      onFrame(f)
+      if (takes.active) takes.onFrame({ ...f, at: f.t, ms: {} })
+    }
   }, 33)
 
   // Drawing -----------------------------------------------------------------
@@ -444,7 +499,8 @@ function main(): void {
   const flush = () => {
     if (!dirty) return
     dirty = false
-    for (const w of [pill, control, calibration, dev, ...overlays.values(), ...blockers]) sendTo(w, 'state', state)
+    for (const w of [pill, control, calibration, target, dev, ...overlays.values(), ...blockers]) sendTo(w, 'state', state)
+    if (vision.viewing) vision.post('state', state)
   }
   setInterval(() => {
     flush()
@@ -561,6 +617,7 @@ function main(): void {
       dirty = true
     },
     'session.start': (a) => {
+      if (state.recorder) return core.hint('Close the recorder first')
       if (!settings.features.guard) return core.hint('Turn on Guard first')
       if (guard.engine.running) return
       guard.start(a)
@@ -653,6 +710,14 @@ function main(): void {
       speech.clear(id)
       saveSettings()
     },
+    'view.open': () => vision.view(true),
+    'view.camera': (id) => setSetting('devices.cameraId', id),
+    'rec.run': (c) => {
+      if (c === 'open' && guard.engine.running) return core.hint('End the session first')
+      if (c === 'open') speech.abort()
+      takes.run(c)
+    },
+    'rec.goTo': (id) => takes.goTo(id),
     'data.export': async () => {
       const r = await dialog.showSaveDialog({ defaultPath: `${APP_NAME.toLowerCase()}-data.json`, filters: [{ name: 'JSON', extensions: ['json'] }] })
       if (r.canceled || !r.filePath) return false
@@ -673,7 +738,8 @@ function main(): void {
       syncBridge()
     },
     'vision.frame': (f) => onFrame(f),
-    'vision.status': ({ status }) => (status === 'starting' ? vision.hello() : status === 'off' ? vision.released() : vision.status(status)),
+    'vision.record': (f) => takes.onFrame(f),
+    'vision.status': ({ status, detail }) => (detail && (takes.camera = detail), status === 'starting' ? vision.hello() : status === 'off' ? vision.released() : vision.status(status)),
     'audio.level': (l) => {
       core.live.level = l
     },

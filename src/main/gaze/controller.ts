@@ -84,7 +84,7 @@ export class GazeController {
 
   get active(): boolean {
     const s = this.core.state
-    return this.core.settings.features.gaze && !s.paused && !s.suspended && !this.run && this.model !== null
+    return this.core.settings.features.gaze && !s.paused && !s.suspended && !s.recorder && !this.run && this.model !== null
   }
 
   // Calibration -------------------------------------------------------------

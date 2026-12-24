@@ -2,7 +2,7 @@ import { webContents, type BrowserWindow } from 'electron'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import type { Core } from '../core'
 
-export interface Needs { face: number; hands: number; phone: number }
+export interface Needs { face: number; hands: number; phone: number; record?: VisionRates['extra'] }
 const SILENT_MS = 6000
 const START_MS = 10_000
 const OFF_MS = 1500
@@ -26,12 +26,15 @@ export class VisionController {
   private delay = 1500
   private silent = 0
   private usedCamera = false
+  /** The live view is this same window, shown. So pictures never have to leave it. */
+  viewing = false
 
   constructor(
     private readonly core: Core,
     private readonly create: () => BrowserWindow,
     private readonly needs: () => Needs,
-    private readonly micWanted: () => boolean
+    private readonly micWanted: () => boolean,
+    private readonly onView: (open: boolean) => void
   ) {}
 
   setAsleep(on: boolean): void {
@@ -42,15 +45,18 @@ export class VisionController {
   rates(): VisionRates {
     const { settings, state } = this.core
     const n = this.needs()
-    const k = state.onBattery ? 0.6 : 1
+    const k = state.onBattery && n.record === undefined ? 0.6 : 1
     const camera = settings.devices.cameraAllowed && !state.cameraReleased && !this.asleep && n.face + n.hands + n.phone > 0
-    return { camera, face: n.face * k, hands: n.hands * k, phone: n.phone * k, deviceId: settings.devices.cameraId }
+    return { camera, face: n.face * k, hands: n.hands * k, phone: n.phone * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? '' }
   }
 
   sync(): void {
-    if (this.core.state.sim) return
+    if (this.core.state.sim) {
+      if (this.viewing && !this.win) this.open()
+      return
+    }
     const r = this.rates()
-    if ((r.camera || this.micWanted()) && !this.win && this.core.now() >= this.restartAt) this.open()
+    if ((r.camera || this.micWanted() || this.viewing) && !this.win && this.core.now() >= this.restartAt) this.open()
     if (!r.camera && !this.win) return this.status('off')
     this.usedCamera ||= r.camera
     const s = JSON.stringify(r)
@@ -65,7 +71,7 @@ export class VisionController {
   /** The page has stopped the camera. The next use gets a fresh window, which also frees the models. */
   released(): void {
     if (this.rates().camera) return
-    if (this.win && this.usedCamera && !this.micWanted()) {
+    if (this.win && this.usedCamera && !this.micWanted() && !this.viewing) {
       const win = this.win
       this.win = null
       this.sent = ''
@@ -80,10 +86,43 @@ export class VisionController {
     this.win = win
     this.lastFrame = this.core.now()
     win.webContents.on('render-process-gone', () => this.lose(win))
+    win.on('close', (e) => {
+      // Closing the live view only hides the window, because it may still be needed for the camera.
+      if (this.win !== win) return
+      e.preventDefault()
+      this.view(false)
+    })
+    if (this.viewing) this.show(win)
+  }
+
+  view(on: boolean): void {
+    if (on === this.viewing) return void (on && this.win?.focus())
+    this.viewing = on
+    if (on && this.win) this.show(this.win)
+    if (!on && this.win) {
+      this.win.hide()
+      this.win.setSkipTaskbar(true)
+      this.win.webContents.send('view', false)
+    }
+    this.onView(on)
+    this.sync()
+  }
+  private show(win: BrowserWindow): void {
+    win.setMinimumSize(960, 640)
+    win.setSize(1160, 760)
+    if (process.env['IRIS_ASIDE']) win.setPosition(20_000, 0)
+    else win.center()
+    // Guard's screen checks must not see the camera picture.
+    if (!process.argv.includes('--allow-capture') && process.env['IRIS_ALLOW_CAPTURE'] !== '1') win.setContentProtection(true)
+    win.setSkipTaskbar(false)
+    if (process.env['IRIS_ASIDE']) win.showInactive()
+    else win.show()
+    win.webContents.send('view', true)
   }
 
   /** The page says hello when it can receive messages. */
   hello(): void {
+    if (this.viewing) this.post('view', true)
     this.sent = ''
     this.sync()
   }
@@ -103,6 +142,10 @@ export class VisionController {
   send(channel: 'audio.record', data: unknown): void {
     this.sync()
     this.win?.webContents.send(channel, data)
+  }
+
+  post(channel: 'view' | 'state' | 'live' | 'watch' | 'sound' | 'view.frame', data: unknown): void {
+    if (this.win && !this.win.isDestroyed() && !this.win.webContents.isDestroyed()) this.win.webContents.send(channel, data)
   }
 
   onFrame(): void {

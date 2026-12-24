@@ -141,6 +141,11 @@ describe('screenshots stay in memory', () => {
       expect(s.text, s.f).not.toMatch(/from 'node:(fs|net|http|https|tls|dgram)|writeFile|toPNG|toJPEG|toDataURL|\bfetch\(|WebSocket|XMLHttpRequest|localStorage|indexedDB/)
     }
   })
+  it('the camera window, live view included, has no way to keep a picture', () => {
+    const camera = src.filter((s) => /renderer\/vision\//.test(s.f))
+    expect(camera.map((s) => s.f)).toContain('src/renderer/vision/view.ts')
+    for (const s of camera) expect(s.text, s.f).not.toMatch(/toBlob|convertToBlob|toDataURL|transferToImageBitmap|captureStream|MediaRecorder|ImageCapture|showSaveFilePicker|\.storage\b|\bfetch\(|WebSocket|XMLHttpRequest|localStorage|indexedDB|caches\b/)
+  })
   it('only the model download uses the network', () => {
     expect(src.filter((s) => /\bfetch\(/.test(s.text)).map((s) => s.f)).toEqual(['src/main/models/store.ts'])
   })

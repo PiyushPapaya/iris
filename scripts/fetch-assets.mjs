@@ -46,6 +46,9 @@ for (const f of ['ort-wasm-simd-threaded.asyncify.mjs', 'ort-wasm-simd-threaded.
 await Promise.all([
   model('hand_landmarker.task', 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'),
   model('face_landmarker.task', 'face_landmarker/face_landmarker/float16/1/face_landmarker.task'),
-  model('efficientdet_lite0.tflite', 'object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite')
+  model('efficientdet_lite0.tflite', 'object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'),
+  // Only used while recording, to compare them with the models above on the same moments.
+  model('efficientdet_lite2.tflite', 'object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite'),
+  model('gesture_recognizer.task', 'gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task')
 ])
 if (updateLock) writeFileSync(lockFile, JSON.stringify(lock, null, 2) + '\n')

@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { recCommand, recFrame } from './recording'
 import { actionSchema, modeSchema, placeSchema, ruleSchema } from './settings'
 import { cameraStatus, visionFrame } from './signals'
 
@@ -44,10 +45,15 @@ export const calls = {
   'lips.clear': id,
   'lips.saveCommand': z.object({ id: z.string().min(1).max(60), label: z.string().trim().min(1).max(40), action: actionSchema }),
   'lips.removeCommand': id,
+  'view.open': none,
+  'view.camera': id,
+  'rec.run': recCommand,
+  'rec.goTo': id,
   'data.export': none,
   'data.deleteAll': none,
   'bridge.newToken': none,
   'vision.frame': visionFrame,
+  'vision.record': recFrame,
   'vision.status': z.object({ status: cameraStatus, detail: z.string().max(300) }),
   'audio.level': z.number().min(0).max(1),
   'audio.data': z.object({ pcm: z.instanceof(Float32Array), error: z.string().max(200).nullable() }),
@@ -66,6 +72,7 @@ export type WindowRole = (typeof WINDOW_ROLES)[number]
 const UI: WindowRole[] = ['pill', 'control', 'blocker', 'calibration', 'dev']
 export function allowed(role: WindowRole, name: CallName): boolean {
   if (name === 'state.get') return true
+  if (name.startsWith('rec.') || name === 'view.camera') return role === 'vision' || UI.includes(role)
   if (name.startsWith('vision.') || name.startsWith('audio.')) return role === 'vision'
   if (name.startsWith('model.')) return role === 'model'
   if (name.startsWith('sim.')) return role === 'dev'

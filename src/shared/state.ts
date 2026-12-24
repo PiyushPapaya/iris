@@ -1,3 +1,4 @@
+import type { RecorderView } from './recording'
 import type { GestureId, GuardMode, LipCommand, Place, Settings } from './settings'
 import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
 
@@ -76,6 +77,8 @@ export interface UiState {
   report: SessionRecord | null
   today: { focused: number }
   bridge: { connected: boolean }
+  /** Set while the recorder is open. All control is off then. */
+  recorder: RecorderView | null
   hotkeyProblems: string[]
   hint: string | null
 }

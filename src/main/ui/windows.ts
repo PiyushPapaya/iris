@@ -78,7 +78,8 @@ export class WindowFactory {
     return win
   }
   hidden(role: 'vision' | 'model'): BrowserWindow {
-    return this.make(role, { width: 320, height: 240, skipTaskbar: true, webPreferences: { backgroundThrottling: false } })
+    const look: BrowserWindowConstructorOptions = role === 'vision' ? { backgroundColor: '#000000', titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#ffffff', height: 40 } } : {}
+    return this.make(role, { width: 320, height: 240, skipTaskbar: true, ...look, webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } })
   }
 }
 

@@ -1,5 +1,6 @@
 // Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|gaze|lips|guard|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 import { open, wait } from './sim.mjs'
 
@@ -134,6 +135,44 @@ const parts = {
     ok('hardcore cannot be left with a click', (await t.call('session.end', { phrase: '' })) === false)
     await t.run('skip:4000')
     ok('the end asks how it went', (await session())?.phase === 'asking' || (await session())?.question !== null, await session())
+  },
+  async record(t) {
+    await t.call('view.open')
+    const view = await t.page('vision')
+    await view.locator('.lv canvas').waitFor()
+    await t.set('features.air', false)
+    await t.sim({ hand: 'palm' })
+    ok('the live view explains the hand', await until(() => view.evaluate(() => document.querySelector('.past')?.textContent.includes('Palm recognized'))))
+    ok('watching does not take over the cursor', !(await t.state()).air.engaged)
+    await t.set('features.air', true)
+    await view.click('text=Record examples')
+    await until(async () => (await t.state()).recorder)
+    const before = (await t.log()).log.length
+    await t.sim({ pinch: 'index' })
+    await view.keyboard.press('Space')
+    ok('a step starts with the space bar', await until(async () => (await t.state()).recorder.phase === 'recording'))
+    await wait(600)
+    await t.sim({ hand: 'palm', pinch: 'none' })
+    ok('and ends by itself', await until(async () => (await t.state()).recorder.phase === 'saved', 20_000))
+    ok('nothing on the desktop reacts meanwhile', (await t.log()).log.length === before, (await t.log()).log.slice(before))
+    const step = (await t.state()).recorder.steps.find((s) => s.title.startsWith('Dots'))
+    await view.evaluate((id) => window.iris.call('rec.goTo', id), step.id)
+    // The page has to show the new step before it gets the key.
+    await view.locator('.step h1', { hasText: step.title }).waitFor()
+    await view.keyboard.press('Space')
+    const dots = await t.page('calibration')
+    await dots.locator('text=press Space').waitFor()
+    for (let i = 0; i < 13; i++) {
+      await until(async () => { const d = (await t.state()).recorder.dot; return d && !d.recording })
+      await dots.keyboard.press('Space')
+      await wait(200)
+    }
+    ok('dots move on with the space bar', await until(async () => (await t.state()).recorder.phase === 'saved'))
+    ok('two steps are on disk', readdirSync(join(t.data, 'recordings')).filter((f) => f.endsWith('.json')).length === 2)
+    const out = spawnSync(process.execPath, ['scripts/replay.mjs', '--data', t.data], { encoding: 'utf8' })
+    ok('the replay tool reads them', out.status === 0 && out.stdout.includes('Open palm') && out.stdout.includes('mean error'), out.stdout + out.stderr)
+    await t.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().endsWith('role=vision')).close())
+    ok('closing the window closes the recorder', await until(async () => (await t.state()).recorder === null))
   },
   async keys(t) {
     const { press } = await import('./keys.mjs')

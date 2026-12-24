@@ -40,6 +40,9 @@ export interface VisionRates {
   hands: number
   phone: number
   deviceId: string
+  /** Sends the full numbers for a recording, and runs the comparison models named in `extra`. */
+  record: boolean
+  extra: '' | 'phone' | 'gesture'
 }
 
 export const verdictSchema = z.object({

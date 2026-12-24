@@ -1,8 +1,25 @@
 # Progress
 
-State: 24 December 2026. All eight milestones are built. What only a person in front of the webcam can check is listed below.
+State: 24 December 2026. Version 1 is built, but failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
 
-## Finished
+## Version 2
+
+| Milestone | State |
+| --- | --- |
+| 1 Live view, recorder, replay tool | Built. Waiting for the recordings |
+| 2 to 7 | Not started. No threshold is touched before the baseline is written down here |
+
+Checked for milestone 1: unit tests, `smoke record` in the simulator, and `scripts/live.mjs` with the real models and a sample video. Not checked: a real webcam, a real person, a second display.
+
+Speed with the sample video, live view open: 23 to 24 hand, 17 to 18 face and 1.5 phone results per second, 22, 18 and 32 ms each. All three share one thread, so together they do not reach the 30 per second that hands ask for. With hands and 5 faces per second only, hands reach 29.
+
+### Baseline
+
+Not measured yet. It comes from `npm run replay` and `npm run replay -- --held` on the unchanged engines.
+
+## Version 1
+
+### Finished
 
 | Milestone | Checked by |
 | --- | --- |

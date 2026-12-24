@@ -39,5 +39,6 @@ export class Store {
   exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips() }, null, 2)
   deleteAll(): void {
     for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
   }
 }

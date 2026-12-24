@@ -10,8 +10,34 @@ const ZONE = {
   phone: ['Look at where your phone lies', 'Just the spot. The phone does not have to be there.']
 }
 
-/** One dot draws together while it is looked at, then flows to the next place. */
+/** The dots of the recorder. They wait for the space bar instead of moving on by themselves. */
+function Target({ x, y, recording }: { x: number; y: number; recording: boolean }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const c = ({ ' ': 'dot', Backspace: 'undo', Escape: 'stop' } as const)[e.key]
+      if (c && !e.repeat) void call('rec.run', c)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  const px = (x - 0.5) * innerWidth
+  const py = (y - 0.5) * innerHeight
+  const figure = useMemo<Figure>(() => ({ key: 'gaze', live: false, points: () => focus(recording ? 1 : 0).map((p) => ({ ...p, x: px + p.x * 4, y: py + p.y * 4, r: 1.8 })) }), [px, py, recording])
+  return (
+    <div style={{ position: 'fixed', inset: 0, background: '#000', cursor: 'none' }}>
+      <DotField figure={figure} width={innerWidth} height={innerHeight} pitch={1} radius={1} style={{ position: 'absolute', inset: 0 }} />
+      <p className="dim" style={{ position: 'absolute', left: 0, right: 0, bottom: y > 0.8 ? '45%' : 64, textAlign: 'center' }}>Look at the dot and press Space. Backspace goes back, Esc stops.</p>
+    </div>
+  )
+}
+
 export function Calibration() {
+  const dot = useUi().recorder?.dot
+  return dot ? <Target {...dot} /> : <Run />
+}
+
+/** One dot draws together while it is looked at, then flows to the next place. */
+function Run() {
   const c = useUi().calibration
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && void call('gaze.cancel')
