@@ -1,10 +1,11 @@
 import { app, BrowserWindow, ipcMain, nativeImage } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { stack } from '../src/main/judge/image'
 import { parseVerdict, SYSTEM, userPrompt } from '../src/main/judge/prompt'
 import { isBlankTab } from '../src/main/guard/rules'
 import { registerScheme, setupSession } from '../src/main/protocol'
-import { CASES, HELD, PAGES } from './pages'
+import { CASES, HELD, PAGES, TWO } from './pages'
 
 /** Measures one model on the sample screens. A "no" only counts when the confirming check agrees, like in the app. */
 const id = process.env['IRIS_BENCH']!
@@ -48,10 +49,10 @@ void app.whenReady().then(async () => {
   const ask = (c: (typeof CASES)[number], confirm: boolean) => new Promise<{ ok: boolean; text: string; ms: number }>((r) => {
     done = r
     const p = PAGES[c.page]!
-    const windows = [{ process: p.process, title: p.title, state: 'front' as const }, ...(c.also ?? [])]
-    win.webContents.send('model.judge', { id: 1, system: SYSTEM, prompt: userPrompt(c.goal, windows, confirm), images: [shots.get(c.page)!] })
+    const windows = [{ process: p.process, title: p.title, state: 'front' as const }, ...(c.also ?? []), ...(c.below ?? []).map((x) => ({ process: PAGES[x]!.process, title: PAGES[x]!.title, state: 'visible' as const }))]
+    win.webContents.send('model.judge', { id: 1, system: SYSTEM, prompt: userPrompt(c.goal, windows, confirm, 1 + (c.below?.length ?? 0)), image: stack([c.page, ...(c.below ?? [])].map((x) => shots.get(x)!)) })
   })
-  const cases = (process.env['IRIS_BENCH_SET'] === 'held' ? HELD : CASES).filter((c) => !only || only.includes(c.page))
+  const cases = ({ held: HELD, two: TWO }[process.env['IRIS_BENCH_SET'] ?? ''] ?? CASES).filter((c) => !only || only.includes(c.page))
   console.log('warm up', Math.round((await ask(cases[0]!, false)).ms))
   const rows = []
   for (const c of cases) {

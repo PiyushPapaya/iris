@@ -5,7 +5,7 @@ import {
 
 /** Runs one local model in its own process. It has no network access and answers with short text only. */
 export interface LoadRequest { kind: 'judge' | 'whisper'; id: string }
-export interface JudgeRequest { id: number; system: string; prompt: string; images: { data: Uint8Array; width: number; height: number }[] }
+export interface JudgeRequest { id: number; system: string; prompt: string; image: { data: Uint8Array; width: number; height: number } }
 export interface WhisperRequest { id: number; pcm: Float32Array; language: string }
 
 env.allowRemoteModels = false
@@ -31,15 +31,14 @@ export async function load(r: LoadRequest): Promise<void> {
 export async function judge(r: JudgeRequest): Promise<string> {
   if (!vlm) throw new Error('model not loaded')
   const { model, processor } = vlm
-  const images = r.images.map((i) => new RawImage(new Uint8ClampedArray(i.data), i.width, i.height, 4).rgb())
+  const image = new RawImage(new Uint8ClampedArray(r.image.data), r.image.width, r.image.height, 4).rgb()
   const text = processor.apply_chat_template([
     { role: 'system', content: [{ type: 'text', text: r.system }] },
-    { role: 'user', content: [...images.map(() => ({ type: 'image' })), { type: 'text', text: r.prompt }] }
+    { role: 'user', content: [{ type: 'image' }, { type: 'text', text: r.prompt }] }
   ] as never, { add_generation_prompt: true, enable_thinking: false } as never) as unknown as string
   // Processors differ in argument order between model families.
   const flip = model.config.model_type?.startsWith('lfm')
-  const imgs = images.length === 1 ? images[0] : images
-  const inputs = await (flip ? processor(imgs, text, { add_special_tokens: false }) : processor(text, imgs))
+  const inputs = await (flip ? processor(image, text, { add_special_tokens: false }) : processor(text, image))
   const out = (await model.generate({ ...inputs, max_new_tokens: 90, do_sample: false } as never)) as { slice: (...a: unknown[]) => unknown }
   const fresh = out.slice(null, [inputs.input_ids.dims.at(-1), null])
   return processor.batch_decode(fresh as never, { skip_special_tokens: true })[0] ?? ''

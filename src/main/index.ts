@@ -388,7 +388,7 @@ function main(): void {
   let ours = ownPids()
   function readWindows(): void {
     core.windows = sim ? sim.windows() : listWindows(displays.map((d) => d.physical), ours)
-    core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? null
+    core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? core.windows.find((w) => w.state === 'visible') ?? null
   }
 
   const onFrame = (f: VisionFrame) => {

@@ -14,7 +14,7 @@ export interface Core {
   displays: DisplayMap[]
   /** Latest window list, topmost first, without Iris. */
   windows: WindowInfo[]
-  /** The app in use. Stays put while an Iris window has the focus. */
+  /** The app in use. Stays put while an Iris window has the focus; without one, the topmost window. */
   front: WindowInfo | null
   /** Last real mouse or keyboard event, and last key press. */
   lastPhysical: number

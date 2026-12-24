@@ -22,10 +22,10 @@ First name what is visible, then its subject, then the subject of the goal. A na
 /** The confirming check asks from the other side, so it does not just repeat its first answer. */
 const CONFIRM = 'Look again with fresh eyes and in the student\'s favour. Read the headings. Does the page name anything that also appears in the goal, or that belongs to its subject? Then answer "yes". Reference works, datasheets and forums count as work when their topic fits.'
 
-export function userPrompt(goal: string, windows: Pick<WindowInfo, 'process' | 'title' | 'state'>[], confirm: boolean): string {
+export function userPrompt(goal: string, windows: Pick<WindowInfo, 'process' | 'title' | 'state'>[], confirm: boolean, screens = 1): string {
   const list = windows.filter((w) => w.state !== 'covered').slice(0, 8)
     .map((w) => `- ${w.state === 'front' ? 'IN FRONT' : w.state}: ${w.process.replace(/\.exe$/, '')} ${quote(w.title, 90)}`).join('\n')
-  return `GOAL: ${quote(goal, 200)}\n\nOPEN WINDOWS:\n${list || '- none'}\n\nMinimized windows are fine.${confirm ? ' ' + CONFIRM : ''} Judge what is visible in the screenshot. JSON:`
+  return `GOAL: ${quote(goal, 200)}\n\nOPEN WINDOWS:\n${list || '- none'}\n\nMinimized windows are fine.${screens > 1 ? ` The picture shows the student's ${screens} screens below each other. The window in front matters most.` : ''}${confirm ? ' ' + CONFIRM : ''} Judge what is visible in the screenshot. JSON:`
 }
 
 export const UNSURE: Verdict = { activity: 'Unknown', onGoal: 'unsure', confidence: 0, reason: 'No clear answer' }

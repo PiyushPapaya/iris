@@ -3,7 +3,7 @@ import { isExcluded, isPrivateWindow, type WindowInfo } from '../guard/rules'
 import { diffHash } from './image'
 import type { Shot } from './judge'
 
-export const SHOT_WIDTH = 1280
+export const SHOT_WIDTH = 1024
 
 /**
  * The one privacy gate in front of every capture. It fails closed: a sensitive window stops the capture

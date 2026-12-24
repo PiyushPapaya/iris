@@ -21,11 +21,13 @@ try {
   await wait(3000)
   console.log('idle, camera', (await state()).camera, '-', await load(6000))
   await call('settings.set', { path: 'devices.cameraAllowed', value: true })
+  const judge = !process.argv.includes('--no-judge')
+  // Guard settings are locked once the session runs.
+  if (judge) await call('settings.set', { path: 'guard.screenChecks', value: true })
   await call('session.start', { goal: 'Check that the program works', minutes: 25, mode: 'nudge', places: ['laptop'] })
   await wait(8000)
   console.log('Guard alone, camera', (await state()).camera, '-', await load(10_000))
-  if (!process.argv.includes('--no-judge')) {
-    await call('settings.set', { path: 'guard.screenChecks', value: true })
+  if (judge) {
     const end = Date.now() + 70_000
     let s = await state()
     while (Date.now() < end && !s.judge.log.length) {

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { classify } from '../src/main/guard/rules'
 import { Assessor, CheckTimer } from '../src/main/judge/assess'
-import { blackShare, diffHash, hashDistance, SAME_SCREEN } from '../src/main/judge/image'
+import { blackShare, diffHash, hashDistance, SAME_SCREEN, stack } from '../src/main/judge/image'
 import { mayCapture } from '../src/main/judge/capture'
 import { parseVerdict, SYSTEM, userPrompt } from '../src/main/judge/prompt'
 import { DEFAULT_RULES } from '../src/shared/settings'
@@ -116,6 +116,12 @@ describe('images', () => {
     const a = diffHash(img((x, y) => (x * 37 + y * 11) % 255))
     expect(hashDistance(a, diffHash(img((x, y) => ((x * 37 + y * 11) % 255) + 1)))).toBeLessThanOrEqual(SAME_SCREEN)
     expect(hashDistance(a, diffHash(img((x, y) => (x * 91 + y * 53) % 255)))).toBeGreaterThan(SAME_SCREEN)
+  })
+  it('puts displays of different size below each other', () => {
+    const s = (width: number, height: number, v: number) => ({ width, height, data: new Uint8Array(width * height * 4).fill(v) })
+    const all = stack([s(3, 1, 7), s(2, 2, 9)])
+    expect([all.width, all.height]).toEqual([3, 3])
+    expect([...all.data.filter((_, i) => i % 4 === 0)]).toEqual([7, 7, 7, 9, 9, 0, 9, 9, 0])
   })
   it('measures black areas', () => {
     expect(blackShare(new Uint8Array(400))).toBe(1)

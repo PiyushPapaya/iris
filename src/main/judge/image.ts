@@ -25,3 +25,15 @@ export function toRgba(bgra: Uint8Array): Uint8Array {
   }
   return out
 }
+
+interface Picture { data: Uint8Array; width: number; height: number }
+
+/** Puts all displays below each other. The models are only reliable with one picture. */
+export function stack(shots: Picture[]): Picture {
+  if (shots.length === 1) return shots[0]!
+  const width = Math.max(...shots.map((s) => s.width))
+  const data = new Uint8Array(width * shots.reduce((n, s) => n + s.height, 0) * 4)
+  let row = 0
+  for (const s of shots) for (let y = 0; y < s.height; y++) data.set(s.data.subarray(y * s.width * 4, (y + 1) * s.width * 4), row++ * width * 4)
+  return { data, width, height: row }
+}
