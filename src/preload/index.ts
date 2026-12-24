@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { CallArg, CallName, WindowRole } from '../shared/ipc'
 
 const role = (process.argv.find((a) => a.startsWith('--iris-role='))?.slice(12) ?? 'pill') as WindowRole
-const channels = ['state', 'live', 'overlay', 'cursor', 'marker', 'blocker', 'vision.rates', 'audio.record', 'model.load', 'model.judge', 'model.whisper', 'nav', 'dev.log', 'view', 'watch', 'sound', 'view.frame'] as const
+const channels = ['state', 'live', 'overlay', 'cursor', 'marker', 'blocker', 'vision.rates', 'audio.record', 'model.load', 'model.judge', 'nav', 'dev.log', 'view', 'watch', 'sound', 'view.frame'] as const
 export type Channel = (typeof channels)[number]
 
 /** The whole surface a page can reach. Arguments are validated again in the main process. */

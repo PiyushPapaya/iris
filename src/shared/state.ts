@@ -42,7 +42,7 @@ export type JudgeStatus = 'off' | 'noModel' | 'starting' | 'ready' | 'failed'
 export interface ModelView { id: string; kind: string; label: string; size: number; installed: boolean; progress: number | null; error: string | null }
 
 export interface LipView {
-  phase: 'idle' | 'listening' | 'result' | 'whisper' | 'transcribing'
+  phase: 'idle' | 'listening' | 'result' | 'dictating' | 'transcribing'
   text: string
 }
 
@@ -80,6 +80,8 @@ export interface UiState {
   gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; surfaces: SurfaceView[] }
   calibration: CalibrationView | null
   lips: LipView
+  /** How long the last dictation was, and how long its text took after the keys were let go. */
+  dictated: { seconds: number; ms: number } | null
   training: { command: string; take: number; phase: 'ready' | 'recording' } | null
   lipStats: { counts: Record<string, number>; report: { command: string; accuracy: number; confusedWith: string | null }[]; similar: [string, string][] }
   judge: { status: JudgeStatus; detail: string; checking: boolean; log: VerdictLog[] }

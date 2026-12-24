@@ -8,8 +8,7 @@ const models = [
   { id: 'qwen3.5-2b', kind: 'judge', label: 'Qwen3.5 2B', repo: 'onnx-community/Qwen3.5-2B-ONNX-OPT', onnx: VLM },
   { id: 'lfm3-vl-2b', kind: 'judge', label: 'LFM3-VL 2B', repo: 'onnx-community/LFM3-VL-2B-ONNX', onnx: VLM },
   { id: 'qwen3.5-0.8b', kind: 'judge', label: 'Qwen3.5 0.8B', repo: 'onnx-community/Qwen3.5-0.8B-ONNX-OPT', onnx: VLM },
-  { id: 'whisper-base', kind: 'whisper', label: 'Whisper base', repo: 'onnx-community/whisper-base', onnx: /^onnx\/(encoder_model|decoder_model_merged_q4)\.onnx/ },
-  { id: 'whisper-small', kind: 'whisper', label: 'Whisper small', repo: 'onnx-community/whisper-small', onnx: /^onnx\/(encoder_model_fp16|decoder_model_merged_q4)\.onnx/ }
+  { id: 'parakeet-v3', kind: 'speech', label: 'Parakeet v3', repo: 'istupakov/parakeet-tdt-0.6b-v3-onnx', onnx: /^(encoder-model|decoder_joint-model)\.int8\.onnx$|^nemo128\.onnx$/ }
 ]
 const verbose = process.argv.includes('-v')
 

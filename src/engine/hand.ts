@@ -290,12 +290,19 @@ export class AirEngine {
   }
 
   private pick(hands: HandPoints[]): HandPoints | null {
-    if (hands.length < 2 || !this.last) return hands[0] ?? null
-    const l = this.last.raw
-    const d = (h: HandPoints) => {
-      return Math.hypot((h[5]![0] + h[9]![0]) / 2 - l.x, (h[5]![1] + h[9]![1]) / 2 - l.y)
+    if (hands.length < 2) return hands[0] ?? null
+    const l = this.last?.raw
+    const d = (h: HandPoints) => (l ? Math.hypot((h[5]![0] + h[9]![0]) / 2 - l.x, (h[5]![1] + h[9]![1]) / 2 - l.y) : 0)
+    const near = hands.reduce((a, b) => (d(b) < d(a) ? b : a))
+    if (this.state.engaged) return near
+    // Until control is on, the raised hand that makes a sign counts, not the one that rests on the desk.
+    const signs = (h: HandPoints) => {
+      const s = handShape(h)
+      return s.raised && Math.max(s.pose.palm, s.pose.two, s.pose.point) > SURE
     }
-    return hands.reduce((a, b) => (d(b) < d(a) ? b : a))
+    const clear = signs(near) ? near : (hands.find(signs) ?? near)
+    if (clear !== near) this.clearMotion()
+    return clear
   }
 
   /** Movement since the last frame, in hand sizes. */

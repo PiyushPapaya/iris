@@ -18,7 +18,6 @@ export class ModelHost {
   private crashes: number[] = []
 
   constructor(
-    private readonly kind: 'judge' | 'whisper',
     private readonly create: () => BrowserWindow,
     private readonly changed: () => void,
     private readonly timeoutMs: number
@@ -63,7 +62,7 @@ export class ModelHost {
 
   onStatus(s: 'hello' | 'ready' | 'failed', detail: string): void {
     if (s === 'hello') {
-      this.win?.webContents.send('model.load', { kind: this.kind, id: this.modelId })
+      this.win?.webContents.send('model.load', this.modelId)
       return
     }
     if (s === 'failed') this.stop()
@@ -74,7 +73,7 @@ export class ModelHost {
     this.waiting.delete(id)
   }
 
-  run(channel: 'model.judge' | 'model.whisper', payload: object): Promise<ModelResult> {
+  run(channel: 'model.judge', payload: object): Promise<ModelResult> {
     if (!this.win || this.status !== 'ready') return Promise.resolve({ ok: false, text: 'model not ready', ms: 0 })
     const id = this.nextId++
     return new Promise((resolve) => {

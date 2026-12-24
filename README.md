@@ -3,9 +3,9 @@
 Hands, eyes and lips control layer for Windows 11, with a strict study guard. One webcam, four features, everything local.
 
 - **Guard** watches apps, eyes, phone and, if you want, the screen itself, and compares them with the goal you typed.
-- **Air Control** moves the mouse with your hand. Pinch to click.
-- **Gaze** finds the window you look at. A pinch brings it forward.
-- **Silent Speech** runs mouthed commands and types what you whisper.
+- **Air Control** moves the mouse with your hand. Pinch to click, swipe to change the app or turn the page. No greeting needed: the first clear sign counts.
+- **Gaze** knows which display, tablet or sheet of paper you look at, and roughly where. A pinch brings the looked-at window forward.
+- **Silent Speech** runs mouthed commands and types what you say or whisper.
 
 Eyes aim, fingers confirm. Looking at something never clicks, types, closes or opens anything.
 
@@ -45,6 +45,12 @@ npm run replay -- --held  # the same for the part kept aside; only to report, ne
 
 Recordings are JSON files in `%APPDATA%\Iris\recordings`: landmark numbers, detector scores, times and labels. No pictures, no sound, no typed text. Delete them in the live view or under Settings, Your data.
 
+## Set up your displays and tablet
+
+Gaze shows your desk with every display where Windows has it. Add a tablet, paper or phone, drag it to where it lies, then press **Set up everything**. Each display asks for 18 dots, each device for its four corners and the middle. Look at the point and press Space; it waits as long as you like. Backspace goes back, Esc finishes and keeps what is complete. At the end a dot shows live where Iris thinks you look.
+
+Every arrangement of displays keeps its own calibration, and Iris switches when you plug one in. A display that is not set up counts as unknown, never as looking away. **Live eye tracker** keeps the dot on all the time.
+
 ## Installer
 
 ```
@@ -79,7 +85,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Feels wrong | Change first |
 | --- | --- |
 | Cursor too fast, too slow or shaky | Air, Cursor speed |
-| Hand control starts by accident | Air, Palm time |
+| Hand control starts by accident | Air, Wait for an open palm |
 | Wrong window lights up | Gaze, Touch-up; then calibrate again in the light you work in |
 | Window lights up too early or too late | Gaze, Look time |
 | Guard is too strict | Guard, mode Nudge, or Custom with your own limits |
@@ -90,11 +96,12 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 ```
 npm run check      # types, lint, unit tests
-npm run smoke      # drives every feature in the simulator [-- air gaze lips guard keys fallback]
+npm run smoke      # drives every feature in the simulator [-- air gaze displays lips dictation guard record keys fallback]
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run replay                        # recordings through the engines, see above
 node scripts/live.mjs file.mjpeg      # live view and recorder with the real models and a video file
+node scripts/dictate.mjs file.wav     # dictates a sound file through the whole program and times it
 npm run extension                     # browser extension in a real Chromium
 npm run real -- file.mjpeg            # the real program for a minute: load, screenshots, screen model
 npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
@@ -106,6 +113,7 @@ npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
 | --- | --- |
 | `src/engine` | Smoothing, hands, gaze and lips as pure functions, plus the simulated signals |
 | `src/replay` | Runs recordings through the engines and scores them |
+| `scripts/train` | How the hand networks were trained, and on what |
 | `src/main` | Guard, controllers, Windows API, windows, models, browser link |
 | `src/renderer/vision` | Hidden camera window |
 | `src/renderer/model` | Hidden model window |

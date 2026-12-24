@@ -62,6 +62,9 @@ input[type='range']::-webkit-slider-runnable-track { height: 2px; border-radius:
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -6px; border-radius: 7px; background: var(--white); transition: transform 120ms var(--out); }
 input[type='range']:active::-webkit-slider-thumb { transform: scale(1.2); }
 
+.level { flex: none; width: 120px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.level i { display: block; height: 100%; background: var(--white); transform-origin: left; transition: transform 60ms linear; }
+
 /* Near-black glass for cards over the desktop: a soft highlight at the top, a hairline, faint noise. */
 .glass {
   background:
@@ -156,22 +159,22 @@ input[type="number"]::-webkit-inner-spin-button { display: none; }
 @keyframes late { from { opacity: 0; } }
 
 /* Live view */
-.lv { display: grid; grid-template-columns: minmax(0, 1fr) 380px; height: 100%; background: #000; }
-.lv .bar { position: fixed; inset: 0 140px auto 0; height: 40px; -webkit-app-region: drag; }
-.lv main { padding: 48px 24px 24px; min-height: 0; overflow-y: auto; }
-.lv aside { display: flex; flex-direction: column; min-height: 0; padding: 48px 24px 24px; border-left: 1px solid var(--hair); }
+.lv { position: relative; height: 100%; overflow: hidden; background: #000; }
+.lv canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Solid enough to read on any picture. */
+.lv aside, .lv footer { position: absolute; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(24px); border-radius: 20px; }
+.lv aside { top: 20px; right: 20px; bottom: 20px; display: flex; flex-direction: column; width: 360px; padding: 20px; }
+.lv footer { left: 20px; right: 400px; bottom: 20px; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 12px 20px; overflow: hidden; }
 .lv aside h2 { margin-top: 16px; font-size: 12px; line-height: 16px; letter-spacing: 0; font-weight: 400; color: var(--dim); }
 .lv aside h2:first-child { margin-top: 0; }
-.lv .shot { position: relative; border-radius: 16px; overflow: hidden; background: var(--raised); aspect-ratio: 4 / 3; max-height: calc(100vh - 190px); margin-inline: auto; }
-.lv .shot canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
-.lv .shot > p { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; background: var(--raised); color: var(--dim); }
-.lv .count { position: absolute; inset: 0; display: grid; place-items: center; font-size: 160px; background: rgba(0, 0, 0, 0.45); }
-.lv .cue { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 14px 20px; background: #fff; color: #000; animation: late 120ms var(--out) backwards; }
+.lv .off { position: absolute; inset: 0 400px 0 0; display: grid; place-items: center; text-align: center; color: var(--dim); }
+.lv .count { position: absolute; inset: 0 400px 0 0; display: grid; place-items: center; font-size: 160px; text-shadow: 0 0 24px #000; }
+.lv .cue { position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0 20px; background: #fff; color: #000; animation: late 120ms var(--out) backwards; }
 .lv .cue b { font-size: 30px; line-height: 36px; font-weight: 500; letter-spacing: -0.02em; }
-.speed { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--hair); }
+.speed { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 .speed dt { font-size: 12px; line-height: 16px; color: var(--dim); }
 .speed dd { margin: 0; }
-.speed dd.dim { font-size: 12px; line-height: 16px; min-height: 16px; }
+.speed dd.dim { font-size: 12px; line-height: 16px; }
 .checks { list-style: none; padding: 0; margin-top: 4px; font-size: 12px; line-height: 20px; color: var(--dim); }
 .checks li { display: flex; justify-content: space-between; }
 .checks li[data-ok='true'] { color: var(--white); }

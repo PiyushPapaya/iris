@@ -37,7 +37,7 @@ export function Settings({ go }: PageProps) {
         <Setting name="Pause all control" about="Always works and cannot be changed."><span className="dim">Ctrl+Alt+Space</span></Setting>
         <Setting name="Quit and remove every cover" about="Always works, also in Hardcore."><span className="dim">Ctrl+Alt+Shift+Q</span></Setting>
         <Setting name="Mouth a command" about="Hold while you do it."><Hotkey path="hotkeys.lips" value={x.hotkeys.lips} bad={s.hotkeyProblems.includes(x.hotkeys.lips)} /></Setting>
-        <Setting name="Whisper dictation" about="Hold while you whisper."><Hotkey path="hotkeys.dictate" value={x.hotkeys.dictate} bad={s.hotkeyProblems.includes(x.hotkeys.dictate)} /></Setting>
+        <Setting name="Dictation" about="Hold while you speak or whisper."><Hotkey path="hotkeys.dictate" value={x.hotkeys.dictate} bad={s.hotkeyProblems.includes(x.hotkeys.dictate)} /></Setting>
       </section>
       <section>
         <h2>General</h2>

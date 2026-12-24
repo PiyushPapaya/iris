@@ -197,8 +197,6 @@ export const settingsSchema = z.object({
     trigger: z.enum(['none', 'openMouth', 'browRaise']).default('none')
   }).prefault({}),
   dictation: z.object({
-    modelId: z.string().default('whisper-small'),
-    language: z.enum(['auto', 'en', 'de']).default('auto'),
     cleanUp: z.boolean().default(true)
   }).prefault({}),
   bridge: z.object({ enabled: z.boolean().default(false), token: z.string().default(''), port: z.number().int().min(1024).max(65535).default(47811) }).prefault({})

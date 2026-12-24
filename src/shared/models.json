@@ -225,152 +225,32 @@
     ]
   },
   {
-    "id": "whisper-base",
-    "kind": "whisper",
-    "label": "Whisper base",
-    "repo": "onnx-community/whisper-base",
-    "revision": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
-    "size": 210470102,
+    "id": "parakeet-v3",
+    "kind": "speech",
+    "label": "Parakeet v3",
+    "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
+    "revision": "14bad591109f9512ad41f964d38c55b3c5d4a67e",
+    "size": 660162990,
     "files": [
       {
-        "path": "added_tokens.json",
-        "size": 34604,
-        "sha256": null
+        "path": "decoder_joint-model.int8.onnx",
+        "size": 23543873,
+        "sha256": "4a4a463225c6fb65618ce2d26b4a38e825a372a170b7dcbc1cd23a3e6d6dc5b0"
       },
       {
-        "path": "config.json",
-        "size": 2243,
-        "sha256": null
+        "path": "encoder-model.int8.onnx",
+        "size": 636386400,
+        "sha256": "9aae7296cc0207f48dab8f983a8a359ec21cf7bdc224d0e70af1a817681cc441"
       },
       {
-        "path": "generation_config.json",
-        "size": 3832,
-        "sha256": null
+        "path": "nemo128.onnx",
+        "size": 138778,
+        "sha256": "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07"
       },
       {
-        "path": "merges.txt",
-        "size": 493869,
-        "sha256": null
-      },
-      {
-        "path": "normalizer.json",
-        "size": 52666,
-        "sha256": null
-      },
-      {
-        "path": "onnx/decoder_model_merged_q4.onnx",
-        "size": 123602419,
-        "sha256": "09f83b71ceedc97dab1d90b914715dc532a646a147abda11d83c64867b7c319c"
-      },
-      {
-        "path": "onnx/encoder_model.onnx",
-        "size": 82468078,
-        "sha256": "a9f3b752833b49e880dec91ee5b6d936112be7c3ea07c221024ba493439f46fe"
-      },
-      {
-        "path": "preprocessor_config.json",
-        "size": 339,
-        "sha256": null
-      },
-      {
-        "path": "quantize_config.json",
-        "size": 10126,
-        "sha256": null
-      },
-      {
-        "path": "special_tokens_map.json",
-        "size": 2194,
-        "sha256": null
-      },
-      {
-        "path": "tokenizer.json",
-        "size": 2480466,
-        "sha256": null
-      },
-      {
-        "path": "tokenizer_config.json",
-        "size": 282682,
-        "sha256": null
-      },
-      {
-        "path": "vocab.json",
-        "size": 1036584,
-        "sha256": null
-      }
-    ]
-  },
-  {
-    "id": "whisper-small",
-    "kind": "whisper",
-    "label": "Whisper small",
-    "repo": "onnx-community/whisper-small",
-    "revision": "36050c46d777d46dc4b5f43f6d90574fc38f8732",
-    "size": 414156734,
-    "files": [
-      {
-        "path": "added_tokens.json",
-        "size": 34604,
-        "sha256": null
-      },
-      {
-        "path": "config.json",
-        "size": 2227,
-        "sha256": null
-      },
-      {
-        "path": "generation_config.json",
-        "size": 3893,
-        "sha256": null
-      },
-      {
-        "path": "merges.txt",
-        "size": 493869,
-        "sha256": null
-      },
-      {
-        "path": "normalizer.json",
-        "size": 52666,
-        "sha256": null
-      },
-      {
-        "path": "onnx/decoder_model_merged_q4.onnx",
-        "size": 233149327,
-        "sha256": "795c61b344576719c2b249cc9911c78b4cc552c8c6a5407be21a3380a0791b13"
-      },
-      {
-        "path": "onnx/encoder_model_fp16.onnx",
-        "size": 176607756,
-        "sha256": "5549cd8666ff4b694ceb128bfa48b95bdcceec29075cf2c2212f90002cc058de"
-      },
-      {
-        "path": "preprocessor_config.json",
-        "size": 339,
-        "sha256": null
-      },
-      {
-        "path": "quantize_config.json",
-        "size": 10126,
-        "sha256": null
-      },
-      {
-        "path": "special_tokens_map.json",
-        "size": 2194,
-        "sha256": null
-      },
-      {
-        "path": "tokenizer.json",
-        "size": 2480466,
-        "sha256": null
-      },
-      {
-        "path": "tokenizer_config.json",
-        "size": 282683,
-        "sha256": null
-      },
-      {
-        "path": "vocab.json",
-        "size": 1036584,
-        "sha256": null
+        "path": "vocab.txt",
+        "size": 93939,
+        "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
       }
     ]
   }

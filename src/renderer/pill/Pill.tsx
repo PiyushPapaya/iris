@@ -118,7 +118,7 @@ export function Pill() {
     const left = -w / 2
     const looks: Record<View, [Look, number, number, number?]> = {
       idle: ['idle', 0, 5], session: ['shield', left + 28, 18], checking: ['checking', left + 28, 18], gaze: ['eye', 0, 18], hand: [s.air.frozen ? 'frozen' : 'hand', 0, 19],
-      lips: s.lips.phase === 'whisper' ? ['whisper', 0, 18] : s.lips.phase === 'transcribing' ? ['writing', left + 28, 18] : s.lips.phase === 'listening' && !s.lips.text ? ['wave', 0, 18] : ['lips', left + 34, 18],
+      lips: s.lips.phase === 'dictating' ? ['dictating', 0, 18] : s.lips.phase === 'transcribing' ? ['writing', left + 28, 18] : s.lips.phase === 'listening' && !s.lips.text ? ['wave', 0, 18] : ['lips', left + 34, 18],
       nudge: [g ? 'alert' : 'plain', left + 28, 28], ask: ['shield', left + 30, 28],
       hover: g ? ['shield', left + 42, 40, 2.6] : ['eye', left + 41, 40, 2.2], start: ['shield', left + 42, 44, 2.6], exit: ['shield', left + 42, 38, 2.6], finish: ['shield', left + 42, 38, 2.6], report: ['shield', left + 42, 40, 2.6]
     }
@@ -172,7 +172,7 @@ function Session({ g }: { g: G }) {
 }
 
 function Lips({ s }: { s: UiState }) {
-  if (s.lips.phase === 'whisper' || !(s.lips.text || s.lips.phase === 'transcribing')) return <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
+  if (s.lips.phase === 'dictating' || !(s.lips.text || s.lips.phase === 'transcribing')) return <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
   return <div className="cut late" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: s.lips.phase === 'listening' ? 0.6 : 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
 }
 

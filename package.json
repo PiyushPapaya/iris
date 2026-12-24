@@ -27,6 +27,7 @@
   },
   "dependencies": {
     "koffi": "^3.5.1",
+    "onnxruntime-node": "^1.30.0",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },

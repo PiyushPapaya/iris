@@ -60,6 +60,13 @@ describe('air control', () => {
       expect(r.hand({ pose }, 1).types()).toEqual(['engage'])
     }
   })
+  it('takes the hand that makes a sign, not the one that rests', () => {
+    const rest = synthHand({ pose: 'fist', x: 1.1, y: 0.8 })
+    const sign = synthHand({ pose: 'point', x: 0.5, y: 0.5 })
+    const air = new AirEngine(cfg)
+    const log = Array.from({ length: 8 }, (_, i) => air.frame({ t: i * 33, latency: 1, fps: 30, light: 0.5, hands: [rest, sign].map((points) => ({ score: 0.9, right: true, points })) }, i * 33)).flat()
+    expect(log.map((e) => e.type)).toContain('engage')
+  })
   it('does nothing for a hand that comes into view already closed', () => {
     expect(new Rig().hand({ pose: 'point', pinch: 'index' }, 40).hand({ pose: 'fist' }, 40).log).toEqual([])
   })

@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|gaze|lips|guard|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|gaze|displays|lips|dictation|guard|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -41,6 +41,8 @@ const parts = {
     ok('two fingers scroll', has(scroll, 'scroll'), scroll)
     const swipe = await play('swipe', 3000)
     ok('a swipe changes the app', has(swipe, 'alt+'), swipe)
+    const up = await play('swipeUp', 3000)
+    ok('a swipe up turns the page', has(up, 'scroll'), up)
     const wheel = await play('wheel', 3600)
     ok('the quick wheel runs an action', wheel.some((l) => !l.startsWith('move')), wheel)
     const zoom = await play('zoom', 3000)
@@ -61,9 +63,7 @@ const parts = {
     const overlay = await t.page('overlay')
     ok('the looked-at window gets a frame', await until(() => overlay.evaluate(() => document.querySelector('.frame') !== null)))
     ok('looking alone changes nothing', !(await t.log()).log.some((l) => l.startsWith('focus')))
-    await t.sim({ gazeX: 0.78, gazeY: 0.5, hand: 'palm' })
-    await wait(900)
-    await t.sim({ hand: 'point' })
+    await t.sim({ gazeX: 0.78, gazeY: 0.5, hand: 'point' })
     await wait(500)
     await t.sim({ pinch: 'index' })
     await wait(400)
@@ -77,6 +77,48 @@ const parts = {
     const n = (await t.log()).log.length
     await t.sim({ gazeX: 0.78 })
     ok('auto focus works without a pinch', await until(async () => (await t.log()).log.slice(n).some((l) => l.startsWith('focus')), 3000))
+  },
+  async displays(t) {
+    const s = await t.state()
+    ok('two displays are calibrated', s.gaze.surfaces.length === 2 && s.gaze.surfaces.every((x) => x.errorCm !== null), s.gaze)
+    const spot = () => t.control.evaluate(() => new Promise((r) => { const off = window.iris.on('live', (l) => { off(); r(l.spot) }) }))
+    const [one, two] = s.gaze.surfaces
+    await t.set('features.gaze', true)
+    // The displays of this computer, so the eyes go where the second one really is.
+    const look = (d, x, y) => t.sim({ gazeX: (d.rect.x + x * d.rect.width) / one.rect.width, gazeY: (d.rect.y + y * d.rect.height) / one.rect.height })
+    await look(two, 0.6, 0.4)
+    ok('the second display is recognized', await until(async () => (await spot())?.id === two.id), await spot())
+    await t.set('gaze.tracker', true)
+    const seen = (w) => w.evaluate(() => Number(getComputedStyle(document.querySelector('.tracker')).opacity) > 0.5)
+    const overlays = t.app.windows().filter((w) => w.url().endsWith('role=overlay'))
+    ok('the eye tracker shows on that display only', overlays.length === 2 && await until(async () => (await Promise.all(overlays.map(seen))).filter(Boolean).length === 1), [overlays.length, await Promise.all(overlays.map(seen))])
+    await look(one, 0.4, 0.4)
+    ok('and moves over with the eyes', await until(async () => (await spot())?.id === one.id), await spot())
+    await t.set('gaze.devices', [{ id: 'tablet-1', kind: 'tablet', name: 'My tablet', x: -1200, y: 300 }])
+    await t.call('gaze.calibrate', { kind: 'full', surfaces: [two.id, 'tablet-1'] })
+    const step = async () => (await t.state()).calibration?.step
+    await wait(1200)
+    ok('calibration waits for the person', (await step())?.type === 'intro')
+    const done = await until(async () => {
+      const x = await step()
+      if (x?.type === 'done') return true
+      if (x && !(x.type === 'dot' && x.recording)) {
+        // Whoever measures looks there first and presses the key then.
+        await wait(250)
+        await (await t.page('calibration')).keyboard.press('Space')
+      }
+      return false
+    }, 60_000)
+    const end = await step()
+    ok('display and tablet get a measured error', done && end.results.length === 2 && end.results[0].errorCm < 4 && end.results[1].errorCm > 0 && end.right > 0.9, end)
+    // The key closes the page it is pressed on.
+    await (await t.page('calibration')).keyboard.press('Space').catch(() => {})
+    ok('and it closes', await until(async () => (await t.state()).calibration === null))
+  },
+  async dictation(t) {
+    await t.set('features.lips', true)
+    await t.call('lips.dictate', true)
+    ok('without the model it says so', await until(async () => (await t.state()).lips.text.includes('Download')))
   },
   async lips(t) {
     const heard = async (word) => {
@@ -142,7 +184,7 @@ const parts = {
     await view.locator('.lv canvas').waitFor()
     await t.set('features.air', false)
     await t.sim({ hand: 'palm' })
-    ok('the live view explains the hand', await until(() => view.evaluate(() => document.querySelector('.past')?.textContent.includes('Palm recognized'))))
+    ok('the live view explains the hand', await until(() => view.evaluate(() => document.querySelector('.past')?.textContent.includes('Hand recognized'))))
     ok('watching does not take over the cursor', !(await t.state()).air.engaged)
     await t.set('features.air', true)
     await view.click('text=Record examples')
@@ -201,7 +243,7 @@ const parts = {
 
 async function part(name) {
   if (name === 'fallback') (await import('./keys.mjs')).steal()
-  const t = await open()
+  const t = await open({ env: { displays: { IRIS_SIM_DISPLAYS: '2' }, dictation: { IRIS_MODELS: 'no-models-here' } }[name] })
   try {
     await parts[name](t)
     // Nothing but plain JSON may reach the disk, and no picture or sound ever.

@@ -1,20 +1,21 @@
-import { clipboard, ClipboardItem } from 'electron'
 import { handShape, PINCH_START } from '../../engine/hand'
 import { LipRecognizer, prepare, type LipSequence, type LipTemplate, type Match } from '../../engine/lips'
+import { RATE, Segments } from '../../engine/segments'
 import type { Action } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
 import type { Core } from '../core'
-import type { ModelHost } from '../models/host'
 import type { Store } from '../store'
-import { keyDown } from '../win32/windows'
+import type { Transcriber } from './host'
 import { cleanUp } from './text'
 
 export const TAKES = 8
 const CANCEL_MS = 700
+/** Quieter than this is a muted microphone, not a whisper. */
+const SILENT = 0.004
 
 export interface Recorder { start(): void; stop(): void }
 
-/** Silent commands and whisper dictation. */
+/** Silent commands and dictation. */
 export class SpeechController {
   private templates: LipTemplate[]
   private recognizer: LipRecognizer
@@ -29,14 +30,18 @@ export class SpeechController {
   /** Bumped by abort, so a dictation that was still being written is dropped. */
   private dictation = 0
   private current = 0
-  private idleTimer: ReturnType<typeof setTimeout> | undefined
+  private segments = new Segments()
+  private pieces: Promise<string | null>[] = []
+  /** Loudest sample and number of samples so far. */
+  private heard = 0
+  private spoken = 0
 
   constructor(
     private readonly core: Core,
     private readonly store: Store,
-    private readonly whisper: ModelHost,
+    private readonly asr: Transcriber,
     private readonly mic: Recorder,
-    private readonly whisperReady: () => boolean,
+    private readonly modelReady: () => boolean,
     private readonly run: (a: Action) => void
   ) {
     this.templates = store.lips()
@@ -202,16 +207,25 @@ export class SpeechController {
     this.rebuild()
   }
 
-  // Whisper dictation -------------------------------------------------------
+  // Dictation ---------------------------------------------------------------
+
+  /** Keeps the speech model ready while the feature is on. */
+  sync(): void {
+    if (this.core.settings.features.lips && this.modelReady()) this.asr.start()
+    else if (!this.recording) this.asr.stop()
+  }
 
   startDictation(): void {
     if (!this.core.settings.features.lips || this.core.state.paused || this.recording) return
-    if (!this.whisperReady()) return this.show('result', 'Download a speech model first', 2500)
-    clearTimeout(this.idleTimer)
-    this.whisper.start(this.core.settings.dictation.modelId)
+    if (!this.modelReady()) return this.show('result', 'Download the speech model first', 2500)
+    this.asr.start()
     this.recording = true
-    this.current = this.dictation
-    this.show('whisper')
+    this.current = ++this.dictation
+    this.segments = new Segments()
+    this.pieces = []
+    this.heard = 0
+    this.spoken = 0
+    this.show('dictating')
     this.mic.start()
   }
   stopDictation(): void {
@@ -221,50 +235,42 @@ export class SpeechController {
     this.mic.stop()
   }
 
-  async onAudio(pcm: Float32Array, error: string | null): Promise<void> {
-    // The memory of a speech model is given back after five quiet minutes.
-    clearTimeout(this.idleTimer)
-    this.idleTimer = setTimeout(() => this.whisper.stop(), 300_000)
-    this.recording = false
+  /** Sound arrives while the key is held. Whatever ends in a pause is written down at once. */
+  onChunk(pcm: Float32Array): void {
+    if (this.current !== this.dictation) return
+    for (const v of pcm) this.heard = Math.max(this.heard, Math.abs(v))
+    this.spoken += pcm.length
+    for (const s of this.segments.push(pcm)) this.pieces.push(this.write(s))
+  }
+  private async write(pcm: Float32Array): Promise<string | null> {
+    let peak = 0
+    for (const v of pcm) peak = Math.max(peak, Math.abs(v))
+    if (pcm.length < RATE * 0.3 || peak < SILENT) return ''
+    // Whispering is quiet. Bring it up to a normal level.
+    const gain = Math.min(30, 0.7 / peak)
+    return this.asr.run(pcm.map((v) => v * gain))
+  }
+
+  /** The key was let go and all sound has arrived. */
+  async onAudioEnd(error: string | null): Promise<void> {
     const mine = this.current
     const dropped = () => mine !== this.dictation || this.core.state.paused || !this.core.settings.features.lips
     if (dropped()) return
-    if (error) return this.show('result', error, 2500)
-    let peak = 0
-    for (const v of pcm) peak = Math.max(peak, Math.abs(v))
-    if (pcm.length < 16_000 * 0.3 || peak < 0.004) return this.show('result', "Didn't hear anything", 1800)
-    // Whispering is quiet. Bring it up to a normal level.
-    const gain = Math.min(30, 0.7 / peak)
-    for (let i = 0; i < pcm.length; i++) pcm[i]! *= gain
-    for (let i = 0; i < 300 && this.whisper.status === 'starting'; i++) await wait(100)
-    const r = await this.whisper.run('model.whisper', { pcm, language: this.core.settings.dictation.language })
+    const from = Date.now()
+    this.recording = false
+    if (error) return this.show('result', error, 4000)
+    if (this.spoken < RATE * 0.3) return this.show('result', 'Too short. Hold the keys while you speak', 3000)
+    if (this.heard < SILENT) return this.show('result', 'The microphone is silent. Check it in Settings', 4000)
+    this.pieces.push(this.write(this.segments.end()))
+    const all = await Promise.all(this.pieces)
     if (dropped()) return
-    if (!r.ok) return this.show('result', 'Dictation failed. Try again', 2500)
-    const text = this.core.settings.dictation.cleanUp ? cleanUp(r.text) : r.text.trim()
-    if (!text) return this.show('result', "Didn't hear anything", 1800)
-    if (!(await this.insert(text, dropped))) return
+    if (all.includes(null)) return this.show('result', 'The speech model stopped. Try again', 3000)
+    const raw = all.join(' ')
+    const text = this.core.settings.dictation.cleanUp ? cleanUp(raw) : raw.trim()
+    if (!text) return this.show('result', 'Heard sound, but no words', 2500)
+    const ms = Date.now() - from
+    if (!(await this.core.actuator.type(text, () => !dropped()))) return void (dropped() || this.show('result', 'Windows did not let Iris type here', 3000))
+    this.core.state.dictated = { seconds: this.spoken / RATE, ms }
     this.show('result', 'Typed', 900)
   }
-
-  /** Pastes through the clipboard and puts back what was there. */
-  private async insert(text: string, dropped: () => boolean): Promise<boolean> {
-    for (let i = 0; i < 40 && [0x11, 0x12, 0x10].some(keyDown); i++) await wait(25)
-    const before = await Promise.all((await clipboard.read()).map(copyItem))
-    if (dropped()) return false
-    await clipboard.writeText(text)
-    this.core.actuator.keys('ctrl+v')
-    await wait(400)
-    // Something else was copied in the meantime; leave it alone.
-    if ((await clipboard.readText()) !== text) return true
-    if (before.length > 0) await clipboard.write(before)
-    else clipboard.clear()
-    return true
-  }
 }
-
-/** Reads every format now, because the original item is gone once the clipboard changes. */
-async function copyItem(item: ClipboardItem): Promise<ClipboardItem> {
-  return new ClipboardItem(Object.fromEntries(await Promise.all(item.types.map(async (t) => [t, await item.getType(t)] as const))))
-}
-
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))

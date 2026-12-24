@@ -35,7 +35,7 @@ export function Places() {
         <span className="grow dim">Add what else you look at</span>
         {KINDS.map(([kind, name]) => <button key={kind} className="btn" disabled={devices.length >= 8} onClick={() => add(kind, name)}>{name}</button>)}
       </div>
-      <Setting name={p.name} about={p.errorCm === null ? 'Not set up, so Iris never says you look at it, and never that you look away.' : p.kind === 'display' ? `${p.errorCm.toFixed(1)} cm off on average, measured on places it had not seen.` : `Set up, about ${p.errorCm.toFixed(1)} cm.`}>
+      <Setting name={p.name} about={p.errorCm === null ? 'Not set up, so Iris never says you look at it, and never that you look away.' : p.kind === 'display' ? `${p.errorCm.toFixed(1)} cm off on average, measured on places it had not seen.` : `Set up. Corners guessed from the other points are ${p.errorCm.toFixed(1)} cm off.`}>
         {p.errorCm !== null && <button className="link" onClick={() => void call('gaze.remove', p.id)}>Forget</button>}
         <button className={p.errorCm === null ? 'btn main' : 'btn'} disabled={!ready} onClick={() => start([p.id])}>{p.errorCm === null ? 'Set up' : 'Set up again'}</button>
       </Setting>

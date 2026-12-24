@@ -4,7 +4,7 @@ import { eye, hand, lips, ring, shield, wave } from '../ui/shapes'
 
 /** Figures of the pill, in pixels around the top centre of the screen edge. */
 export const STRIP = { width: 760, height: 72 }
-export type Look = 'idle' | 'shield' | 'checking' | 'eye' | 'hand' | 'frozen' | 'wave' | 'lips' | 'whisper' | 'writing' | 'alert' | 'plain'
+export type Look = 'idle' | 'shield' | 'checking' | 'eye' | 'hand' | 'frozen' | 'wave' | 'lips' | 'dictating' | 'writing' | 'alert' | 'plain'
 
 const place = (pts: Pt[], x: number, y: number, pitch: number, r = pitch * 0.4): Pt[] => pts.map((p) => ({ ...p, x: x + p.x * pitch, y: y - STRIP.height / 2 + p.y * pitch, r: r * (p.r ?? 1) }))
 const ALERT: Pt[] = [{ x: 0, y: 0, c: 1 }, ...Array.from({ length: 6 }, (_, i) => ({ x: Math.cos((i * Math.PI) / 3) * 1.15, y: Math.sin((i * Math.PI) / 3) * 1.15, c: 1 }))]
@@ -36,7 +36,7 @@ export function figure(look: Look, x: number, y: number, cam: { on: boolean; x: 
     case 'frozen': return { key: 'hand', points: () => [...place(hand(1).map((p) => ({ ...p, a: 0.45 })), x, y, pitch), ...light] }
     case 'lips': return { key, live: true, points: (_t, l) => [...place(lips(l.mouth), x, y, pitch), ...light] }
     case 'wave': return { key, live: true, points: (t, l) => [...place(wave(0.12 + l.mouth, t, 25), x, y, 4, 1.1), ...light] }
-    case 'whisper': return { key, live: true, points: (t, l) => [...place(wave(l.level, t, 25), x, y, 4, 1.1), ...place([{ x: 0, y: 0, c: 1 }], cam.x, cam.y, 1, 2)] }
+    case 'dictating': return { key, live: true, points: (t, l) => [...place(wave(l.level, t, 25), x, y, 4, 1.1), ...place([{ x: 0, y: 0, c: 1 }], cam.x, cam.y, 1, 2)] }
     case 'writing': return { key, live: true, points: (t) => [...place(ring(t, 16, 4), x, y, pitch), ...light] }
   }
 }

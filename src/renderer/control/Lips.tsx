@@ -1,7 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { LipCommand } from '../../shared/settings'
-import { call, set, useUi } from '../store'
-import { Segment, Select, Setting, Switch } from '../ui/controls'
+import { call, set, useLive, useUi } from '../store'
+import { Select, Setting, Switch } from '../ui/controls'
 import { DotField, type Figure } from '../ui/DotField'
 import { lips } from '../ui/shapes'
 import { ActionForm, describe } from './Actions'
@@ -19,11 +19,18 @@ export function Lips(_: PageProps) {
   if (s.training) return <Training />
   return (
     <>
-      <header><h1>Silent Speech</h1><p>Mouth a command without a sound, or whisper a sentence and it is typed for you.</p></header>
+      <header><h1>Silent Speech</h1><p>Mouth a command without a sound, or say or whisper a sentence and it is typed for you.</p></header>
       <Setting name="Silent Speech" about="Only listens while you hold a shortcut or use the gesture below."><Switch label="Silent Speech" on={s.settings.features.lips} onChange={(v) => set('features.lips', v)} /></Setting>
       <Setting name="Start with a gesture" about="Then you have three seconds. Turns the camera on all the time.">
         <Select label="Gesture" value={l.trigger} options={[['none', 'Off'], ['openMouth', 'Open mouth'], ['browRaise', 'Raise eyebrows']]} onChange={(v) => set('lips.trigger', v)} />
       </Setting>
+      <section>
+        <h2>Dictation</h2>
+        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.dictate}, speak or whisper, let go: the text lands where your cursor is. German, English and 23 other languages are recognized by themselves. Say "new line" or "neuer Absatz" after a pause for a line break.</p>
+        <Models kind="speech" value={s.models.find((m) => m.kind === 'speech')?.id ?? ''} about={{ 'parakeet-v3': 'Runs on this laptop. Stays in memory while Silent Speech is on, about 0.8 GB, so text comes at once' }} />
+        <TryIt />
+        <Setting name="Clean up" about="Drops filler sounds and fixes spacing. Your words stay."><Switch label="Clean up" on={d.cleanUp} onChange={(v) => set('dictation.cleanUp', v)} /></Setting>
+      </section>
       <section>
         <h2>Commands</h2>
         <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.lips} and mouth it. Each command needs eight takes.</p>
@@ -43,14 +50,32 @@ export function Lips(_: PageProps) {
         {edit === 'new' ? <ActionForm start={{ id: `c${l.commands.length}-${Date.now()}`, label: '', action: { type: 'hotkey', keys: ' ' } } as LipCommand} onCancel={() => setEdit(null)} onSave={(v) => { void call('lips.saveCommand', v); setEdit(null) }} />
         : <button className="btn" style={{ marginTop: 16 }} onClick={() => setEdit('new')}>Add command</button>}
       </section>
-      <section>
-        <h2>Whisper dictation</h2>
-        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.dictate}, whisper, let go. The text lands where your cursor is. Your clipboard is put back.</p>
-        <Setting name="Language"><Segment label="Language" value={d.language} options={[['auto', 'Automatic'], ['en', 'English'], ['de', 'German']]} onChange={(v) => set('dictation.language', v)} /></Setting>
-        <Setting name="Clean up" about="Fixes punctuation and drops filler sounds. Your words stay."><Switch label="Clean up" on={d.cleanUp} onChange={(v) => set('dictation.cleanUp', v)} /></Setting>
-        <Models kind="whisper" value={d.modelId} onChange={(id) => set('dictation.modelId', id)} about={{ 'whisper-base': 'Faster', 'whisper-small': 'More accurate, better for German' }} />
-      </section>
     </>
+  )
+}
+
+/** A place to dictate into, with the level of the microphone and the reason when nothing came. */
+function TryIt() {
+  const s = useUi()
+  const field = useRef<HTMLTextAreaElement>(null)
+  const level = useLive((l) => Math.round(l.level * 20) / 20)
+  const { phase, text } = s.lips
+  const on = phase === 'dictating'
+  const ready = s.settings.features.lips && s.models.some((m) => m.kind === 'speech' && m.installed)
+  const talk = (v: boolean) => {
+    if (v) field.current?.focus()
+    if (v !== on) void call('lips.dictate', v)
+  }
+  const d = s.dictated
+  return (
+    <div style={{ padding: '12px 0', borderBottom: '1px solid var(--hair)' }}>
+      <textarea ref={field} className="field" aria-label="Try it here" placeholder="Try it here" style={{ width: '100%', height: 88, padding: 12, resize: 'vertical' }} />
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn" disabled={!ready} onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); talk(true) }} onPointerUp={() => talk(false)}>{on ? 'Let go when done' : 'Hold to talk'}</button>
+        <div className="level" role="meter" aria-label="Microphone level" aria-valuenow={level} aria-valuemin={0} aria-valuemax={1}><i style={{ transform: `scaleX(${on ? level : 0})` }} /></div>
+        <small className="grow" role="status">{!s.settings.features.lips ? 'Turn on Silent Speech first.' : !ready ? 'Download the model first.' : on ? 'Listening' : phase === 'transcribing' ? 'Writing' : phase === 'result' && text !== 'Typed' ? text : d ? `${d.seconds.toFixed(1)} s of speech, text after ${(d.ms / 1000).toFixed(1)} s` : ''}</small>
+      </div>
+    </div>
   )
 }
 

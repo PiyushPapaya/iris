@@ -42,6 +42,22 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
 - The camera is shown as off only once it really is off.
 
+- The camera is asked for 1280x720. Hands are looked for before the face, and the battery does not slow them down. While a hand is visible the face is looked at 12 times a second at most.
+
+## Hands
+
+- No greeting palm. A raised hand with a clear sign for a tenth of a second, a swipe, or a pinch that is seen closing starts control. The palm can be turned back on.
+- Signs, pinches and swipes come from two small networks instead of finger distances. See `scripts/train`.
+- A pinch only counts when the fingers were apart shortly before and the hand is calm. Hands that are lifted or lowered close the same way.
+- A swipe also counts when the hand gets lost at its end, because fast hands blur.
+
+## Gaze
+
+- One calibration per arrangement of displays. Displays and devices are surfaces of the same kind, each with its own points and its own measured error.
+- The number shown for a display comes from five dots that were not used to fit it. They are added afterwards. For devices every point is left out once and guessed from the others, which makes corners look worse than they are.
+- A Gaussian process on eye, eyelid and head numbers replaces the linear fit. Extra neural networks for gaze gained only 0.3 cm on real pictures, so there is none.
+- Calibrations of version 1 cannot be converted and are ignored.
+
 ## Live view and recorder
 
 - The live view is the camera window itself, made visible. Sending pictures to another window would have broken the rule that they never leave it.
@@ -65,5 +81,7 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 
 ## Silent speech
 
-- On "Automatic", the language is detected first, English or German. Without that step the speech model translated German into English.
+- Dictation uses Parakeet TDT 0.6b v3 (CC BY 4.0) on the processor, in its own process that stays loaded while Silent Speech is on. Whisper ran on the graphics chip next to the screen model, was unloaded after five minutes and only began once the key was let go.
+- Speech is cut at pauses after at least six seconds and written down while the person is still speaking. Shorter pieces cost accuracy.
+- The microphone opens only while the key is held. The sound engine is prepared before, so the first word is not lost to it.
 - A plain "um" is only removed when a pause follows it, because it is a German word.

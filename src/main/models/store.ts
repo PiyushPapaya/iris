@@ -20,6 +20,7 @@ export interface ModelInfo {
   size: number
   files: ModelFile[]
 }
+export const SPEECH_MODEL = 'parakeet-v3'
 export const MODELS = manifest as ModelInfo[]
 
 const sizeOf = (p: string) => stat(p).then((s) => s.size, () => 0)

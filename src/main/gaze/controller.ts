@@ -177,7 +177,8 @@ export class GazeController {
       }),
       progress: r.since === null ? 0 : Math.min(1, (this.core.now() - r.since) / RECORD_MS), problem: r.problem
     }
-    this.page(item.display ?? this.core.displays[0]!)
+    // The result appears where the last dot was.
+    if (!r.over) this.page(item.display ?? this.core.displays[0]!)
     this.core.changed()
   }
 
@@ -274,11 +275,14 @@ export class GazeController {
     const raw = this.model.at(face.gaze, this.scores)
     if (raw.surface?.id !== this.spot?.r.surface?.id) this.steady.reset()
     const at = raw.surface ?? this.model.profile.surfaces[0]!
-    const point = this.steady.add(raw.point, at.pxPerCm)
+    const p = this.steady.add(raw.point, at.pxPerCm)
+    // Just beside a display still means its edge.
+    const { x, y, width, height } = at.rect
+    const point = raw.surface ? { x: Math.max(x, Math.min(x + width - 1, p.x)), y: Math.max(y, Math.min(y + height - 1, p.y)) } : p
     this.spot = { r: { ...raw, point }, at: now }
     live.zone = this.zone(raw)
     const s = raw.surface
-    live.spot = s && { id: s.id, x: clamp01((point.x - s.rect.x) / s.rect.width), y: clamp01((point.y - s.rect.y) / s.rect.height) }
+    live.spot = s && { id: s.id, x: (point.x - x) / width, y: (point.y - y) / height }
     live.gaze = s?.kind === 'display' ? point : null
     if (this.active) this.aim(live.gaze, now)
   }
@@ -382,6 +386,5 @@ export class GazeController {
 }
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 /** Windows gives displays new numbers now and then; their size and place stay. */
 export const displayId = (d: DisplayMap) => `d${arrangement([d.dip])}`

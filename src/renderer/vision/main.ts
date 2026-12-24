@@ -35,7 +35,7 @@ class Lazy<T extends Closable> {
 }
 const base = (name: string) => ({ baseOptions: { modelAssetPath: `${RES}/models/${name}`, delegate: 'GPU' as const }, runningMode: 'VIDEO' as const })
 const face = new Lazy(async () => FaceLandmarker.createFromOptions(await files, { ...base('face_landmarker.task'), numFaces: 3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true }))
-const hands = new Lazy(async () => HandLandmarker.createFromOptions(await files, { ...base('hand_landmarker.task'), numHands: 4, minHandDetectionConfidence: 0.6, minTrackingConfidence: 0.6 }))
+const hands = new Lazy(async () => HandLandmarker.createFromOptions(await files, { ...base('hand_landmarker.task'), numHands: 4, minHandDetectionConfidence: 0.4, minTrackingConfidence: 0.5 }))
 const detector = (name: string) => new Lazy(async () => ObjectDetector.createFromOptions(await files, { ...base(name), scoreThreshold: 0.1, maxResults: 3, categoryAllowlist: ['cell phone'] }))
 const phone = detector('efficientdet_lite0.tflite')
 // Only for recordings: other models look at the same moments, so they can be compared later without pictures.
@@ -63,7 +63,7 @@ async function open(): Promise<void> {
   const mine = epoch
   opened = rates.deviceId || 'default'
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { ...(rates.deviceId ? { deviceId: { ideal: rates.deviceId } } : {}), width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } })
+    const s = await navigator.mediaDevices.getUserMedia({ video: { ...(rates.deviceId ? { deviceId: { ideal: rates.deviceId } } : {}), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } })
     if (mine !== epoch) return s.getTracks().forEach((t) => t.stop())
     stream = s
     const track = s.getVideoTracks()[0]!
@@ -150,7 +150,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       return
     }
     const t0 = performance.now()
-    const due = (k: 'face' | 'hands' | 'phone') => rates[k] > 0 && t0 - last[k] >= 1000 / rates[k] - 8
+    const due = (k: 'face' | 'hands' | 'phone', rate = rates[k]) => rate > 0 && t0 - last[k] >= 1000 / rate - 8
     try {
       if (t0 - last.light > 400) {
         last.light = t0
@@ -181,11 +181,29 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       const aspect = frame.displayWidth / frame.displayHeight
       const flip = (x: number) => (1 - x) * aspect
       let any = false
-      if (f && due('face')) {
+      if (!h) lastHands = []
+      if (h && due('hands')) {
+        last.hands = t0
+        any = true
+        const from = performance.now()
+        const r = h.detectForVideo(frame, stamp)
+        ms.hands = performance.now() - from
+        ran('hands', ms.hands)
+        if (rates.record) raw.handsWorld = r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number]))
+        out.hands = r.landmarks.map((l, i) => ({
+          score: r.handedness[i]?.[0]?.score ?? 0, right: r.handedness[i]?.[0]?.categoryName === 'Left',
+          points: l.map((q) => [flip(q.x), q.y, q.z] as [number, number, number])
+        }))
+        lastHands = out.hands.map((x) => x.points)
+      }
+      // A moving hand cannot wait. The face can, unless something needs it at full speed.
+      const faceRate = lastHands.length > 0 && rates.face <= 20 ? Math.min(12, rates.face) : rates.face
+      if (f && due('face', faceRate)) {
         last.face = t0
         any = true
+        const from = performance.now()
         const r = f.detectForVideo(frame, stamp)
-        ms.face = performance.now() - t0
+        ms.face = performance.now() - from
         ran('face', ms.face)
         outline = null
         const size = (l: { x: number }[]) => Math.abs(l[454]!.x - l[234]!.x) * aspect
@@ -209,20 +227,6 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
             blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0
           }
         } else out.face = null
-      }
-      if (h && due('hands')) {
-        last.hands = t0
-        any = true
-        const from = performance.now()
-        const r = h.detectForVideo(frame, stamp)
-        ms.hands = performance.now() - from
-        ran('hands', ms.hands)
-        if (rates.record) raw.handsWorld = r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number]))
-        out.hands = r.landmarks.map((l, i) => ({
-          score: r.handedness[i]?.[0]?.score ?? 0, right: r.handedness[i]?.[0]?.categoryName === 'Left',
-          points: l.map((q) => [flip(q.x), q.y, q.z] as [number, number, number])
-        }))
-        lastHands = out.hands.map((x) => x.points)
       }
       if (p && due('phone')) {
         last.phone = t0

@@ -47,12 +47,16 @@ export class VisionController {
     const n = this.needs()
     const k = state.onBattery && n.record === undefined ? 0.6 : 1
     const camera = settings.devices.cameraAllowed && !state.cameraReleased && !this.asleep && n.face + n.hands + n.phone > 0
-    return { camera, face: n.face * k, hands: n.hands * k, phone: n.phone * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? '' }
+    return {
+      camera, face: n.face * k,
+      // A slow hand rate is what makes gestures fail, so the battery does not touch it.
+      hands: n.hands, phone: n.phone * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? ''
+    }
   }
 
   sync(): void {
     if (this.core.state.sim) {
-      if (this.viewing && !this.win) this.open()
+      if ((this.viewing || this.micWanted()) && !this.win) this.open()
       return
     }
     const r = this.rates()
@@ -100,6 +104,7 @@ export class VisionController {
     this.viewing = on
     if (on && this.win) this.show(this.win)
     if (!on && this.win) {
+      this.win.setFullScreen(false)
       this.win.hide()
       this.win.setSkipTaskbar(true)
       this.win.webContents.send('view', false)
@@ -108,10 +113,8 @@ export class VisionController {
     this.sync()
   }
   private show(win: BrowserWindow): void {
-    win.setMinimumSize(960, 640)
-    win.setSize(1160, 760)
-    if (process.env['IRIS_ASIDE']) win.setPosition(20_000, 0)
-    else win.center()
+    if (process.env['IRIS_ASIDE']) win.setBounds({ x: 20_000, y: 0, width: 1536, height: 960 })
+    else win.setFullScreen(true)
     // Guard's screen checks must not see the camera picture.
     if (!process.argv.includes('--allow-capture') && process.env['IRIS_ALLOW_CAPTURE'] !== '1') win.setContentProtection(true)
     win.setSkipTaskbar(false)

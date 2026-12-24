@@ -19,12 +19,13 @@ import { classify } from './guard/rules'
 import { captureScreens } from './judge/capture'
 import { LocalJudge } from './judge/judge'
 import { ModelHost } from './models/host'
-import { download, isInstalled, MODELS } from './models/store'
+import { download, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
 import { Recorder } from './recorder/controller'
 import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
+import { SpeechHost } from './speech/host'
 import { Store } from './store'
 import { pillBounds, WindowFactory } from './ui/windows'
 import { applyFrame, VisionController } from './vision/controller'
@@ -54,7 +55,7 @@ function main(): void {
   const devUrl = process.env['ELECTRON_RENDERER_URL'] ?? null
   const res = app.isPackaged ? join(process.resourcesPath, 'res') : join(__dirname, '../../resources')
   const art = app.isPackaged ? join(process.resourcesPath, 'art') : join(__dirname, '../../build')
-  const modelsDir = join(dataDir, 'models')
+  const modelsDir = process.env['IRIS_MODELS'] ?? join(dataDir, 'models')
   const roots: Roots = { app: join(__dirname, '../renderer'), res, models: modelsDir }
   setupSession(roots, devUrl)
 
@@ -95,7 +96,7 @@ function main(): void {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
     air: { engaged: false, frozen: false, practice: false, lastGesture: null },
     gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
-    lips: { phase: 'idle', text: '' }, training: null, lipStats: { counts: {}, report: [], similar: [] },
+    lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
     session: null, report: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, recorder: null, hotkeyProblems: [], hint: null
@@ -197,11 +198,11 @@ function main(): void {
     if (!SIM) store.saveSettings(settings)
     dirty = true
   }
-  const judgeHost = new ModelHost('judge', () => windows.hidden('model'), () => {
+  const judgeHost = new ModelHost(() => windows.hidden('model'), () => {
     if (!sim) Object.assign(state.judge, { status: judgeHost.status, detail: judgeHost.detail })
     dirty = true
   }, 20_000)
-  const whisperHost = new ModelHost('whisper', () => windows.hidden('model'), () => (dirty = true), 60_000)
+  const speechHost = new SpeechHost(join(modelsDir, SPEECH_MODEL))
   const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows())
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
 
@@ -218,7 +219,7 @@ function main(): void {
       hands: airOn || speech.needsHands || vision.viewing ? 30 : 0,
       phone: session || vision.viewing ? 1.5 : 0
     }
-  }, () => micOn, (on) => {
+  }, () => micOn || (settings.features.lips && installed(SPEECH_MODEL)), (on) => {
     if (!on) takes.close()
     dirty = true
     air.sync()
@@ -249,7 +250,7 @@ function main(): void {
     calibration = d ? windows.calibration(d.dip) : null
     calibrationAt = d?.id ?? null
   })
-  const speech: SpeechController = new SpeechController(core, store, whisperHost, {
+  const speech: SpeechController = new SpeechController(core, store, speechHost, {
     start: () => {
       micOn = true
       vision.send('audio.record', { on: true, deviceId: settings.devices.micId })
@@ -258,7 +259,7 @@ function main(): void {
       micOn = false
       vision.send('audio.record', { on: false, deviceId: settings.devices.micId })
     }
-  }, () => installed(settings.dictation.modelId), (a) => run(a, gaze.lookedAt))
+  }, () => installed(SPEECH_MODEL), (a) => run(a, gaze.lookedAt))
   const bridge = new Bridge((t) => guard.onTab(t), (on) => {
     state.bridge.connected = on
     dirty = true
@@ -316,6 +317,7 @@ function main(): void {
     syncBridge()
     vision.sync()
     if (!settings.features.lips) speech.abort()
+    speech.sync()
     if (!settings.features.gaze) gaze.clear()
     gaze.publish()
     if (!SIM && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.general.startWithWindows })
@@ -325,6 +327,7 @@ function main(): void {
   const refreshModels = async () => {
     for (const m of MODELS) state.models.find((x) => x.id === m.id)!.installed = await isInstalled(modelsDir, m)
     syncJudge()
+    speech.sync()
     dirty = true
   }
 
@@ -337,6 +340,7 @@ function main(): void {
     try {
       air.stop()
       speech.abort()
+      speechHost.stop()
       // Everything visible goes first, so nothing stays on screen if the rest is slow.
       for (const w of BrowserWindow.getAllWindows()) w.destroy()
       bridge.stop()
@@ -680,7 +684,7 @@ function main(): void {
     'models.remove': async (id) => {
       if (!MODELS.some((m) => m.id === id) || downloads.has(id)) return
       judgeHost.stop()
-      whisperHost.stop()
+      speechHost.stop()
       const dir = join(modelsDir, id)
       if (dir.startsWith(modelsDir + sep)) await rm(dir, { recursive: true, force: true })
       await refreshModels()
@@ -704,6 +708,7 @@ function main(): void {
       state.air.lastGesture = null
       syncAll()
     },
+    'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
     'lips.train': (id) => {
       speech.train(id)
       vision.sync()
@@ -757,9 +762,10 @@ function main(): void {
     'audio.level': (l) => {
       core.live.level = l
     },
-    'audio.data': ({ pcm, error }) => void speech.onAudio(pcm, error),
-    'model.result': (r, from) => (judgeHost.owns(from.id) ? judgeHost : whisperHost).onResult(r.id, r),
-    'model.status': (r, from) => (judgeHost.owns(from.id) ? judgeHost : whisperHost).onStatus(r.status, r.detail),
+    'audio.chunk': (pcm) => speech.onChunk(pcm),
+    'audio.end': ({ error }) => void speech.onAudioEnd(error),
+    'model.result': (r, from) => judgeHost.owns(from.id) && judgeHost.onResult(r.id, r),
+    'model.status': (r, from) => judgeHost.owns(from.id) && judgeHost.onStatus(r.status, r.detail),
     'sim.set': ({ key, value }) => sim?.set(key, value),
     'sim.run': (name) => {
       if (!sim) return
@@ -802,7 +808,6 @@ function main(): void {
     saveSettings()
     if (keys[0] === 'hotkeys') register()
     if (path === 'guard.modelId') judgeHost.stop()
-    if (path === 'dictation.modelId') whisperHost.stop()
     syncAll()
   }
 
@@ -825,6 +830,7 @@ function main(): void {
     view.progress = null
     downloads.delete(id)
     await refreshModels()
+    speech.sync()
   }
 
   ipcMain.handle('call', (e, name: CallName, arg: unknown) => {

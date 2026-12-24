@@ -79,7 +79,7 @@ function Run() {
         <div className="thing" style={{ width: w, height: h }}><i data-on={recording} style={{ left: `${s.at.x * 100}%`, top: `${s.at.y * 100}%` }} /></div>
         <h1>{recording ? 'Hold on' : `${c.name}: ${spot?.[0] ?? 'middle'}`}</h1><p className="dim">{recording ? 'Until the sound.' : 'Look at the real one, not at this picture. Then press Space.'}</p></div>}
       {s.type === 'done' && <div className="mid"><h1>{c.kind === 'touchup' ? 'Touched up' : s.results.map((r) => `${r.name}: ${r.errorCm.toFixed(1)} cm`).join(', ')}</h1>
-        <p className="dim">{s.right !== null ? `The right place was picked in ${Math.round(s.right * 100)} % of the pictures. ` : ''}{c.kind === 'touchup' ? '' : 'That is how far off it is on average. '}Now look around on all displays: the dot shows where Iris thinks you look.</p></div>}
+        <p className="dim">{c.kind === 'touchup' ? '' : 'That is how far off it is on average. '}{s.right !== null ? `The right place was picked in ${Math.round(s.right * 100)} % of the pictures. ` : ''}Now look around on all displays: the dot shows where Iris thinks you look.</p></div>}
       {s.type === 'failed' && <div className="mid"><h1>That did not work</h1><p className="dim">{s.message}</p></div>}
       {c.problem && <p className="problem" role="alert" style={{ top: dot && s.at.y < 0.5 ? '62%' : '38%' }}>{c.problem}</p>}
       <div className="keys" style={{ opacity: dot && s.at.y > 0.8 ? 0 : 1 }} onClick={(e) => e.stopPropagation()}>

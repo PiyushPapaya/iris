@@ -1,8 +1,8 @@
 appId: com.nagpal.iris
 productName: Iris
 directories: { output: dist, buildResources: build }
-files: [out/**, package.json, '!out/main/bench.js', '!out/main/whisper.js']
-asarUnpack: ['**/node_modules/koffi/**', '**/node_modules/@koromix/**']
+files: [out/**, package.json, '!out/main/bench.js']
+asarUnpack: ['**/node_modules/koffi/**', '**/node_modules/@koromix/**', '**/node_modules/onnxruntime-node/**']
 extraResources:
   - { from: resources, to: res }
   - { from: build, to: art, filter: ['*.png', '*.ico'] }

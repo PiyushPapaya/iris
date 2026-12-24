@@ -36,24 +36,28 @@ function LiveView() {
   }, [])
   const cameras = useDevices('videoinput')
   const r = s.recorder
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && !r && window.close()
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [r])
   return (
     <div className="lv">
-      <div className="bar" />
-      <main>
-        <div className="shot">
-          <canvas ref={canvas} aria-label="Camera picture with what Iris detects" />
-          {s.camera !== 'on' && <p>{s.settings.devices.cameraAllowed || s.sim ? CAMERA[s.camera] : 'The camera is not allowed. Turn it on in Settings.'}</p>}
-          {r?.phase === 'lead' && <div className="count big">{r.lead}</div>}
-          {r?.cue && <div className="cue" key={r.cue.index}><b>{r.cue.text}</b><span>{r.cue.index + 1} of {r.cue.total}</span></div>}
-        </div>
-        <div className="row" style={{ marginTop: 12, gap: 16 }}>
+      <canvas ref={canvas} aria-label="Camera picture with what Iris detects" />
+      {s.camera !== 'on' && <p className="off">{s.settings.devices.cameraAllowed || s.sim ? CAMERA[s.camera] : 'The camera is not allowed. Turn it on in Settings.'}</p>}
+      {r?.phase === 'lead' && <div className="count big">{r.lead}</div>}
+      <aside>
+        {r ? <Recorder r={r} /> : <Now w={watch} />}
+      </aside>
+      <footer>
+        {r?.cue ? <div className="cue" key={r.cue.index}><b>{r.cue.text}</b><span>{r.cue.index + 1} of {r.cue.total}</span></div> : <>
           <Switch label="Show the picture" on={picture} onChange={(v) => { stage.picture = v; setPicture(v) }} />
-          <span className="grow">Picture<small style={{ display: 'block' }}>Stays in this window and is never saved.</small></span>
-          <Select label="Camera" width={220} value={s.settings.devices.cameraId} options={cameras} onChange={(v) => void call('view.camera', v)} />
-        </div>
-        <Speed />
-      </main>
-      <aside>{r ? <Recorder r={r} /> : <Now w={watch} />}</aside>
+          <span>Picture<small style={{ display: 'block' }}>Never saved</small></span>
+          <Speed />
+          <Select label="Camera" width={200} value={s.settings.devices.cameraId} options={cameras} onChange={(v) => void call('view.camera', v)} />
+          <button className="btn" onClick={() => window.close()}>Close{r ? '' : ', Esc'}</button>
+        </>}
+      </footer>
     </div>
   )
 }
@@ -93,7 +97,7 @@ function Now({ w }: { w: Watch | null }) {
       <p>{w.guard.text}</p>
       {w.guard.evidence.length > 0 && <ul className="checks">{w.guard.evidence.map((e) => <li key={e.text} data-ok={e.seconds > 0}>{e.text}<span>{e.seconds} of {e.limit} s</span></li>)}</ul>}
       <h2>What happened</h2>
-      <ol className="past" tabIndex={0} aria-label="What happened">{w.history.length === 0 ? <li className="dim">Nothing yet. Show an open palm.</li> : w.history.map((h, i) => <li key={`${h.at}-${w.history.length - i}`}><time>{time(h.at)}</time>{h.text}</li>)}</ol>
+      <ol className="past" tabIndex={0} aria-label="What happened">{w.history.length === 0 ? <li className="dim">Nothing yet. Show a hand.</li> : w.history.map((h, i) => <li key={`${h.at}-${w.history.length - i}`}><time>{time(h.at)}</time>{h.text}</li>)}</ol>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn main" onClick={() => rec('open')}>Record examples</button>
         <button className="btn" onClick={() => (sure ? rec('delete') : undefined, setSure(!sure))} onBlur={() => setSure(false)}>{sure ? 'Really delete?' : 'Delete recordings'}</button>

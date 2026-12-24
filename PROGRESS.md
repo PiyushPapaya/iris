@@ -1,21 +1,47 @@
 # Progress
 
-State: 24 December 2026. Version 1 is built, but failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
+State: 25 December 2026. Version 1 failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
 
 ## Version 2
 
-| Milestone | State |
+| Part | State |
 | --- | --- |
-| 1 Live view, recorder, replay tool | Built. Waiting for the recordings |
-| 2 to 7 | Not started. No threshold is touched before the baseline is written down here |
+| Live view, recorder, replay tool | Built, full screen |
+| Hands | Rebuilt with networks trained on public recordings of real people |
+| Gaze for several displays, tablet, paper, phone; live eye tracker | Rebuilt |
+| Dictation | Rebuilt with Parakeet |
+| Phone detection, lips | Not changed yet |
 
-Checked for milestone 1: unit tests, `smoke record` in the simulator, and `scripts/live.mjs` with the real models and a sample video. Not checked: a real webcam, a real person, a second display.
+**Nothing here was tried with the user's own hand, eyes or voice yet.** The user made no recordings, so public recordings of other people took their place.
 
-Speed with the sample video, live view open: 23 to 24 hand, 17 to 18 face and 1.5 phone results per second, 22, 18 and 32 ms each. All three share one thread, so together they do not reach the 30 per second that hands ask for. With hands and 5 faces per second only, hands reach 29.
+### Hands, whole engine on 52 webcam videos of people it was not trained on (IPN Hand, 118 min)
 
-### Baseline
+| | Version 1 | Now |
+| --- | --- | --- |
+| Swipe left | 33 of 52 | 48 of 52 |
+| Swipe right | 26 of 52 | 49 of 52 |
+| Swipe up | none | 52 of 52 |
+| Swipe down | none | 44 of 52 |
+| Wrong swipes per minute | 2.9 | 0.7 |
 
-Not measured yet. It comes from `npm run replay` and `npm run replay -- --held` on the unchanged engines.
+These videos are mostly gestures. No wrong pinch in 36 minutes of rest, about 12 during other gestures. Pictures of unseen people (HaGRIDv2): open hand 99.9 %, fist 97.9 %, two fingers 98.8 %, pointing 92.7 %, real thumb and index pinch 99 %. Middle finger 98.3 % and ring finger 98.3 % were only measured on partly made-up hands.
+
+### Gaze, 15 people with laptop webcams (MPIIFaceGaze, only used to measure)
+
+Mean error 5.8 cm before, 3.9 cm now, 2.4 cm in the best and 6.8 cm in the worst session. With learning from clicks 3.2 cm. The goal of 3 cm is not reached for everybody. How often the right display is picked was not measured with real eyes, there is no public data for it.
+
+### Dictation, whole program, computer voices
+
+| Speech | Text after letting go |
+| --- | --- |
+| 9 s German, let go in mid-sentence | 0.3 s |
+| 31 s German with a list | 0.15 s |
+
+About 0.35 s pass between the key press and the open microphone (test device).
+
+### Camera
+
+Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone results per second, 32, 16 and 35 ms each.
 
 ## Version 1
 
@@ -29,7 +55,7 @@ Not measured yet. It comes from `npm run replay` and `npm run replay -- --held` 
 | 4 Screenshot checks | `bench:judge`, unit tests, `real` |
 | 5 Gaze | unit tests, `smoke gaze` |
 | 6 Air Control | unit tests, `smoke air` |
-| 7 Silent Speech | unit tests, `smoke lips`, `bench/whisper.ts` with spoken English and German |
+| 7 Silent Speech | unit tests, `smoke lips` |
 | 8 Setup, extension, recovery, installer, docs | `extension`, `camera`, `npm run build`, `npm install` and `npm run dev:sim` in a fresh clone |
 
 ## Screen models
@@ -58,12 +84,12 @@ Measured with a video file as the camera, share of the whole processor: idle 0.3
 
 ## Known problems
 
-- Real hands, eyes, lips, whispering and light have not been tried by anyone yet. All thresholds are starting values.
+- The user's own hands, eyes, lips and whispering have not been tried with version 2.
 - Smart App Control blocks the installed program on this laptop, because it is not signed. `npm run dev` works. See README.
 - The screen model lets some distractions through and is sometimes wrong about real work. That is why a "no" needs a second "no", and why every warning has "That was wrong".
 - If the camera window dies within about a second of the camera starting, Chromium's capture process can hang. Iris keeps retrying, but in about half of those test runs the camera stayed off until Iris was restarted. After two failed starts Iris says so. Crashes later on healed within 2 to 4 s in every run (test pictures and a video file as the camera).
 - On this laptop another program already uses `Ctrl+Alt+Space`. Iris still reads it, but the other program reacts too.
-- Gaze from a webcam is only good enough for whole windows, not for buttons.
+- Gaze from a webcam is off by some centimetres. That is enough for displays and large windows, not for buttons. An infrared eye tracker would be.
 - Zen drops unsigned extensions at every restart. See README.
 - `npm audit` lists moderate findings in electron-builder's own dependencies. They only run while building.
 
