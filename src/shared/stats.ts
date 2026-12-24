@@ -1,4 +1,4 @@
-import type { SessionRecord } from './state'
+import type { MinuteDot, SessionRecord } from './state'
 
 export interface Summary { focused: number; drift: number; strikes: number; longest: number; distractions: [string, number][]; /** Drifting seconds by hour of the day. */ hours: number[]; days: { day: string; focused: number; drift: number }[] }
 
@@ -27,5 +27,19 @@ export function week(all: SessionRecord[], now: number): Summary {
   }
   out.distractions = [...seen].sort((a, b) => b[1] - a[1]).slice(0, 5)
   out.days = days.map(({ day, focused, drift }) => ({ day, focused, drift }))
+  return out
+}
+
+const MAX = 120
+const rank = { d: 3, a: 2, u: 1, f: 0 }
+
+/** Long sessions share a dot between minutes; the least focused minute decides its colour. */
+export function bucket(minutes: MinuteDot[]): { dot: MinuteDot; from: number; to: number }[] {
+  const size = Math.ceil(minutes.length / MAX) || 1
+  const out = []
+  for (let i = 0; i < minutes.length; i += size) {
+    const part = minutes.slice(i, i + size)
+    out.push({ dot: part.reduce((a, b) => (rank[b.s] > rank[a.s] ? b : a)), from: i + 1, to: i + part.length })
+  }
   return out
 }

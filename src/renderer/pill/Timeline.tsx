@@ -1,20 +1,7 @@
 import { useMemo, useState } from 'react'
 import type { MinuteDot } from '../../shared/state'
+import { bucket } from '../../shared/stats'
 import { DotField, type Figure } from '../ui/DotField'
-
-const MAX = 120
-const rank = { d: 3, a: 2, u: 1, f: 0 }
-
-/** Long sessions share a dot between minutes; the least focused minute decides its colour. */
-export function bucket(minutes: MinuteDot[]): { dot: MinuteDot; from: number; to: number }[] {
-  const size = Math.ceil(minutes.length / MAX) || 1
-  const out = []
-  for (let i = 0; i < minutes.length; i += size) {
-    const part = minutes.slice(i, i + size)
-    out.push({ dot: part.reduce((a, b) => (rank[b.s] > rank[a.s] ? b : a)), from: i + 1, to: i + part.length })
-  }
-  return out
-}
 
 export function Timeline({ minutes, width }: { minutes: MinuteDot[]; width: number }) {
   const [at, setAt] = useState<number | null>(null)

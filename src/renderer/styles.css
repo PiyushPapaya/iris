@@ -26,6 +26,8 @@ p, small { text-wrap: pretty; }
 small { font-size: 12px; line-height: 16px; color: var(--dim); }
 .dim { color: var(--dim); }
 .big { font-family: 'Doto Variable', monospace; font-weight: 700; letter-spacing: -0.02em; }
+/* The font draws its colon as two crosses, which look like a dagger at small sizes. */
+.colon { display: inline-block; width: 0.34em; height: 0.5em; background: linear-gradient(currentColor 0 0) 50% 8% / 0.09em 0.09em no-repeat, linear-gradient(currentColor 0 0) 50% 82% / 0.09em 0.09em no-repeat; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row { display: flex; align-items: center; gap: 8px; }
 .grow { flex: 1; min-width: 0; }
@@ -120,4 +122,10 @@ details[open] > summary::after { transform: rotate(-135deg); }
 .block { position: fixed; inset: 0; display: grid; place-items: center; opacity: 1; transition: opacity 160ms var(--out); @starting-style { opacity: 0; } }
 .block > div { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: min(88vw, 640px); }
 
-.still *, .still *::before, .still *::after { transition-duration: 1ms !important; }
+.still *, .still *::before, .still *::after { transition-duration: 1ms !important; animation: none !important; }
+/* The arrows would cut off the placeholder. */
+input[type="number"]::-webkit-inner-spin-button { display: none; }
+
+/* Text waits until the dots have made room for it. */
+.late { animation: late 160ms 180ms var(--out) backwards; }
+@keyframes late { from { opacity: 0; } }

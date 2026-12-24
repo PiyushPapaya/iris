@@ -8,7 +8,7 @@ import type { Shot } from '../judge/judge'
 import type { Store } from '../store'
 import { isProtected } from '../win32/windows'
 import { GuardEngine, type Facts, type SessionStart } from './engine'
-import { classify, correctionRule, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
+import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
 
 export type Capture = (width: number) => Promise<{ shots: Shot[]; hash: Uint8Array }>
 
@@ -35,7 +35,9 @@ export class GuardController {
     private readonly store: Store,
     private readonly slot: JudgeSlot,
     private readonly capture: Capture,
-    private readonly saveSettings: () => void
+    private readonly saveSettings: () => void,
+    /** Reads the window list afresh; the privacy gate never decides on an old one. */
+    private readonly refresh: () => void
   ) {
     this.engine = new GuardEngine(core.settings.guard)
   }
@@ -135,10 +137,12 @@ export class GuardController {
 
   /** Every capture goes through here: consent, session running, nothing private on screen. */
   private mayLook(): boolean {
-    return this.engine.checking && this.core.settings.guard.screenChecks && !this.busy && mayCapture(this.core.windows, this.core.settings.guard.exclusions)
+    if (!this.engine.checking || !this.core.settings.guard.screenChecks || this.busy) return false
+    this.refresh()
+    return mayCapture(this.core.windows, this.core.settings.guard.exclusions)
   }
   private canCheck(front: Classified | null): boolean {
-    return front !== null && front.cls !== 'distracting' && !this.engine.blocked && this.slot.judge.ready() && !this.core.state.air.engaged && this.mayLook()
+    return front !== null && front.cls !== 'distracting' && !isBlankTab(front) && !this.engine.blocked && this.slot.judge.ready() && !this.core.state.air.engaged && this.mayLook()
   }
 
   private async watchStill(): Promise<void> {
@@ -147,7 +151,8 @@ export class GuardController {
     try {
       const { hash } = await this.capture(320)
       const now = this.core.now()
-      if (epoch !== this.epoch) return
+      this.refresh()
+      if (epoch !== this.epoch || !mayCapture(this.core.windows, this.core.settings.guard.exclusions)) return
       const same = this.still !== null && this.still.hash.length === hash.length && hashDistance(this.still.hash, hash) <= SAME_SCREEN
       this.still = { hash, since: same ? this.still!.since : now, checked: now }
     } catch {
@@ -166,6 +171,7 @@ export class GuardController {
     try {
       const windows = [...core.windows]
       const { shots, hash } = await this.capture(SHOT_WIDTH)
+      this.refresh()
       // The capture takes a moment. If something private appeared meanwhile, the picture is dropped unseen.
       if (epoch !== this.epoch || shots.length === 0 || !mayCapture(core.windows, core.settings.guard.exclusions)) return
       const page = Assessor.id(front)

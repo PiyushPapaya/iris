@@ -26,6 +26,9 @@ export class SpeechController {
   private triggerSince: number | null = null
   private triggerRest = false
   private recording = false
+  /** Bumped by abort, so a dictation that was still being written is dropped. */
+  private dictation = 0
+  private current = 0
   private idleTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(
@@ -107,6 +110,7 @@ export class SpeechController {
   }
 
   abort(): void {
+    this.dictation++
     this.frames = null
     this.pending = null
     if (this.recording) {
@@ -206,6 +210,7 @@ export class SpeechController {
     clearTimeout(this.idleTimer)
     this.whisper.start(this.core.settings.dictation.modelId)
     this.recording = true
+    this.current = this.dictation
     this.show('whisper')
     this.mic.start()
   }
@@ -221,6 +226,9 @@ export class SpeechController {
     clearTimeout(this.idleTimer)
     this.idleTimer = setTimeout(() => this.whisper.stop(), 300_000)
     this.recording = false
+    const mine = this.current
+    const dropped = () => mine !== this.dictation || this.core.state.paused || !this.core.settings.features.lips
+    if (dropped()) return
     if (error) return this.show('result', error, 2500)
     let peak = 0
     for (const v of pcm) peak = Math.max(peak, Math.abs(v))
@@ -230,24 +238,27 @@ export class SpeechController {
     for (let i = 0; i < pcm.length; i++) pcm[i]! *= gain
     for (let i = 0; i < 300 && this.whisper.status === 'starting'; i++) await wait(100)
     const r = await this.whisper.run('model.whisper', { pcm, language: this.core.settings.dictation.language })
+    if (dropped()) return
     if (!r.ok) return this.show('result', 'Dictation failed. Try again', 2500)
     const text = this.core.settings.dictation.cleanUp ? cleanUp(r.text) : r.text.trim()
     if (!text) return this.show('result', "Didn't hear anything", 1800)
-    await this.insert(text)
+    if (!(await this.insert(text, dropped))) return
     this.show('result', 'Typed', 900)
   }
 
   /** Pastes through the clipboard and puts back what was there. */
-  private async insert(text: string): Promise<void> {
+  private async insert(text: string, dropped: () => boolean): Promise<boolean> {
     for (let i = 0; i < 40 && [0x11, 0x12, 0x10].some(keyDown); i++) await wait(25)
     const before = await Promise.all((await clipboard.read()).map(copyItem))
+    if (dropped()) return false
     await clipboard.writeText(text)
     this.core.actuator.keys('ctrl+v')
     await wait(400)
     // Something else was copied in the meantime; leave it alone.
-    if ((await clipboard.readText()) !== text) return
+    if ((await clipboard.readText()) !== text) return true
     if (before.length > 0) await clipboard.write(before)
     else clipboard.clear()
+    return true
   }
 }
 

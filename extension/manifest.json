@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Iris tab link",
+  "version": "0.1.0",
+  "description": "Tells Iris on this computer which site the active tab shows. Nothing leaves the computer.",
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
+  "permissions": ["tabs", "storage", "alarms"],
+  "background": { "service_worker": "background.js", "scripts": ["background.js"] },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_security_policy": { "extension_pages": "default-src 'self'; connect-src ws://127.0.0.1:*" },
+  "browser_specific_settings": { "gecko": { "id": "tab-link@iris.local", "strict_min_version": "121.0", "data_collection_permissions": { "required": ["none"] } } },
+  "minimum_chrome_version": "121"
+}

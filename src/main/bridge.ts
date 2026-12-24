@@ -4,13 +4,16 @@ import { z } from 'zod'
 import type { TabInfo } from './guard/rules'
 
 const message = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('hello'), token: z.string().max(100) }),
+  z.object({ type: z.literal('hello'), token: z.string().regex(/^[0-9a-f]{32}$/) }),
   z.object({ type: z.literal('tab'), domain: z.string().max(253), path: z.string().max(500) }),
   z.object({ type: z.literal('none') })
 ])
 
 export const newToken = () => randomBytes(16).toString('hex')
-const same = (a: string, b: string) => a.length === b.length && timingSafeEqual(Buffer.from(a), Buffer.from(b))
+const same = (a: string, b: string) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)]
+  return x.length === y.length && timingSafeEqual(x, y)
+}
 
 /** Receives the active tab from the optional browser extension. Local connections with the pairing token only. */
 export class Bridge {

@@ -1,9 +1,10 @@
-import type { BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import type { Core } from '../core'
 
 export interface Needs { face: number; hands: number; phone: number }
 const SILENT_MS = 6000
+const START_MS = 10_000
 
 /** Owns the hidden camera window: decides which models run and how fast, and restarts it when it dies. */
 export class VisionController {
@@ -13,6 +14,7 @@ export class VisionController {
   private restartAt = 0
   private asleep = false
   private delay = 1000
+  private silent = 0
 
   constructor(
     private readonly core: Core,
@@ -66,7 +68,11 @@ export class VisionController {
     this.sent = ''
     this.restartAt = this.core.now() + this.delay
     this.delay = Math.min(this.delay * 2, 30_000)
-    if (!win.isDestroyed()) win.destroy()
+    if (!win.isDestroyed()) {
+      // A hung page would otherwise hand its hung process on to the next window.
+      if (!win.webContents.isCrashed()) win.webContents.forcefullyCrashRenderer()
+      win.destroy()
+    }
     this.status('starting')
     this.clearLive()
   }
@@ -79,6 +85,7 @@ export class VisionController {
   onFrame(): void {
     this.lastFrame = this.core.now()
     this.delay = 1000
+    this.silent = 0
   }
   status(s: CameraStatus): void {
     if (this.core.state.camera === s) return
@@ -93,7 +100,16 @@ export class VisionController {
   /** A camera that is on but silent means a stuck driver or a hung page. */
   tick(): void {
     this.sync()
-    if (this.win && this.core.state.camera === 'on' && this.rates().camera && this.core.now() - this.lastFrame > SILENT_MS) this.lose(this.win)
+    if (!this.win || !this.rates().camera) return
+    const limit = { on: SILENT_MS, starting: START_MS }[this.core.state.camera as string]
+    if (limit && this.core.now() - this.lastFrame > limit) {
+      this.lose(this.win)
+      // Still no frames after a fresh start: Chromium's own capture process hangs. It comes back with the next request.
+      if (++this.silent < 2) return
+      const capture = app.getAppMetrics().find((m) => m.name === 'Video Capture')
+      if (capture) process.kill(capture.pid)
+      this.restartAt = this.core.now() + 3000
+    }
   }
   stop(): void {
     const w = this.win

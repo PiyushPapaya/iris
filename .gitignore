@@ -1,6 +1,5 @@
 *.log
 bench/out/
-dist
 dist/
 node_modules/
 out/
@@ -8,5 +7,4 @@ resources/models/
 resources/ort/
 resources/runtime/
 resources/wasm/
-shots
 shots/

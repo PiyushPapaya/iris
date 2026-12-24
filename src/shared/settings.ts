@@ -214,10 +214,11 @@ export function migrateSettings(raw: unknown): Settings {
   const from = typeof s['version'] === 'number' ? s['version'] : 0
   for (let v = from; v < SETTINGS_VERSION; v++) s = steps[v]?.(s) ?? s
   s['version'] = SETTINGS_VERSION
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 1000; i++) {
     const r = settingsSchema.safeParse(s)
     if (r.success) return r.data
-    for (const issue of r.error.issues) drop(s, issue.path)
+    // One at a time: removing a list entry moves the ones behind it.
+    drop(s, r.error.issues[0]!.path)
   }
   return defaultSettings()
 }

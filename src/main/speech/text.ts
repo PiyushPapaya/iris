@@ -1,4 +1,5 @@
-const FILLERS = /(^|[\s,])(?:u+h+m*|u+m+|e+r+m+|h+m+|mhm|ä+h+m*|ö+h+m*|e+hm+)(?=[\s,.!?…]|$),?/giu
+/** A plain "um" is also a German word, so it only goes when a pause follows it. */
+const FILLERS = /(^|[\s,])(?:u+h+m*|u{2,}m+|u+m{2,}|um(?=[,.…])|e+r+m+|h+m+|mhm|ä+h+m*|ö+h+m*|e+hm+)(?=[\s,.!?…]|$),?/giu
 
 /** Only punctuation, spacing and filler sounds. Words that carry meaning are never touched. */
 export function cleanUp(text: string): string {

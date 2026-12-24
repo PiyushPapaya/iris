@@ -186,7 +186,7 @@ function main(): void {
     dirty = true
   }, 20_000)
   const whisperHost = new ModelHost('whisper', () => windows.hidden('model'), () => (dirty = true), 60_000)
-  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings)
+  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows())
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
 
   const vision = new VisionController(core, () => windows.hidden('vision'), () => {
@@ -386,7 +386,7 @@ function main(): void {
 
   const ownPids = () => new Set([process.pid, ...app.getAppMetrics().map((m) => m.pid)])
   let ours = ownPids()
-  const readWindows = () => {
+  function readWindows(): void {
     core.windows = sim ? sim.windows() : listWindows(displays.map((d) => d.physical), ours)
     core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? null
   }
@@ -470,7 +470,7 @@ function main(): void {
     const v = state.session
     const hide = state.suspended === 'fullscreen'
     const guardDim = v?.step === 'dim'
-    const gazeDim = settings.features.gaze && !state.paused && core.front && !isProtected(core.front.process) && !core.front.maximized ? settings.gaze.dim : 0
+    const gazeDim = gaze.active && core.front && !isProtected(core.front.process) && !core.front.maximized ? settings.gaze.dim : 0
     const frontRect = core.front ? rectToDip(displays, sim ? core.front.rect : (frameOf(core.front.hwnd) ?? core.front.rect)) : null
     const target = gaze.active ? gaze.frameRect() : null
     const wheelAt = air.wheel ? rectToDip(displays, { ...air.wheel.at, width: 0, height: 0 }) : null

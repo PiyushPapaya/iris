@@ -1,5 +1,5 @@
 import { animate, motion, useMotionValue, useTransform } from 'motion/react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EXIT_PHRASE } from '../../shared/app'
 import { modeName, MODES, PLACES } from '../../shared/labels'
 import { pillKind } from '../../shared/pill'
@@ -173,7 +173,7 @@ function Session({ g }: { g: G }) {
 
 function Lips({ s }: { s: UiState }) {
   if (s.lips.phase === 'whisper' || !(s.lips.text || s.lips.phase === 'transcribing')) return <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
-  return <div className="cut" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: s.lips.phase === 'listening' ? 0.6 : 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
+  return <div className="cut late" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: s.lips.phase === 'listening' ? 0.6 : 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
 }
 
 function useSeconds(since: number | null): number {
@@ -219,7 +219,7 @@ function Hover({ s, open }: { s: UiState; open: (p: 'start' | 'exit') => void })
           <div className="cut" style={{ fontSize: 17, lineHeight: '22px', fontWeight: 500 }}>{g ? g.goal : s.paused ? 'Control is paused' : 'No session'}</div>
           <small className="cut" style={{ display: 'block' }}>{g ? `${modeName(g.effectiveMode === 'hardcore' ? 'hardcore' : g.mode)}${g.strikes ? `, ${g.strikes} ${g.strikes === 1 ? 'strike' : 'strikes'}` : ''}` : `${span(s.today.focused)} focused today`}</small>
         </div>
-        {g && <span className="big" style={{ fontSize: 34 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining)}</span>}
+        {g && <span className="big" style={{ fontSize: 34 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining).split(':').map((part, i) => <Fragment key={i}>{i > 0 && <i className="colon" />}{part}</Fragment>)}</span>}
       </div>
       <div className="row" style={{ marginTop: 16 }}>
         {g ? <>
@@ -254,6 +254,7 @@ function Start({ s, close }: { s: UiState; close: () => void }) {
   const [minutes, setMinutes] = useState(last?.minutes ?? 50)
   const [places, setPlaces] = useState<Place[]>(last?.places ?? ['laptop'])
   const [mode, setMode] = useState<GuardMode>(s.settings.guard.mode)
+  const [other, setOther] = useState([25, 50, 90].includes(minutes) ? '' : String(minutes))
   const field = useRef<HTMLInputElement>(null)
   useEffect(() => {
     const t = setTimeout(() => field.current?.focus(), 60)
@@ -272,8 +273,8 @@ function Start({ s, close }: { s: UiState; close: () => void }) {
       </div>
       <div className="row" style={{ marginTop: 20, justifyContent: 'space-between' }}>
         <div className="row" style={{ gap: 4 }}>
-          <Segment label="Duration" value={minutes} options={[[25, '25'], [50, '50'], [90, '90']]} onChange={setMinutes} />
-          <input className="field" type="number" aria-label="Minutes" min={1} max={480} value={minutes || ''} style={{ width: 62 }} onChange={(e) => setMinutes(Math.min(480, Math.max(0, Math.round(Number(e.target.value)))))} />
+          <Segment label="Duration" value={minutes} options={[[25, '25'], [50, '50'], [90, '90']]} onChange={(m) => { setMinutes(m); setOther('') }} />
+          <input className="field" type="number" aria-label="Other duration in minutes" placeholder="Other" min={1} max={480} value={other} style={{ width: 70 }} onChange={(e) => { setOther(e.target.value); setMinutes(Math.min(480, Math.max(0, Math.round(Number(e.target.value))))) }} />
           <span className="dim">min</span>
         </div>
         <div className="seg" role="group" aria-label="Place">

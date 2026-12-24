@@ -75,6 +75,13 @@ describe('verdicts', () => {
     expect(ok.onGoal).toBe('yes')
     expect(ok.reason.split(' ')).toHaveLength(8)
   })
+  it('does not trust a "no" that explains why the screen fits', () => {
+    const say = (reason: string) => parseVerdict(JSON.stringify({ activity: 'x', onGoal: 'no', confidence: 1, reason })).onGoal
+    expect(say('Content matches the goal subject')).toBe('unsure')
+    expect(say('Does not match the goal')).toBe('no')
+    expect(say('Unrelated to the goal')).toBe('no')
+    expect(say('Social media feed')).toBe('no')
+  })
 })
 
 describe('untrusted text', () => {

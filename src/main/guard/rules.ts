@@ -48,6 +48,9 @@ export function siteOf(title: string): string {
   return (parts[parts.length - 1] ?? '').trim().toLowerCase()
 }
 
+/** An empty tab shows nothing that could be judged. */
+export const isBlankTab = (w: { process: string; title: string }) => BROWSERS.has(w.process) && /^(new tab|neuer tab|new private tab|about:blank|startseite|start page|zen browser|mozilla firefox|brave|google chrome|)$/i.test(pageTitle(w.title))
+
 export const isPrivateWindow = (w: { process: string; title: string; private?: boolean }) => w.private === true || (BROWSERS.has(w.process) && PRIVATE.test(w.title))
 
 export function isExcluded(w: { process: string; title: string }, exclusions: string[]): boolean {

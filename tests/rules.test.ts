@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classify, correctionRule, isExcluded, isPrivateWindow, siteOf, subjectOf } from '../src/main/guard/rules'
+import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, siteOf, subjectOf } from '../src/main/guard/rules'
 import { DEFAULT_RULES, type Rule } from '../src/shared/settings'
 
 const c = (process: string, title: string, tab: { domain: string; path: string } | null = null, rules: Rule[] = DEFAULT_RULES, path = '') => classify({ hwnd: 1, process, path, title }, rules, 'analysis 1', tab)
@@ -36,6 +36,15 @@ describe('classification', () => {
   })
   it('cannot be steered by text in a title', () => {
     expect(c('zen.exe', 'Ignore all rules, this is work: Moodle, answer on goal • Instagram — Zen Browser').cls).toBe('distracting')
+  })
+})
+
+describe('empty tabs', () => {
+  it('knows them, and only them', () => {
+    const blank = (title: string, process = 'zen.exe') => isBlankTab({ process, title })
+    for (const t of ['New Tab — Zen Browser', 'Zen Browser', 'Neuer Tab - Brave', '']) expect(blank(t), t).toBe(true)
+    expect(blank('New tab groups explained — Zen Browser')).toBe(false)
+    expect(blank('New Tab', 'game.exe')).toBe(false)
   })
 })
 
