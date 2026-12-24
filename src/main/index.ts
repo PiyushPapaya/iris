@@ -1,7 +1,6 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron'
 import { rm, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
-import { calibrate } from '../engine/gaze'
 import { Observer } from '../engine/observe'
 import { APP_ID, APP_NAME } from '../shared/app'
 import { allowed, calls, type CallArg, type CallName, type WindowRole } from '../shared/ipc'
@@ -66,10 +65,14 @@ function main(): void {
 
   const readDisplays = (): DisplayMap[] => {
     const primary = screen.getPrimaryDisplay().id
-    return screen.getAllDisplays().sort((a, b) => Number(b.id === primary) - Number(a.id === primary)).map((d) => {
+    const real = screen.getAllDisplays().sort((a, b) => Number(b.id === primary) - Number(a.id === primary)).map((d) => {
       const o = screen.dipToScreenPoint({ x: d.bounds.x, y: d.bounds.y })
       return { id: d.id, dip: d.bounds, scale: d.scaleFactor, physical: { x: o.x, y: o.y, width: Math.round(d.bounds.width * d.scaleFactor), height: Math.round(d.bounds.height * d.scaleFactor) } }
     })
+    // A second display for checks on a machine that has only one.
+    if (!SIM || !process.env['IRIS_SIM_DISPLAYS'] || real.length > 1) return real
+    const a = real[0]!
+    return [a, { ...a, id: -1, dip: { ...a.dip, x: a.dip.x + a.dip.width }, physical: { ...a.physical, x: a.physical.x + a.physical.width } }]
   }
   const settings = store.settings()
   if (SIM) {
@@ -91,7 +94,7 @@ function main(): void {
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
     air: { engaged: false, frozen: false, practice: false, lastGesture: null },
-    gaze: { calibrated: false, errorCm: null, profiles: [], touchUp: false, zones: [] }, calibration: null,
+    gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
@@ -115,6 +118,8 @@ function main(): void {
     }
   }
   let dirty = true
+  /** DIP per centimetre. */
+  const densityOf = (d: DisplayMap) => (sim ? 50 : pixelsPerCm({ x: d.physical.x + d.physical.width / 2, y: d.physical.y + d.physical.height / 2 }) / d.scale)
 
   // Windows -----------------------------------------------------------------
 
@@ -127,6 +132,7 @@ function main(): void {
   const blockerAt = new WeakMap<BrowserWindow, string>()
   let control: BrowserWindow | null = null
   let calibration: BrowserWindow | null = null
+  let calibrationAt: number | null = null
   let target: BrowserWindow | null = null
   const dev = SIM && !argv.includes('--no-dev') ? windows.dev() : null
 
@@ -164,6 +170,7 @@ function main(): void {
   for (const e of ['display-added', 'display-removed', 'display-metrics-changed'] as const) screen.on(e as 'display-added', () => {
     layOut()
     takes.displaysChanged()
+    gaze.arrange()
   })
 
   const openControl = (page?: string) => {
@@ -207,7 +214,7 @@ function main(): void {
     const gazeOn = f.gaze && !state.paused && !state.suspended
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
-      face: state.calibration || lipsOn ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
+      face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
       hands: airOn || speech.needsHands || vision.viewing ? 30 : 0,
       phone: session || vision.viewing ? 1.5 : 0
     }
@@ -236,14 +243,11 @@ function main(): void {
   const run = (a: Action, target: number | null = null) => runAction(core, a, runIris, target)
 
   const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm(), () => vision.viewing, (e) => observer.events(e, Date.now()))
-  const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), () => (sim ? 50 : pixelsPerCm() / core.displays[0]!.scale), (on) => {
-    if (on) {
-      calibration?.destroy()
-      calibration = windows.calibration(core.displays[0]!.dip)
-    } else {
-      calibration?.destroy()
-      calibration = null
-    }
+  const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), densityOf, (d) => {
+    if (d && calibration && !calibration.isDestroyed() && calibrationAt === d.id) return
+    calibration?.destroy()
+    calibration = d ? windows.calibration(d.dip) : null
+    calibrationAt = d?.id ?? null
   })
   const speech: SpeechController = new SpeechController(core, store, whisperHost, {
     start: () => {
@@ -275,11 +279,11 @@ function main(): void {
       gaze.clear()
       vision.sync()
     },
-    pxPerCm: () => (sim ? 50 : pixelsPerCm() / core.displays[0]!.scale)
+    pxPerCm: densityOf
   })
 
   if (sim) {
-    gaze.install(calibrate(sim.profile(50, core.now())))
+    gaze.install(sim.profile(displays, core.now()))
     speech.install(sim.templates())
     state.camera = 'on'
     state.judge.status = 'ready'
@@ -313,6 +317,7 @@ function main(): void {
     vision.sync()
     if (!settings.features.lips) speech.abort()
     if (!settings.features.gaze) gaze.clear()
+    gaze.publish()
     if (!SIM && app.isPackaged) app.setLoginItemSettings({ openAtLogin: settings.general.startWithWindows })
     dirty = true
   }
@@ -442,14 +447,13 @@ function main(): void {
     guard.tick()
     if (state.session?.phase === 'asking') syncJudge()
   }
-  const PLACE = { laptop: 'Your display', tablet: 'Your tablet', paper: 'Your paper', phone: 'Your phone spot', none: 'Somewhere else' }
   const watch = (): Watch => {
     const v = state.session
     const said = !v ? 'No session is running, so Guard does nothing.' : `${{ FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[v.state]}${v.reason ? `: ${v.reason.text}` : ''}`
     observer.state('guard', Date.now(), `Guard: ${said}`)
     return {
       gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
-      look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.zone ? PLACE[core.live.zone] : 'Eyes not visible',
+      look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
       phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
   }
@@ -479,10 +483,7 @@ function main(): void {
   if (sim) setInterval(() => {
     // During a calibration the simulated eyes follow the dot, as real ones would.
     const step = state.calibration?.step
-    const d = core.displays[0]!.dip
-    if (step?.type === 'dot') Object.assign(sim.input, { gazeX: step.at.x / d.width, gazeY: step.at.y / d.height })
-    else if (step?.type === 'zone') Object.assign(sim.input, { paper: { gazeX: 0.5, gazeY: 1.9 }, tablet: { gazeX: -0.8, gazeY: 0.9 }, phone: { gazeX: 1.8, gazeY: 1.4 } }[step.zone])
-    else if (step) Object.assign(sim.input, { gazeX: 0.5, gazeY: 0.5 })
+    if (step?.type === 'dot') Object.assign(sim.input, sim.look(core.displays.find((d) => d.id === calibrationAt)!.dip, state.calibration!.surface, step.at))
     const f = sim.frame(core.now())
     if (sim.input.camera !== state.camera) vision.status(sim.input.camera)
     if (sim.input.camera === 'on') {
@@ -506,6 +507,19 @@ function main(): void {
     flush()
     for (const w of [pill, control, dev]) sendTo(w, 'live', core.live)
     if (sim) sendTo(dev, 'dev.log', { log: recorder.log, input: sim.input, pill: pillKind(state), pos: recorder.pos })
+  }, 33)
+
+  const markerJson = new Map<number, string>()
+  setInterval(() => {
+    const m = state.suspended === 'fullscreen' ? null : gaze.marker()
+    for (const d of displays) {
+      const view = m && inside(d, m) ? { x: Math.round(m.x - d.dip.x), y: Math.round(m.y - d.dip.y), r: Math.round(m.r) } : null
+      const json = JSON.stringify(view)
+      if (markerJson.get(d.id) === json) continue
+      markerJson.set(d.id, json)
+      sendTo(overlays.get(d.id) ?? null, 'marker', view)
+      if (calibrationAt === d.id) sendTo(calibration, 'marker', view)
+    }
   }, 33)
 
   setInterval(() => {
@@ -671,20 +685,20 @@ function main(): void {
       if (dir.startsWith(modelsDir + sep)) await rm(dir, { recursive: true, force: true })
       await refreshModels()
     },
-    'gaze.calibrate': ({ kind, zones, name }) => {
+    'gaze.calibrate': ({ kind, surfaces }) => {
       if (state.camera !== 'on') return core.hint('The camera is off')
-      gaze.start(kind, zones, name)
+      gaze.start(kind, surfaces)
+      vision.sync()
+    },
+    'gaze.step': (c) => {
+      gaze.step(c)
       vision.sync()
     },
     'gaze.cancel': () => {
       gaze.cancel()
       vision.sync()
     },
-    'gaze.useProfile': (id) => {
-      gaze.useProfile(id)
-      saveSettings()
-    },
-    'gaze.removeProfile': (id) => gaze.removeProfile(id),
+    'gaze.remove': (id) => gaze.remove(id),
     'air.practice': (on) => {
       state.air.practice = on
       state.air.lastGesture = null

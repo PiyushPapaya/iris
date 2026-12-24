@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CursorView, OverlayView } from '../../shared/state'
 import { DotField } from '../ui/DotField'
+import { Tracker } from './Tracker'
 
 const NONE: OverlayView = { dim: 0, hole: null, frame: null, wheel: null }
 const RADIUS = 92
@@ -19,6 +20,7 @@ export function Overlay() {
       <div style={{ position: 'absolute', inset: 0, background: '#000', opacity: around ? 0 : v.dim, transition: 'opacity 500ms ease' }} />
       {v.frame && <div className="frame" style={{ left: v.frame.x, top: v.frame.y, width: v.frame.width, height: v.frame.height }} />}
       {v.wheel && <Wheel w={v.wheel} />}
+      <Tracker />
       <Cursor />
     </div>
   )

@@ -1,13 +1,21 @@
 import type { GestureAction, GestureId } from '../shared/settings'
 import type { HandPoints, Point, VisionFrame } from '../shared/signals'
+import { poseOf, SwipeDetector, type Pose, type Swipe } from './nets'
 import { OneEuro } from './oneEuro'
 
 /** All distances are divided by hand size, so gestures work at any distance from the camera. */
-export const PINCH_START = 0.28
+export const PINCH_START = 0.3
 export const PINCH_RELEASE = 0.42
 const PINCH_APPROACH = 0.5
+/** A pinch is a movement: thumb and finger were apart this recently. A resting thumb never clicks. */
+const CLOSING_MS = 900
 const LOST_RELEASE_MS = 200
 const DISENGAGE_MS = 2000
+/** A clear hand sign counts after this long, without any greeting gesture. */
+const READY_MS = 90
+const PINCHED = 0.6
+/** Hand sizes per second. */
+const CALM = 2.5
 
 export type Button = 'left' | 'right' | 'middle'
 export type AirEvent =
@@ -28,49 +36,50 @@ export interface AirConfig {
   sensitivity: number
   scrollSpeed: number
   engageMs: number
+  /** Wait for an open palm before anything reacts. */
+  palmFirst: boolean
   mapping: Record<GestureId, GestureAction>
 }
+
+type Finger = 'index' | 'middle' | 'ring'
+const FINGERS: Finger[] = ['index', 'middle', 'ring']
 
 export interface HandShape {
   size: number
   anchor: Point
-  pinch: { index: number; middle: number; ring: number }
-  extended: { index: boolean; middle: boolean; ring: boolean; pinky: boolean; thumb: boolean }
+  /** Distance from the thumb to each fingertip, in hand sizes. */
+  pinch: Record<Finger, number>
+  extended: { index: boolean; middle: boolean; ring: boolean; pinky: boolean }
+  /** The hand is held up, fingers above the wrist. */
+  raised: boolean
+  pose: Pose
   palmOpen: boolean
-  /** The single conditions behind `palmOpen` and `scrollPose`, so the live view can say which one failed. */
-  palm: Record<'fingers' | 'thumb' | 'upright' | 'facing' | 'apart', boolean>
-  scroll: Record<'fingers' | 'ring' | 'pinky' | 'together' | 'thumb', boolean>
   fist: boolean
   scrollPose: boolean
 }
 
 type P3 = [number, number, number]
 const dist = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1])
+const SURE = 0.8
+
+export const handSize = (p: HandPoints) => Math.max(dist(p[0]!, p[9]!), dist(p[5]!, p[17]!) * 1.25, 1e-4)
 
 export function handShape(p: HandPoints): HandShape {
   const at = (i: number) => p[i] as P3
-  const size = Math.max(dist(at(0), at(9)), dist(at(5), at(17)) * 1.25, 1e-4)
+  const size = handSize(p)
   const ext = (tip: number, pip: number) => dist(at(tip), at(0)) > dist(at(pip), at(0)) * 1.12
-  const extended = { index: ext(8, 6), middle: ext(12, 10), ring: ext(16, 14), pinky: ext(20, 18), thumb: dist(at(4), at(17)) > dist(at(2), at(17)) * 1.1 }
-  const curled = (tip: number, mcp: number) => dist(at(tip), at(0)) < dist(at(mcp), at(0)) * 1.12
   const pinch = { index: dist(at(4), at(8)) / size, middle: dist(at(4), at(12)) / size, ring: dist(at(4), at(16)) / size }
-  const four = extended.index && extended.middle && extended.ring && extended.pinky
-  // Fingers up and the palm (or back) turned to the camera; a typing hand seen from the front is foreshortened.
-  const upright = at(0)[1] - at(12)[1] > size * 1.4
-  const facing = dist(at(5), at(17)) / size > 0.45
-  const palm = { fingers: four, thumb: extended.thumb, upright, facing, apart: pinch.index > 0.6 }
-  const scroll = { fingers: extended.index && extended.middle, ring: !extended.ring, pinky: !extended.pinky, together: dist(at(8), at(12)) / size < 0.38, thumb: pinch.index > PINCH_APPROACH }
-  const all = (c: Record<string, boolean>) => Object.values(c).every(Boolean)
+  const pose = poseOf(p, size)
   return {
     size,
     anchor: { x: (at(5)[0] + at(9)[0]) / 2, y: (at(5)[1] + at(9)[1]) / 2 },
     pinch,
-    extended,
-    palmOpen: all(palm),
-    palm,
-    scroll,
-    fist: curled(8, 5) && curled(12, 9) && curled(16, 13) && curled(20, 17),
-    scrollPose: all(scroll)
+    extended: { index: ext(8, 6), middle: ext(12, 10), ring: ext(16, 14), pinky: ext(20, 18) },
+    raised: at(0)[1] - at(9)[1] > size * 0.4,
+    pose,
+    palmOpen: pose.palm > SURE,
+    fist: pose.fist > SURE,
+    scrollPose: pose.two > SURE && pinch.index > PINCH_APPROACH
   }
 }
 
@@ -82,12 +91,12 @@ export function ownHands(frame: VisionFrame): HandPoints[] {
   const f = frame.face
   if (!f) return hands
   return hands.filter((h) => {
-    const a = handShape(h).anchor
-    return Math.abs(a.x - f.x) < f.size * 3.2 && a.y > f.y - f.size * 2
+    const x = (h[5]![0] + h[9]![0]) / 2
+    const y = (h[5]![1] + h[9]![1]) / 2
+    return Math.abs(x - f.x) < f.size * 3.2 && y > f.y - f.size * 2
   })
 }
 
-type Finger = 'index' | 'middle' | 'ring'
 const GESTURE_OF: Record<Finger, GestureId> = { index: 'pinch', middle: 'middlePinch', ring: 'ringPinch' }
 const BUTTONS: Partial<Record<GestureAction, Button>> = { click: 'left', rightClick: 'right', middleClick: 'middle' }
 
@@ -114,8 +123,10 @@ export class AirEngine {
   private zoom: { last: number } | null = null
   private scrollVel = 0
   private scrolling = false
-  private trail: { t: number; x: number; y: number }[] = []
-  private swipeAt = -1e9
+  readonly swipes = new SwipeDetector()
+  private speed = 0
+  private shownAt = 0
+  private apart: Record<Finger, number> = { index: -1e9, middle: -1e9, ring: -1e9 }
   private wheelIndex: number | null = null
   private tickAt = 0
 
@@ -154,7 +165,8 @@ export class AirEngine {
 
   private clearMotion(): void {
     this.last = null
-    this.trail = []
+    this.swipes.reset()
+    this.apart = { index: -1e9, middle: -1e9, ring: -1e9 }
     this.fx.reset()
     this.fy.reset()
   }
@@ -192,22 +204,30 @@ export class AirEngine {
     const hands = ownHands(frame)
     const main = this.pick(hands)
     if (!main) {
+      // A fast hand blurs, so the end of a swipe is often not seen at all.
+      const swipe = this.swipes.add(null, handSize, now)
       this.palmSince = null
       this.state = { ...this.state, engageProgress: 0 }
-      return this.tick(now)
+      if (swipe && !this.active && (this.state.engaged || !this.cfg.palmFirst)) this.swiped(swipe, out)
+      return [...out, ...this.tick(now)]
     }
+    if (!this.last || now - this.last.t > 250) this.shownAt = now
     const shape = handShape(main)
+    for (const f of FINGERS) if (shape.pinch[f] > PINCH_APPROACH) this.apart[f] = now
+    const swipe = this.swipes.add(main, handSize, now)
 
     if (!this.state.engaged) {
       this.track(shape, now)
-      this.tryEngage(shape, now, out)
-      return out
+      if (this.cfg.palmFirst) this.tryEngage(shape.palmOpen, this.cfg.engageMs, now, out)
+      else this.tryEngage(shape.raised && Math.max(shape.pose.palm, shape.pose.two, shape.pose.point) > SURE, READY_MS, now, out, swipe !== null || (shape.raised && this.closing(shape, now) !== null))
+      if (!this.state.engaged || this.cfg.palmFirst) return out
     }
 
     this.seenAt = now
     const other = hands.find((h) => h !== main)
     const { dx, dy, speed } = this.track(shape, now)
-    this.state = { ...this.state, present: true, frozen: false, pinch: pinchStrength(Math.min(shape.pinch.index, shape.pinch.middle, shape.pinch.ring)) }
+    const gap = Math.min(...FINGERS.filter((f) => shape.pose.point < SURE && now - this.apart[f] < CLOSING_MS).map((f) => shape.pinch[f]), this.active ? shape.pinch[this.active.finger] : 1)
+    this.state = { ...this.state, present: true, frozen: false, pinch: pinchStrength(gap) }
 
     if (this.cfg.mapping.twoHandZoom === 'zoom' && other && this.twoHandZoom(shape, handShape(other), out)) return out
     if (this.zoom) {
@@ -221,6 +241,10 @@ export class AirEngine {
       return out
     }
     if (this.startPinch(shape, now, out)) return out
+    if (swipe) {
+      this.swiped(swipe, out)
+      return out
+    }
 
     if (shape.fist && this.cfg.mapping.fist === 'freeze') {
       this.state = { ...this.state, frozen: true }
@@ -243,23 +267,33 @@ export class AirEngine {
     this.scrolling = false
 
     const e = shape.extended
-    const open = e.index && e.middle && e.ring && e.pinky
-    if (open) {
-      if (!this.suppressScroll) this.trySwipe(now, out)
-      return out
-    }
     // A closing pinch holds the cursor still, so clicks do not slip.
-    const approaching = Math.min(shape.pinch.index, shape.pinch.middle, shape.pinch.ring) < PINCH_APPROACH
-    if (e.index && !approaching) this.move(dx, dy, speed.v, out)
+    if (e.index && !(e.middle && e.ring) && gap > PINCH_APPROACH * 0.9) this.move(dx, dy, speed.v, out)
     return out
+  }
+
+  private swiped(id: Swipe, out: AirEvent[]): void {
+    if (this.suppressScroll) return
+    this.scrolling = false
+    this.scrollVel = 0
+    out.push({ type: 'gesture', id })
+    const action = this.cfg.mapping[id]
+    if (action !== 'none') out.push({ type: 'swipe', action })
+  }
+
+  /** The finger that just closed on the thumb. */
+  private closing(s: HandShape, now: number): Finger | null {
+    // Thumb and finger also meet while a hand is lifted or lowered. A click is made with a calm hand.
+    if (now - this.shownAt < 200 || this.speed > CALM) return null
+    const f = FINGERS.filter((x) => s.pose[x] > PINCHED && s.pinch[x] < PINCH_START && now - this.apart[x] < CLOSING_MS)
+    return f.length > 0 ? f.reduce((a, b) => (s.pinch[b] < s.pinch[a] ? b : a)) : null
   }
 
   private pick(hands: HandPoints[]): HandPoints | null {
     if (hands.length < 2 || !this.last) return hands[0] ?? null
     const l = this.last.raw
     const d = (h: HandPoints) => {
-      const a = handShape(h).anchor
-      return Math.hypot(a.x - l.x, a.y - l.y)
+      return Math.hypot((h[5]![0] + h[9]![0]) / 2 - l.x, (h[5]![1] + h[9]![1]) / 2 - l.y)
     }
     return hands.reduce((a, b) => (d(b) < d(a) ? b : a))
   }
@@ -273,23 +307,23 @@ export class AirEngine {
     const dt = Math.max(now - l.t, 1)
     const dx = (p.x - l.p.x) / s.size
     const dy = (p.y - l.p.y) / s.size
-    this.trail = [...this.trail.filter((q) => now - q.t < 350), { t: now, x: s.anchor.x / s.size, y: s.anchor.y / s.size }]
-    return { dx, dy, speed: { v: (Math.hypot(dx, dy) / dt) * 1000, dt } }
+    const v = (Math.hypot(dx, dy) / dt) * 1000
+    this.speed = v
+    return { dx, dy, speed: { v, dt } }
   }
 
-  private tryEngage(s: HandShape, now: number, out: AirEvent[]): void {
-    if (!s.palmOpen) {
+  private tryEngage(sign: boolean, wait: number, now: number, out: AirEvent[], instantly = false): void {
+    if (!sign && !instantly) {
       this.palmSince = null
       this.state = { ...this.state, engageProgress: 0 }
       return
     }
     this.palmSince ??= now
-    const progress = Math.min(1, (now - this.palmSince) / this.cfg.engageMs)
+    const progress = instantly ? 1 : Math.min(1, (now - this.palmSince) / wait)
     this.state = { ...this.state, engageProgress: progress }
     if (progress < 1) return
     this.palmSince = null
     this.seenAt = now
-    this.swipeAt = now
     this.state = { engaged: true, engageProgress: 0, pinch: 0, frozen: false, present: true }
     out.push({ type: 'engage' })
   }
@@ -301,9 +335,8 @@ export class AirEngine {
   }
 
   private startPinch(s: HandShape, now: number, out: AirEvent[]): boolean {
-    const order: Finger[] = ['index', 'middle', 'ring']
-    const finger = order.reduce((a, b) => (s.pinch[b] < s.pinch[a] - 0.06 ? b : a))
-    if (s.pinch[finger] > PINCH_START || s.fist) return false
+    const finger = this.closing(s, now)
+    if (!finger) return false
     const id = GESTURE_OF[finger]
     const action = this.cfg.mapping[id]
     this.active = { finger, action, at: now, from: s.anchor, moved: false }
@@ -330,6 +363,8 @@ export class AirEngine {
       this.held = null
       this.active = null
       this.wheelIndex = null
+      // Ready for the second half of a double click.
+      this.apart[a.finger] = now
       return
     }
     if (a.action === 'wheel') {
@@ -346,8 +381,8 @@ export class AirEngine {
   }
 
   private twoHandZoom(a: HandShape, b: HandShape, out: AirEvent[]): boolean {
-    const limit = this.zoom ? PINCH_RELEASE : PINCH_START
-    if (a.pinch.index > limit || b.pinch.index > limit) return false
+    const closed = (h: HandShape) => (this.zoom ? h.pinch.index < PINCH_RELEASE : h.pinch.index < PINCH_START && h.pose.index > PINCHED)
+    if (!closed(a) || !closed(b)) return false
     const d = Math.hypot(a.anchor.x - b.anchor.x, a.anchor.y - b.anchor.y) / ((a.size + b.size) / 2)
     if (!this.zoom) {
       this.letGo(out)
@@ -361,21 +396,6 @@ export class AirEngine {
       out.push({ type: 'zoom', steps })
     }
     return true
-  }
-
-  private trySwipe(now: number, out: AirEvent[]): void {
-    const first = this.trail[0]
-    const last = this.trail[this.trail.length - 1]
-    if (!first || !last || now - this.swipeAt < 700) return
-    const dx = last.x - first.x
-    const dy = last.y - first.y
-    if (Math.abs(dx) < 1.1 || Math.abs(dx) < Math.abs(dy) * 2) return
-    const id: GestureId = dx < 0 ? 'swipeLeft' : 'swipeRight'
-    this.swipeAt = now
-    this.trail = []
-    const action = this.cfg.mapping[id]
-    out.push({ type: 'gesture', id })
-    if (action !== 'none') out.push({ type: 'swipe', action })
   }
 }
 

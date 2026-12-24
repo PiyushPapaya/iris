@@ -3,7 +3,7 @@ import { Setting } from '../ui/controls'
 import type { PageProps } from './Control'
 import { CAMERA } from './Home'
 
-const ZONE = { laptop: 'Laptop', tablet: 'Tablet', paper: 'Paper', phone: 'Phone spot', none: 'Somewhere else' }
+const ZONE = { laptop: 'Your displays', tablet: 'Tablet', paper: 'Paper', phone: 'Phone spot', none: 'Somewhere else' }
 const yes = (v: boolean | null, a: string, b: string) => (v === null ? 'Not checked right now' : v ? a : b)
 const Value = ({ children }: { children: string }) => <span className="dim">{children}</span>
 
@@ -26,7 +26,7 @@ export function Sees({ go }: PageProps) {
       <Setting name="Live view" about="The camera picture with everything Iris detects, and a recorder for examples to improve it."><button className="btn main" onClick={() => void call('view.open')}>Open</button></Setting>
       <Setting name="Camera"><Value>{CAMERA[s.camera] + (on && dark ? ', too dark to rely on' : '')}</Value></Setting>
       <Setting name="Face"><Value>{yes(on ? face : null, 'In view', 'Nobody in view')}</Value></Setting>
-      <Setting name="Eyes on"><Value>{!on || zone === null ? (s.gaze.calibrated ? 'Not checked right now' : 'Needs a calibration') : ZONE[zone]}</Value></Setting>
+      <Setting name="Eyes on"><Value>{!on || zone === null ? (s.gaze.calibrated ? 'Not clear' : 'Needs a calibration') : ZONE[zone]}</Value></Setting>
       <Setting name="Phone"><Value>{yes(on ? phone : null, 'In your hand', 'Not in view')}</Value></Setting>
       <Setting name="Hand"><Value>{!s.settings.features.air ? 'Air Control is off' : handSeen ? (s.air.engaged ? 'Moving the cursor' : 'In view') : 'Not in view'}</Value></Setting>
       <Setting name="Guard"><Value>{g ? { FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[g.state] : 'No session'}</Value></Setting>

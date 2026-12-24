@@ -189,18 +189,20 @@ describe('live view explanations', () => {
       t += 33
       const f = { t, latency: 1, fps: 30, light: 0.5, hands: [{ score: 0.9, right: true, points: synthHand(pose) }] }
       o.events([...air.frame(f, t), ...air.tick(t)], t)
-      o.frame(f, t, { ...air.state, scrollOff: false })
+      o.frame(f, t, { ...air.state, scrollOff: false, swipe: air.swipes.best })
     }
     return o.history.map((h) => h.text)
   }
-  const tilt = (h: HandPose) => ({ ...h, pinch: 'index' as const, gap: 0.5 })
-  it('names the condition that ended a palm', () => {
-    expect(play([[{ pose: 'palm' }, 5], [tilt({ pose: 'palm' }), 5]])[0]).toMatch(/^Palm lost after 1\d\d ms: .*thumb/)
+  it('says how far a pinch was from a click', () => {
+    const near = { pose: 'point', pinch: 'index', gap: 0.36 } as const
+    expect(play([[{ pose: 'point' }, 10], [near, 5], [{ pose: 'point' }, 3]])[0]).toBe('Pinch not reached: gap 0.36, needs 0.3')
   })
-  it('explains why two fingers with the thumb on the ring finger do not scroll', () => {
-    const said = play([[{ pose: 'palm' }, 16], [{ pose: 'two', pinch: 'ring', gap: 0.13 }, 20]])
-    expect(said).toContain('Palm recognized, hand control on')
-    expect(said).toContain('Ring pinch')
+  it('names the sign it sees and how sure it is', () => {
+    const o = new Observer()
+    o.frame({ t: 0, latency: 1, fps: 30, light: 0.5, hands: [{ score: 0.9, right: true, points: synthHand({ pose: 'two' }) }] }, 0, { engaged: true, frozen: false, scrollOff: false, swipe: { id: 'swipeLeft', score: 0.6 } })
+    expect(o.gesture.name).toBe('Two fingers')
+    expect(o.gesture.checks[0]).toMatchObject({ text: expect.stringMatching(/^Two fingers \d+ %$/) as string, ok: true })
+    expect(o.gesture.checks.at(-1)).toEqual({ text: 'Swipe left 60 %', ok: false })
   })
   it('reports a normal scroll', () => {
     expect(play([[{ pose: 'palm' }, 16], [{ pose: 'two' }, 5]])[0]).toBe('Scroll started')
@@ -228,8 +230,8 @@ describe('replay', () => {
     const r = cues('palm-near', 'palm-straight', 6, 2600, (_, u) => (u > 0.2 && u < 0.7 ? hand({ pose: 'palm' }) : { hands: [] }))
     const [row] = go(r)
     expect(row).toMatchObject({ hits: 4, of: 4 })
-    expect(row!.delayMs).toBeGreaterThanOrEqual(400)
-    expect(row!.delayMs).toBeLessThan(450)
+    expect(row!.delayMs).toBeGreaterThanOrEqual(90)
+    expect(row!.delayMs).toBeLessThan(150)
   })
   it('counts false triggers per minute', () => {
     const r: Recording = { step: step({ id: 'typing', title: 'Typing' }), startedAt: 0, endedAt: 60_000, camera: '', commands: [], marks: [], frames: Array.from({ length: 1800 }, (_, k) => f(k * 33.3, { ...hand({ pose: 'palm' }), phone: { visible: false, confidence: 0 } })) }
@@ -243,13 +245,12 @@ describe('replay', () => {
     expect(go(phone(true)).find((r) => r.name === 'phone-one')).toMatchObject({ hits: 1, of: 1 })
     expect(go(phone(false)).find((r) => r.name === 'phone-one')).toMatchObject({ hits: 0, of: 1 })
   })
-  it('shows that a second display counts as looking away', () => {
+  it('tells two recorded displays apart', () => {
     const dots = (d: typeof shown[number], where: (x: number, y: number) => [number, number]): Recording => {
       const s = buildScript([d], []).find((x) => x.kind === 'dots')!
       return { step: { ...s, title: d.primary ? 'main' : 'other', id: d.primary ? 'main' : 'other' }, startedAt: 0, endedAt: 13_000, camera: '', commands: [], marks: s.dots.map((_, i) => ({ t: i * 1000, index: i, label: 'dot' })), frames: s.dots.flatMap(([x, y], i) => Array.from({ length: 20 }, (_, k) => f(i * 1000 + k * 40, { face: synthFace({ gaze: gazeFeatures(...where(x, y)) }) }))) }
     }
-    const rows = replay({ recordings: [dots(shown[0]!, (x, y) => [x, y]), dots(shown[1]!, (x, y) => [1.2 + x * 0.8, y - 1])], part: 'tune', air: settings.air, guard: settings.guard, templates: [] })
-    expect(rows.find((r) => r.name === 'Place: main')).toMatchObject({ hits: 40, of: 40 })
-    expect(rows.find((r) => r.name === 'Place: other')).toMatchObject({ hits: 0, note: 'none 100 %' })
+    const rows = replay({ recordings: [dots(shown[0]!, (x, y) => [x, y]), dots(shown[1]!, (x, y) => [1.2 + x * 0.8, y])], part: 'tune', air: settings.air, guard: settings.guard, templates: [] })
+    for (const name of ['main', 'other']) expect(rows.find((r) => r.name === `Place: ${name}`)).toMatchObject({ hits: 40, of: 40 })
   })
 })

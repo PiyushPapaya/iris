@@ -2,29 +2,24 @@ import { GESTURE_NAMES } from '../shared/labels'
 import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
 import { handShape, ownHands, PINCH_RELEASE, PINCH_START, type AirEvent, type HandShape } from './hand'
+import type { Pose, Swipe } from './nets'
 
-/** Says in words what the hand engine saw and which condition stopped a gesture. It only watches. */
-const PALM: Record<keyof HandShape['palm'], [ok: string, bad: string]> = {
-  fingers: ['Four fingers stretched', 'not all four fingers stretched'], thumb: ['Thumb stretched out', 'thumb not visible or too close'], upright: ['Hand upright', 'hand tilted or fingers bent forward'],
-  facing: ['Palm facing the camera', 'palm turned to the side'], apart: ['Thumb away from the index finger', 'thumb too close to the index finger']
-}
-const SCROLL: Record<keyof HandShape['scroll'], [ok: string, bad: string]> = {
-  fingers: ['Index and middle finger up', 'index and middle finger not both up'], ring: ['Ring finger down', 'ring finger not down'], pinky: ['Little finger down', 'little finger not down'],
-  together: ['Both fingers together', 'fingers too far apart'], thumb: ['Thumb away from the index finger', 'thumb too close to the index finger']
-}
-const failed = <K extends string>(c: Record<K, boolean>, names: Record<K, [string, string]>) => (Object.keys(names) as K[]).filter((k) => !c[k]).map((k) => names[k][1]).join(', ')
-const list = <K extends string>(c: Record<K, boolean>, names: Record<K, [string, string]>) => (Object.keys(names) as K[]).map((k) => ({ text: names[k][0], ok: c[k] }))
+/** Says in words what the hand engine saw and how sure it was. It only watches. */
+const SIGNS: Record<keyof Pose, string> = { palm: 'Open hand', two: 'Two fingers', point: 'Pointing', fist: 'Fist', index: 'Thumb and index finger', middle: 'Thumb and middle finger', ring: 'Thumb and ring finger' }
+const pct = (v: number) => `${Math.round(v * 100)} %`
+/** The engine acts from here on, see hand.ts. */
+const SURE = { sign: 0.8, pinch: 0.6, swipe: 0.85 }
 
 const ATTEMPT_MS = 400
 const KEEP = 60
 
-export interface AirView { engaged: boolean; frozen: boolean; scrollOff: boolean }
+export interface AirView { engaged: boolean; frozen: boolean; scrollOff: boolean; swipe: { id: Swipe; score: number } | null }
 
 export class Observer {
   history: Watch['history'] = []
   gesture: Watch['gesture'] = { name: 'No hand', score: null, checks: [] }
-  private palmSince: number | null = null
-  private almost: { kind: 'palm' | 'scroll'; since: number; said: boolean } | null = null
+  private almost: { since: number; said: boolean } | null = null
+  private swipe: { id: Swipe; score: number } | null = null
   private dip = 1
   private handAt = 0
   private hadHand = false
@@ -42,10 +37,13 @@ export class Observer {
 
   events(all: AirEvent[], now: number): void {
     for (const e of all) {
-      if (e.type === 'engage') this.log(now, 'Palm recognized, hand control on')
+      if (e.type === 'engage') this.log(now, 'Hand recognized, control on')
       else if (e.type === 'disengage') this.log(now, 'Hand control off')
       else if (e.type === 'gesture') this.log(now, e.id === 'scroll' ? 'Scroll started' : GESTURE_NAMES[e.id][0])
-      if (e.type === 'gesture') this.dip = 1
+      if (e.type === 'gesture') {
+        this.dip = 1
+        this.swipe = null
+      }
     }
   }
 
@@ -58,7 +56,6 @@ export class Observer {
         this.hadHand = false
         this.log(now, f.hands.length > 0 ? 'Hand ignored: too far from your face' : 'Hand gone')
       }
-      this.palmSince = null
       this.almost = null
       this.gesture = { name: 'No hand', score: null, checks: [] }
       return
@@ -67,40 +64,37 @@ export class Observer {
     this.handAt = now
     const s = handShape(hand)
     const score = Math.max(0, ...f.hands.map((h) => h.score))
-    if (air.engaged) this.engaged(s, now, air, score)
-    else this.waiting(s, now, score)
+    this.shape(s, now, air, score)
   }
 
-  private waiting(s: HandShape, now: number, score: number): void {
-    this.gesture = { name: s.palmOpen ? 'Open palm' : 'Waiting for an open palm', score, checks: list(s.palm, PALM) }
-    if (s.palmOpen) {
-      this.palmSince ??= now
-      this.almost = null
-      return
-    }
-    if (this.palmSince !== null) {
-      this.log(now, `Palm lost after ${Math.round(now - this.palmSince)} ms: ${failed(s.palm, PALM)}`)
-      this.palmSince = null
-      this.almost = { kind: 'palm', since: now, said: true }
-    }
-    this.miss('palm', s.palm.fingers, now, () => `Palm not accepted: ${failed(s.palm, PALM)}`)
-  }
-
-  private engaged(s: HandShape, now: number, air: AirView, score: number): void {
-    this.palmSince = null
-    const two = s.scroll.fingers && (s.scroll.ring || s.scroll.pinky)
-    const names = { index: 'Pinch', middle: 'Middle pinch', ring: 'Ring pinch' } as const
-    const pinch = (Object.keys(names) as (keyof typeof names)[]).reduce((a, b) => (s.pinch[b] < s.pinch[a] - 0.06 ? b : a))
-    const closed = s.pinch[pinch] <= PINCH_START && !s.fist
-    const open = s.palm.fingers
+  private shape(s: HandShape, now: number, air: AirView, score: number): void {
+    const ids = Object.keys(SIGNS) as (keyof Pose)[]
+    const best = ids.reduce((a, b) => (s.pose[b] > s.pose[a] ? b : a))
+    const pinch = best === 'index' || best === 'middle' || best === 'ring' ? best : null
+    const need = pinch ? SURE.pinch : SURE.sign
     this.gesture = {
-      name: air.frozen ? 'Fist, cursor frozen' : closed ? names[pinch] : s.scrollPose ? 'Two fingers' : open ? 'Open hand' : s.extended.index ? 'Pointing' : 'Hand',
-      score, checks: two || s.scrollPose ? list(s.scroll, SCROLL) : []
+      name: !air.engaged && !s.raised ? 'Hand too low' : air.frozen ? 'Fist, cursor frozen' : s.pose[best] > need ? SIGNS[best] : 'No clear sign', score,
+      checks: ids.map((id) => ({ id, v: s.pose[id] })).sort((a, b) => b.v - a.v).slice(0, 3).map(({ id, v }) => ({ text: `${SIGNS[id]} ${pct(v)}`, ok: v > (id === 'index' || id === 'middle' || id === 'ring' ? SURE.pinch : SURE.sign) }))
+        .concat(air.swipe ? [{ text: `${GESTURE_NAMES[air.swipe.id][0]} ${pct(air.swipe.score)}`, ok: air.swipe.score > SURE.swipe }] : [])
     }
-    // The ring pinch is looked at before the scroll pose, so it wins when the thumb rests on the ring finger.
-    const taken = closed && pinch !== 'index'
-    this.miss('scroll', two && (!s.scrollPose || taken || air.scrollOff), now, () =>
-      `Scroll not started: ${air.scrollOff ? 'scrolling is off while you work on paper or a tablet' : taken ? `thumb touches the ${pinch} finger, which counts as ${names[pinch].toLowerCase()}` : failed(s.scroll, SCROLL)}`)
+
+    // Two fingers that are seen, but not clearly enough or while scrolling is off.
+    const two = best === 'two' && (!s.scrollPose || air.scrollOff)
+    if (!two) this.almost = null
+    else {
+      this.almost ??= { since: now, said: false }
+      if (!this.almost.said && now - this.almost.since >= ATTEMPT_MS) {
+        this.almost.said = true
+        this.log(now, `Scroll not started: ${air.scrollOff ? 'scrolling is off while you work on paper or a tablet' : `two fingers only ${pct(s.pose.two)} sure`}`)
+      }
+    }
+
+    // A swipe that was nearly one.
+    if (air.swipe && air.swipe.score > 0.5 && air.swipe.score > (this.swipe?.score ?? 0)) this.swipe = air.swipe
+    else if (this.swipe && (!air.swipe || air.swipe.score < 0.2)) {
+      if (this.swipe.score < SURE.swipe) this.log(now, `${GESTURE_NAMES[this.swipe.id][0]} not clear enough: ${pct(this.swipe.score)}, needs ${pct(SURE.swipe)}`)
+      this.swipe = null
+    }
 
     const near = Math.min(s.pinch.index, s.pinch.middle)
     if (near < PINCH_RELEASE) this.dip = Math.min(this.dip, near)
@@ -108,17 +102,6 @@ export class Observer {
       if (this.dip > PINCH_START && this.dip < PINCH_RELEASE) this.log(now, `Pinch not reached: gap ${this.dip.toFixed(2)}, needs ${PINCH_START}`)
       this.dip = 1
     }
-  }
-
-  private miss(kind: 'palm' | 'scroll', on: boolean, now: number, text: () => string): void {
-    if (!on) {
-      if (this.almost?.kind === kind) this.almost = null
-      return
-    }
-    if (this.almost?.kind !== kind) this.almost = { kind, since: now, said: false }
-    if (this.almost.said || now - this.almost.since < ATTEMPT_MS) return
-    this.almost.said = true
-    this.log(now, text())
   }
 
   private phone(p: NonNullable<VisionFrame['phone']>, now: number): void {

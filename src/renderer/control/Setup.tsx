@@ -6,7 +6,7 @@ import { CELLS } from '../ui/Glyph'
 import { eye, hand, shield } from '../ui/shapes'
 import { Practice } from './Air'
 import type { PageProps } from './Control'
-import { Calibrate } from './Gaze'
+import { Places } from './Gaze'
 import { CAMERA } from './Home'
 import { Models } from './Models'
 
@@ -36,7 +36,7 @@ export function Setup({ go }: PageProps) {
           {step === 'screen' && <><h1>Your screen</h1><p className="dim" style={{ margin: '12px 0 16px' }}>During a session, a model on this laptop can look at the screen now and then and compare it with your goal. Pictures stay in memory and are dropped after each look. Never while a password manager, a banking page or a private window is open.</p>
             <Setting name="Screen checks" about="Needs a model. You can also do this later."><Switch label="Screen checks" on={x.guard.screenChecks} onChange={(v) => set('guard.screenChecks', v)} /></Setting>
             {x.guard.screenChecks && <Models kind="judge" value={x.guard.modelId} onChange={(id) => set('guard.modelId', id)} />}</>}
-          {step === 'gaze' && <><h1>Your eyes</h1><p className="dim" style={{ margin: '12px 0 16px' }}>Follow a dot around the screen, then look at the other places you work with.</p>{s.gaze.calibrated && <p style={{ marginBottom: 8 }}>Calibrated, {s.gaze.errorCm?.toFixed(1)} cm off on average.</p>}<Calibrate /></>}
+          {step === 'gaze' && <><h1>Your eyes</h1><p className="dim" style={{ margin: '12px 0 16px' }}>These are your displays. Add your tablet or paper, then look at a few points on each.</p><Places /></>}
           {step === 'hands' && <><h1>Three gestures</h1><p className="dim" style={{ margin: '12px 0 24px' }}>Pinch to click, two fingers to scroll, fist to freeze. Nothing on your desktop reacts while you practise.</p><button className="btn tall main" disabled={!x.devices.cameraAllowed} onClick={() => setPractice(true)}>Practise</button></>}
           {step === 'done' && <><h1>Two shortcuts to remember</h1><div style={{ marginTop: 16 }}><Setting name="Ctrl+Alt+Space" about="Pauses all camera control at once." /><Setting name="Ctrl+Alt+Shift+Q" about="Quits and removes every cover, whatever is running." /></div><p className="dim" style={{ marginTop: 16 }}>Move to the top of the screen to find the pill.</p></>}
         </div>

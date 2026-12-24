@@ -1,4 +1,5 @@
 import type { HandPoints, VisionFrame } from '../shared/signals'
+import raw from './hands.json' with { type: 'json' }
 
 /** Synthetic landmarks for the simulator and the tests. They go through the same engines as real ones. */
 
@@ -14,33 +15,20 @@ export interface HandPose {
   scale?: number
 }
 
+/** Average shape of many real hands per sign, see scripts/train. The origin lies between the index and middle knuckle. */
+const HANDS = raw as unknown as Record<HandPose['pose'] | NonNullable<HandPose['pinch']>, [number, number][]>
+
 export function synthHand(h: HandPose): HandPoints {
   const s = h.scale ?? 0.15
-  const cx = h.x ?? 0.8
-  const cy = h.y ?? 0.6
-  const open = { palm: [1, 1, 1, 1], point: [1, 0, 0, 0], two: [1, 1, 0, 0], fist: [0, 0, 0, 0] }[h.pose]
-  const spread = h.pose === 'two' ? 0.02 : 0.1
-  const pts: [number, number][] = [[0.05, 1]]
-  // Thumb: out to the side when open, across the palm in a fist.
-  if (h.pose === 'fist') pts.push([-0.2, 0.75], [-0.3, 0.5], [-0.15, 0.35], [0.05, 0.3])
-  else pts.push([-0.3, 0.75], [-0.55, 0.5], [-0.75, 0.3], [-0.95, 0.1])
-  for (let f = 0; f < 4; f++) {
-    const bx = -0.25 + f * 0.24
-    const by = f === 3 ? 0.12 : 0
-    const lean = (f - 1.2) * spread
-    if (open[f]) pts.push([bx, by], [bx + lean, by - 0.45], [bx + lean * 1.6, by - 0.7], [bx + lean * 2, by - 0.95])
-    else pts.push([bx, by], [bx, by - 0.28], [bx, by - 0.02], [bx, by + 0.18])
-  }
+  const pts = HANDS[h.pinch ?? h.pose].map((p): [number, number] => [...p])
   if (h.pinch) {
-    const tip = { index: 8, middle: 12, ring: 16 }[h.pinch]
-    const gap = h.gap ?? 0.18
-    const t = { index: [-0.55, -0.35], middle: [-0.3, -0.45], ring: [-0.1, -0.4] }[h.pinch] as [number, number]
-    pts[4] = t
-    pts[tip] = [t[0] + gap, t[1]]
-    pts[tip - 1] = [t[0] + gap + 0.1, t[1] - 0.2]
-    if (h.pinch !== 'index') pts[8] = [-0.75, -0.95]
+    // The thumb closes the wanted gap or leaves it open.
+    const tip = pts[{ index: 8, middle: 12, ring: 16 }[h.pinch]]!
+    const [x, y] = [pts[4]![0] - tip[0], pts[4]![1] - tip[1]]
+    const k = (h.gap ?? 0.18) / Math.hypot(x, y)
+    pts[4] = [tip[0] + x * k, tip[1] + y * k]
   }
-  return pts.map(([x, y]) => [cx + (x + 0.13) * s, cy + y * s, 0])
+  return pts.map(([x, y]) => [(h.x ?? 0.8) + x * s, (h.y ?? 0.6) + y * s, 0])
 }
 
 export type SynthFace = NonNullable<VisionFrame['face']>
@@ -56,12 +44,15 @@ export function gazeFeatures(x: number, y: number, rng?: () => number): number[]
   // The eyes do most of the work on screen, the head takes over beyond it.
   const eh = Math.tanh(h * 1.2) / 1.2
   const ev = Math.tanh(v * 1.2) / 1.2
-  return [
+  const lid = 0.3 - ev * 0.12
+  const base = [
     eh * 0.22 + n(0.012), ev * 0.1 + n(0.012), eh * 0.21 + n(0.012), ev * 0.1 + n(0.012),
     eh * 0.8 + n(0.05), ev * 0.6 + n(0.05), eh * 0.78 + n(0.05), ev * 0.6 + n(0.05),
     h * 0.5 + n(0.02), v * 0.35 + n(0.02), n(0.01),
     h * 0.05 + n(0.01), v * 0.02 + n(0.01), n(0.01)
   ]
+  const eye = () => [lid + n(0.01), lid / 2 + ev * 0.05 + n(0.01), lid / 2 - ev * 0.05 + n(0.01)]
+  return [...base, ...eye(), ...eye(), h * 1.4 + n(0.05), v + n(0.05), (base[0]! + base[2]!) / 2, (base[1]! + base[3]!) / 2, (base[4]! + base[6]!) / 2, (base[5]! + base[7]!) / 2, base[8]!, base[9]!]
 }
 
 /** A repeatable mouth movement for each word, with natural variation in speed and strength. */

@@ -4,8 +4,8 @@ import koffi from 'koffi'
 const user32 = koffi.load('user32.dll')
 const kernel32 = koffi.load('kernel32.dll')
 const dwmapi = koffi.load('dwmapi.dll')
-const gdi32 = koffi.load('gdi32.dll')
 const shell32 = koffi.load('shell32.dll')
+const shcore = koffi.load('shcore.dll')
 const advapi32 = koffi.load('advapi32.dll')
 
 const EnumProc = koffi.proto('bool __stdcall EnumProc(intptr_t hwnd, intptr_t param)')
@@ -31,8 +31,10 @@ export const GetLastInputInfo = user32.func('bool __stdcall GetLastInputInfo(_In
 export const RegisterRawInputDevices = user32.func('bool __stdcall RegisterRawInputDevices(uint8_t*, uint32_t, uint32_t)')
 export const GetRawInputData = user32.func('uint32_t __stdcall GetRawInputData(intptr_t, uint32_t, _Out_ uint8_t*, _Inout_ uint8_t*, uint32_t)')
 export const GetSystemMetrics = user32.func('int __stdcall GetSystemMetrics(int)')
-export const GetDC = user32.func('intptr_t __stdcall GetDC(intptr_t)')
-export const ReleaseDC = user32.func('int __stdcall ReleaseDC(intptr_t, intptr_t)')
+
+/** The point is passed by value: x in the lower, y in the upper half. */
+export const MonitorFromPoint = user32.func('intptr_t __stdcall MonitorFromPoint(int64_t, uint32_t)')
+export const GetDpiForMonitor = shcore.func('int32_t __stdcall GetDpiForMonitor(intptr_t, int, _Out_ uint8_t*, _Out_ uint8_t*)')
 
 export const GetTickCount = kernel32.func('uint32_t __stdcall GetTickCount()')
 export const OpenProcess = kernel32.func('intptr_t __stdcall OpenProcess(uint32_t, bool, uint32_t)')
@@ -42,6 +44,5 @@ export const QueryFullProcessImageNameW = kernel32.func('bool __stdcall QueryFul
 export const OpenProcessToken = advapi32.func('bool __stdcall OpenProcessToken(intptr_t, uint32_t, _Out_ uint8_t*)')
 export const GetTokenInformation = advapi32.func('bool __stdcall GetTokenInformation(intptr_t, int, _Out_ uint8_t*, uint32_t, _Out_ uint8_t*)')
 export const DwmGetWindowAttribute = dwmapi.func('int32_t __stdcall DwmGetWindowAttribute(intptr_t, uint32_t, _Out_ uint8_t*, uint32_t)')
-export const GetDeviceCaps = gdi32.func('int __stdcall GetDeviceCaps(intptr_t, int)')
 export const SHQueryUserNotificationState = shell32.func('int32_t __stdcall SHQueryUserNotificationState(_Out_ uint8_t*)')
 export const ShellExecuteW = shell32.func('intptr_t __stdcall ShellExecuteW(intptr_t, str16, str16, str16, str16, int)')

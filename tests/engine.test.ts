@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calibrate, DriftWatch, GazeModel, solve } from '../src/engine/gaze'
+import { buildSurface, DriftWatch, GAZE_FEATURES, GazeModel, robustMean, solve, Steady } from '../src/engine/gaze'
 import { AirEngine, handShape, wheelIndex, type AirEvent } from '../src/engine/hand'
 import { LipRecognizer, prepare } from '../src/engine/lips'
 import { OneEuro } from '../src/engine/oneEuro'
@@ -53,12 +53,29 @@ class Rig {
 }
 
 describe('air control', () => {
-  it('does nothing until an open palm was held for 400 ms', () => {
+  it('starts with any clear sign after a tenth of a second', () => {
+    for (const pose of ['palm', 'point', 'two'] as const) {
+      const r = new Rig().hand({ pose }, 3)
+      expect(r.log).toEqual([])
+      expect(r.hand({ pose }, 1).types()).toEqual(['engage'])
+    }
+  })
+  it('does nothing for a hand that comes into view already closed', () => {
+    expect(new Rig().hand({ pose: 'point', pinch: 'index' }, 40).hand({ pose: 'fist' }, 40).log).toEqual([])
+  })
+  it('waits for an open palm when that is wanted', () => {
     const r = new Rig()
-    r.hand({ pose: 'point', pinch: 'index' }, 20).hand({ pose: 'palm' }, 8)
+    r.air.configure({ ...cfg, palmFirst: true })
+    r.hand({ pose: 'point' }, 20).hand({ pose: 'palm' }, 8)
     expect(r.log).toEqual([])
     r.hand({ pose: 'palm' }, 8)
     expect(r.types()).toEqual(['engage'])
+  })
+  it('leaves a thumb that rests on the middle finger alone', () => {
+    const r = new Rig().engage()
+    r.hand({ pose: 'point', pinch: 'middle' }, 5).hand({ pose: 'point' }, 1)
+    r.none(1000).hand({ pose: 'point', pinch: 'middle' }, 30)
+    expect(r.types()).toEqual(['down:right', 'up:right'])
   })
   it('disengages after two seconds without a hand', () => {
     const r = new Rig().engage()
@@ -134,11 +151,15 @@ describe('air control', () => {
     r.none(150)
     expect(r.types()).toContain('scroll')
   })
-  it('swipes with an open hand and freezes with a fist', () => {
+  it('swipes in four directions', () => {
+    for (const [dx, dy, action] of [[-1, 0, 'previousApp'], [1, 0, 'nextApp'], [0, -1, 'pageDown'], [0, 1, 'pageUp']] as const) {
+      const r = new Rig().engage()
+      r.hand({ pose: 'palm' }, 12).hand({ pose: 'palm' }, 14, (i) => ({ x: 0.8 + dx * Math.min(i, 8) * 0.045, y: 0.6 + dy * Math.min(i, 8) * 0.04 }))
+      expect(r.log.filter((e) => e.type === 'swipe')).toEqual([{ type: 'swipe', action }])
+    }
+  })
+  it('freezes with a fist', () => {
     const r = new Rig().engage()
-    r.none(33).hand({ pose: 'palm', x: 1.2 }, 22).hand({ pose: 'palm' }, 8, (i) => ({ x: 1.2 - i * 0.05 }))
-    expect(r.log.filter((e) => e.type === 'swipe')).toEqual([{ type: 'swipe', action: 'previousApp' }])
-    r.log = []
     r.hand({ pose: 'fist' }, 10, (i) => ({ x: 0.8 + i * 0.02 }))
     expect(r.log).toEqual([])
     expect(r.air.state.frozen).toBe(true)
@@ -167,53 +188,68 @@ describe('air control', () => {
 })
 
 describe('gaze', () => {
-  const screen = { x: 0, y: 0, width: 1536, height: 960 }
-  const make = (seed: number) => {
+  const left = { x: 0, y: 0, width: 1536, height: 960 }
+  const right = { x: 1536, y: 0, width: 1536, height: 960 }
+  const make = (seed: number, second = false) => {
     const r = rng(seed)
-    const rows = (x: number, y: number, n = 16) => Array.from({ length: n }, () => gazeFeatures(x, y, r))
-    const dots = [0.08, 0.5, 0.92].flatMap((y) => [0.08, 0.5, 0.92].map((x) => ({ target: { x: x * 1536, y: y * 960 }, rows: rows(x, y) })))
-    const validation = [[0.3, 0.3], [0.7, 0.3], [0.5, 0.6], [0.25, 0.75], [0.8, 0.8]].map(([x, y]) => ({ target: { x: x! * 1536, y: y! * 960 }, rows: rows(x!, y!) }))
-    const zones = [{ zone: 'paper' as const, rows: rows(0.5, 1.9) }, { zone: 'phone' as const, rows: rows(1.8, 1.4) }]
-    return { r, profile: calibrate({ id: 'a', name: 'Desk', now: 0, screen, pxPerCm: 50, dots, validation, zones }) }
+    const rows = (x: number, y: number) => Array.from({ length: 16 }, () => gazeFeatures(x, y, r))
+    const display = (id: string, rect: typeof left) => {
+      const spot = (x: number, y: number) => ({ target: { x: rect.x + x * 1536, y: y * 960 }, rows: rows(rect.x / 1536 + x, y) })
+      return buildSurface({ id, kind: 'display', name: id, rect, pxPerCm: 50 }, [0.08, 0.5, 0.92].flatMap((y) => [0.08, 0.5, 0.92].map((x) => spot(x, y))), [spot(0.3, 0.3), spot(0.7, 0.3), spot(0.5, 0.6), spot(0.25, 0.75), spot(0.8, 0.8)])
+    }
+    const corner = (x: number, y: number) => ({ target: { x: x * 21, y: y * 30 }, rows: rows(0.5 + (x - 0.5) * 0.3, 1.9 + (y - 0.5) * 0.3) })
+    const paper = buildSurface({ id: 'paper', kind: 'paper', name: 'Paper', rect: { x: 0, y: 0, width: 21, height: 30 }, pxPerCm: 1 }, [corner(0, 0), corner(1, 0), corner(0.5, 0.5), corner(1, 1), corner(0, 1)], [])
+    return { r, profile: { id: 'a', name: '', createdAt: 0, displays: '', surfaces: [display('left', left), ...(second ? [display('right', right)] : []), paper] } }
   }
   it('solves linear systems', () => {
     expect(solve([[2, 1], [1, 3]], [[5], [10]]).map((r) => Math.round(r[0]!))).toEqual([1, 3])
   })
   it('finds the gaze point and reports the real error', () => {
     const { profile, r } = make(5)
-    expect(profile.errorCm).toBeLessThan(2.5)
-    const p = new GazeModel(profile).predict(gazeFeatures(0.25, 0.7, r))
-    expect(Math.abs(p.x - 384)).toBeLessThan(150)
-    expect(Math.abs(p.y - 672)).toBeLessThan(150)
+    expect(profile.surfaces[0]!.errorCm).toBeLessThan(2.5)
+    expect(profile.surfaces[1]!.errorCm).toBeGreaterThan(0)
+    const { point } = new GazeModel(profile).at(gazeFeatures(0.25, 0.7, r))
+    expect(Math.abs(point.x - 384)).toBeLessThan(150)
+    expect(Math.abs(point.y - 672)).toBeLessThan(150)
   })
-  it('tells the screen from the extra zones and from nowhere', () => {
-    const { profile, r } = make(7)
+  it('tells two displays, the paper and the room apart', () => {
+    const { profile, r } = make(7, true)
     const m = new GazeModel(profile)
-    const zone = (x: number, y: number) => {
-      const f = gazeFeatures(x, y, r)
-      return m.zone(f, m.predict(f))
-    }
-    expect([zone(0.5, 0.5), zone(0.1, 0.9), zone(0.5, 1.9), zone(1.8, 1.4), zone(-1.6, -0.5)]).toEqual(['laptop', 'laptop', 'paper', 'phone', 'none'])
+    const on = (x: number, y: number) => m.at(gazeFeatures(x, y, r)).surface?.id ?? null
+    expect([on(0.5, 0.5), on(0.1, 0.9), on(1.4, 0.5), on(1.9, 0.2), on(0.5, 1.9), on(-1.6, -0.5)]).toEqual(['left', 'left', 'right', 'right', 'paper', null])
+    expect(m.at(gazeFeatures(1.5, 0.5, r)).point.x).toBeGreaterThan(1536 + 500)
   })
   it('survives a blink during calibration', () => {
     const { r } = make(1)
-    const rows = Array.from({ length: 16 }, (_, i) => (i === 4 ? new Array<number>(14).fill(9) : gazeFeatures(0.5, 0.5, r)))
-    expect(Math.abs(calibrateOne(rows)[0]!)).toBeLessThan(1)
+    const rows = Array.from({ length: 16 }, (_, i) => (i === 4 ? new Array<number>(GAZE_FEATURES).fill(9) : gazeFeatures(0.5, 0.5, r)))
+    expect(robustMean(rows).every((v) => Math.abs(v) < 1)).toBe(true)
+  })
+  it('refuses a calibration in which the eyes were hardly seen', () => {
+    const spots = Array.from({ length: 9 }, (_, i) => ({ target: { x: i, y: i }, rows: i < 5 ? [gazeFeatures(0.5, 0.5), gazeFeatures(0.5, 0.5), gazeFeatures(0.5, 0.5)] : [] }))
+    expect(() => buildSurface({ id: 'a', kind: 'display', name: 'a', rect: left, pxPerCm: 50 }, spots, [])).toThrow('not visible')
   })
   it('learns from clicks, rejects outliers and notices drift', () => {
     const { profile, r } = make(11)
     const m = new GazeModel(profile)
-    expect(m.learn(gazeFeatures(0.5, 0.5, r), { x: 768, y: 480 })).toBe(true)
-    expect(m.learn(gazeFeatures(0.1, 0.1, r), { x: 1400, y: 900 })).toBe(false)
+    expect(m.learn(gazeFeatures(0.5, 0.5, r), { x: 768, y: 480 })?.used).toBe(true)
+    expect(m.learn(gazeFeatures(0.1, 0.1, r), { x: 1400, y: 900 })?.used).toBe(false)
+    expect(m.learn(gazeFeatures(0.1, 0.1, r), { x: 9000, y: 900 })).toBeNull()
     const w = new DriftWatch()
     for (let i = 0; i < 12; i++) w.add(1)
     expect(w.needsTouchUp(1)).toBe(false)
     for (let i = 0; i < 20; i++) w.add(6)
     expect(w.needsTouchUp(1)).toBe(true)
   })
-  function calibrateOne(rows: number[][]) {
-    return rows[0]!.map((_, i) => rows.map((x) => x[i]!).sort((a, b) => a - b)[8]!)
-  }
+  it('rests while the eyes rest and jumps when they jump', () => {
+    const s = new Steady()
+    const r = rng(2)
+    let p = { x: 0, y: 0 }
+    const seen: number[] = []
+    for (let i = 0; i < 40; i++) seen.push((p = s.add({ x: 500 + (r() - 0.5) * 100, y: 500 }, 50)).x)
+    expect(Math.max(...seen.slice(15)) - Math.min(...seen.slice(15))).toBeLessThan(35)
+    for (let i = 0; i < 3; i++) p = s.add({ x: 1200, y: 500 }, 50)
+    expect(p.x).toBeGreaterThan(1150)
+  })
 })
 
 describe('silent commands', () => {

@@ -1,6 +1,7 @@
 import { fork, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { AirEngine, type AirEvent, type Button } from '../../engine/hand'
+import type { AirView } from '../../engine/observe'
 import { ALLOWED_ACTIONS, GESTURES, type Action, type GestureAction, type GestureId } from '../../shared/settings'
 import type { Point, VisionFrame } from '../../shared/signals'
 import { warnIfAdmin } from '../actions'
@@ -44,8 +45,8 @@ export class AirController {
   private get observing(): boolean {
     return !this.core.settings.features.air && !this.core.state.air.practice
   }
-  get view(): { engaged: boolean; frozen: boolean; scrollOff: boolean } {
-    return { engaged: this.engine.state.engaged, frozen: this.engine.state.frozen, scrollOff: this.engine.suppressScroll }
+  get view(): AirView {
+    return { engaged: this.engine.state.engaged, frozen: this.engine.state.frozen, scrollOff: this.engine.suppressScroll, swipe: this.engine.swipes.best }
   }
 
   sync(): void {
@@ -146,7 +147,7 @@ export class AirController {
       switch (e.type) {
         case 'move': {
           const from = this.target ?? actuator.cursor()
-          const scale = this.core.displays[0]?.scale ?? 1
+          const scale = this.core.displays.find((d) => from.x >= d.physical.x && from.y >= d.physical.y && from.x < d.physical.x + d.physical.width && from.y < d.physical.y + d.physical.height)?.scale ?? 1
           this.target = clampToDisplays(this.core.displays, { x: from.x + e.dx * scale, y: from.y + e.dy * scale })
           break
         }
@@ -161,7 +162,8 @@ export class AirController {
         }
         case 'zoom': actuator.zoom(e.steps); break
         case 'swipe':
-          actuator.keys({ previousApp: 'alt+shift+escape', nextApp: 'alt+escape', back: 'alt+left', forward: 'alt+right' }[e.action as string] ?? 'alt+escape')
+          if (e.action === 'pageUp' || e.action === 'pageDown') actuator.wheel(e.action === 'pageUp' ? 720 : -720)
+          else actuator.keys({ previousApp: 'alt+shift+escape', nextApp: 'alt+escape', back: 'alt+left', forward: 'alt+right', taskView: 'win+tab', showDesktop: 'win+d' }[e.action as string] ?? 'alt+escape')
           break
         case 'wheelOpen': this.wheel = { at: actuator.cursor(), index: null }; break
         case 'wheelMove': if (this.wheel) this.wheel.index = e.index; break

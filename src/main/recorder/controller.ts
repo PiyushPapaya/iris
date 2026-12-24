@@ -1,6 +1,7 @@
 import { buildScript, DOT_MS, estimate, LEAD_MS, lengthOf } from '../../engine/script'
 import type { Mark, RecCommand, RecFrame, RecorderView, Recording, Step } from '../../shared/recording'
 import type { Core } from '../core'
+import type { DisplayMap } from '../win32/coords'
 import type { RecordingFiles } from './files'
 
 export type Sound = 'start' | 'cue' | 'end'
@@ -11,7 +12,7 @@ export interface RecorderHost {
   /** Called when other models or rates are needed. */
   changed(): void
   /** Pixels per centimetre of the main display, in DIP. Windows only tells it for that one. */
-  pxPerCm(): number
+  pxPerCm(d: DisplayMap): number
 }
 
 const HANDS_SEEN = 0.7
@@ -45,7 +46,7 @@ export class Recorder {
   private build(): void {
     const { displays, settings, state } = this.core
     const trained = settings.lips.commands.filter((c) => (state.lipStats.counts[c.id] ?? 0) >= 3)
-    this.steps = buildScript(displays.map((d, i) => ({ id: d.id, dip: d.dip, scale: d.scale, primary: i === 0, pxPerCm: i === 0 ? this.host.pxPerCm() : null })), trained.length > 0 ? trained : settings.lips.commands)
+    this.steps = buildScript(displays.map((d, i) => ({ id: d.id, dip: d.dip, scale: d.scale, primary: i === 0, pxPerCm: this.host.pxPerCm(d) })), trained.length > 0 ? trained : settings.lips.commands)
   }
 
   /** Displays were plugged in or out. */

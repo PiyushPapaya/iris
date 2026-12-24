@@ -118,6 +118,31 @@ details[open] > summary::after { transform: rotate(-135deg); }
 .cursor i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), inset 0 0 0 1px rgba(0, 0, 0, 0.2); }
 .cursor b { position: absolute; inset: 0; border-radius: 50%; border: 1.5px solid #fff; opacity: 0; }
 
+/* The point stays readable on black and on white. */
+.tracker { position: absolute; left: 0; top: 0; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.55); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(0, 0, 0, 0.25); transition: transform 60ms linear, opacity 160ms ease; will-change: transform; pointer-events: none; }
+.tracker i { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.55); }
+
+/* Desk */
+.desk { position: relative; height: 300px; margin-top: 12px; border: 1px solid var(--hair); border-radius: 16px; overflow: hidden; touch-action: none; }
+.desk button { position: absolute; padding: 0; border: 1px solid rgba(255, 255, 255, 0.24); border-radius: 6px; background: rgba(255, 255, 255, 0.04); text-align: center; transition: background-color 100ms ease, border-color 100ms ease; }
+.desk button:hover { background: var(--fill); }
+.desk button[data-ready='false'] { border-style: dashed; }
+.desk button[aria-pressed='true'] { border-color: var(--white); background: var(--fill); z-index: 1; }
+.desk button span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.desk button small { display: block; }
+.desk button i { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 5px; background: var(--white); box-shadow: 0 0 0 2px #000; }
+
+/* Calibration */
+.cal { position: fixed; inset: 0; background: #000; }
+.cal .mid { position: absolute; left: 50%; top: 50%; width: min(86vw, 620px); transform: translate(-50%, -50%); text-align: center; }
+.cal .mid h1 { margin-bottom: 8px; }
+.cal .mid small { display: block; margin-top: 12px; }
+.cal .thing { position: relative; margin: 0 auto 32px; border: 1.5px solid rgba(255, 255, 255, 0.4); border-radius: 14px; }
+.cal .thing i { position: absolute; width: 18px; height: 18px; margin: -9px; border-radius: 9px; background: #fff; transition: transform 160ms var(--out); }
+.cal .thing i[data-on='true'] { transform: scale(1.8); }
+.cal .problem { position: absolute; left: 0; right: 0; text-align: center; }
+.cal .keys { position: absolute; left: 0; right: 0; bottom: 56px; display: flex; justify-content: center; gap: 8px; }
+
 /* Blocker */
 .block { position: fixed; inset: 0; display: grid; place-items: center; opacity: 1; transition: opacity 160ms var(--out); @starting-style { opacity: 0; } }
 .block > div { display: flex; flex-direction: column; align-items: center; text-align: center; max-width: min(88vw, 640px); }

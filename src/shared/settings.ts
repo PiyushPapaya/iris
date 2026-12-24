@@ -45,9 +45,9 @@ export type Action = z.infer<typeof actionSchema>
 export const commandSchema = z.object({ id: z.string(), label: z.string().min(1).max(40), action: actionSchema })
 export type LipCommand = z.infer<typeof commandSchema>
 
-export const GESTURES = ['pinch', 'middlePinch', 'scroll', 'swipeLeft', 'swipeRight', 'fist', 'ringPinch', 'twoHandZoom'] as const
+export const GESTURES = ['pinch', 'middlePinch', 'scroll', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'fist', 'ringPinch', 'twoHandZoom'] as const
 export type GestureId = (typeof GESTURES)[number]
-export const GESTURE_ACTIONS = ['click', 'rightClick', 'middleClick', 'scroll', 'previousApp', 'nextApp', 'back', 'forward', 'freeze', 'wheel', 'zoom', 'none'] as const
+export const GESTURE_ACTIONS = ['click', 'rightClick', 'middleClick', 'scroll', 'previousApp', 'nextApp', 'back', 'forward', 'pageUp', 'pageDown', 'taskView', 'showDesktop', 'freeze', 'wheel', 'zoom', 'none'] as const
 export type GestureAction = (typeof GESTURE_ACTIONS)[number]
 
 /** Continuous gestures can only drive continuous actions, and the other way round. */
@@ -57,6 +57,8 @@ export const ALLOWED_ACTIONS: Record<GestureId, readonly GestureAction[]> = {
   scroll: ['scroll', 'none'],
   swipeLeft: ['previousApp', 'nextApp', 'back', 'forward', 'none'],
   swipeRight: ['previousApp', 'nextApp', 'back', 'forward', 'none'],
+  swipeUp: ['pageDown', 'pageUp', 'taskView', 'showDesktop', 'none'],
+  swipeDown: ['pageUp', 'pageDown', 'taskView', 'showDesktop', 'none'],
   fist: ['freeze', 'none'],
   ringPinch: ['wheel', 'click', 'rightClick', 'middleClick', 'none'],
   twoHandZoom: ['zoom', 'none']
@@ -103,6 +105,12 @@ export const DEFAULT_WHEEL: LipCommand[] = [
   command('w5', 'Go back', { type: 'hotkey', keys: 'alt+left' }),
   command('w6', 'Show desktop', { type: 'hotkey', keys: 'win+d' })
 ]
+
+export const deviceKind = z.enum(['tablet', 'paper', 'phone'])
+export type DeviceKind = z.infer<typeof deviceKind>
+/** Something beside the displays that can be looked at. The place is only for the picture of the desk. */
+export const deviceSchema = z.object({ id: z.string().min(1).max(40), kind: deviceKind, name: z.string().trim().min(1).max(40), x: z.number().min(-20_000).max(20_000), y: z.number().min(-20_000).max(20_000) })
+export type Device = z.infer<typeof deviceSchema>
 
 export const settingsSchema = z.object({
   version: z.literal(SETTINGS_VERSION).default(SETTINGS_VERSION),
@@ -157,12 +165,15 @@ export const settingsSchema = z.object({
     sensitivity: z.number().min(0.2).max(3).default(1),
     scrollSpeed: z.number().min(0.2).max(3).default(1),
     engageMs: z.number().min(200).max(1500).default(400),
+    palmFirst: z.boolean().default(false),
     mapping: z.object({
       pinch: z.enum(GESTURE_ACTIONS).default('click'),
       middlePinch: z.enum(GESTURE_ACTIONS).default('rightClick'),
       scroll: z.enum(GESTURE_ACTIONS).default('scroll'),
       swipeLeft: z.enum(GESTURE_ACTIONS).default('previousApp'),
       swipeRight: z.enum(GESTURE_ACTIONS).default('nextApp'),
+      swipeUp: z.enum(GESTURE_ACTIONS).default('pageDown'),
+      swipeDown: z.enum(GESTURE_ACTIONS).default('pageUp'),
       fist: z.enum(GESTURE_ACTIONS).default('freeze'),
       ringPinch: z.enum(GESTURE_ACTIONS).default('wheel'),
       twoHandZoom: z.enum(GESTURE_ACTIONS).default('zoom')
@@ -175,7 +186,11 @@ export const settingsSchema = z.object({
     dim: z.number().min(0).max(0.7).default(0.3),
     learnFromClicks: z.boolean().default(true),
     readingScroll: z.boolean().default(false),
-    profile: z.string().default('')
+    /** Shows live on every display where the eyes are. */
+    tracker: z.boolean().default(false),
+    devices: z.array(deviceSchema).max(8).default([]),
+    /** Displays and devices that are no work, by id. */
+    distractions: z.array(z.string().max(80)).max(20).default([])
   }).prefault({}),
   lips: z.object({
     commands: z.array(commandSchema).default(DEFAULT_COMMANDS),

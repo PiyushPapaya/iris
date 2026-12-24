@@ -152,12 +152,13 @@ export function cursorPos(): { x: number; y: number } {
 export const keyDown = (vk: number) => (w.GetAsyncKeyState(vk) & 0x8000) !== 0
 
 /** Physical pixels per centimetre of the primary display. */
-export function pixelsPerCm(): number {
-  const dc = w.GetDC(0)
-  const mm = w.GetDeviceCaps(dc, 4)
-  const px = w.GetDeviceCaps(dc, 118)
-  w.ReleaseDC(0, dc)
-  return mm > 0 && px > 0 ? px / (mm / 10) : 64
+export function pixelsPerCm(at: { x: number; y: number }): number {
+  const x = Buffer.alloc(4)
+  const y = Buffer.alloc(4)
+  const monitor = w.MonitorFromPoint((BigInt(Math.round(at.y)) << 32n) | BigInt.asUintN(32, BigInt(Math.round(at.x))), 2)
+  // 2 asks for the true density, which follows from the size the display reports.
+  const dpi = w.GetDpiForMonitor(monitor, 2, x, y) === 0 ? x.readUInt32LE() : 0
+  return dpi > 40 && dpi < 800 ? dpi / 2.54 : 64
 }
 
 export const launch = (target: string): boolean => Number(w.ShellExecuteW(0, 'open', target, null, null, 1)) > 32

@@ -15,11 +15,13 @@ export const GESTURE_NAMES: Record<GestureId, [name: string, how: string]> = {
   scroll: ['Two fingers', 'Hold index and middle finger together and move them up or down.'],
   swipeLeft: ['Swipe left', 'Move your open hand quickly to the left.'],
   swipeRight: ['Swipe right', 'Move your open hand quickly to the right.'],
+  swipeUp: ['Swipe up', 'Move your open hand quickly up.'],
+  swipeDown: ['Swipe down', 'Move your open hand quickly down.'],
   fist: ['Fist', 'Close your hand to freeze the cursor.'],
   ringPinch: ['Ring pinch', 'Hold thumb and ring finger together, then point at an action.'],
   twoHandZoom: ['Two hands', 'Pinch with both hands and pull them apart.']
 }
 export const ACTION_NAMES: Record<GestureAction, string> = {
   click: 'Click', rightClick: 'Right click', middleClick: 'Middle click', scroll: 'Scroll', previousApp: 'Previous app', nextApp: 'Next app',
-  back: 'Back', forward: 'Forward', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'
+  back: 'Back', forward: 'Forward', pageUp: 'Page up', pageDown: 'Page down', taskView: 'Task view', showDesktop: 'Show desktop', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'
 }

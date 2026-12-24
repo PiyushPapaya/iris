@@ -36,6 +36,8 @@ function hands(): Step[] {
     ten('scroll', 'Scroll', 'Hold up index and middle finger, the way that feels natural, and move them.', 2300, [['scroll', 'Scroll up'], ['scroll', 'Scroll down']], 'gesture'),
     ten('swipe-left', 'Swipe left', 'Move your open hand quickly to the left, then bring it back slowly.', 2100, [['swipeLeft', 'Left']]),
     ten('swipe-right', 'Swipe right', 'Move your open hand quickly to the right, then bring it back slowly.', 2100, [['swipeRight', 'Right']]),
+    ten('swipe-up', 'Swipe up', 'Move your open hand quickly up, then bring it back slowly.', 2100, [['swipeUp', 'Up']]),
+    ten('swipe-down', 'Swipe down', 'Move your open hand quickly down, then bring it back slowly.', 2100, [['swipeDown', 'Down']]),
     ten('zoom', 'Zoom', 'Pinch with both hands, pull them apart, let go.', 2300, [['twoHandZoom', 'Zoom']]),
     habit('typing', 'Typing', 'Type anything into the field, as you usually do. The text is not kept.', 20),
     habit('mouse', 'Mouse', 'Use your mouse or touchpad as usual. Move around and click on this page.', 15),

@@ -1,5 +1,5 @@
 import type { RecorderView } from './recording'
-import type { GestureId, GuardMode, LipCommand, Place, Settings } from './settings'
+import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings } from './settings'
 import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
 
 export type GuardState = 'FOCUSED' | 'DRIFTING' | 'SLACKING' | 'AWAY' | 'BREAK' | 'UNKNOWN'
@@ -46,11 +46,22 @@ export interface LipView {
   text: string
 }
 
+/** A display or device as the setup page draws it, on one common desk in DIP. */
+export interface SurfaceView { id: string; kind: 'display' | DeviceKind; name: string; rect: Rect; /** Null: not calibrated, so nobody knows when it is looked at. */ errorCm: number | null; distraction: boolean }
+
 export interface CalibrationView {
   kind: 'full' | 'touchup'
-  step: { type: 'dot'; at: Point; index: number; total: number; check: boolean } | { type: 'zone'; zone: 'tablet' | 'paper' | 'phone'; phase: 'ready' | 'recording' } | { type: 'done'; errorCm: number } | { type: 'failed'; message: string }
+  name: string
+  surface: SurfaceView['kind']
+  step:
+    | { type: 'intro'; index: number; total: number }
+    /** The place as a share of the surface. */
+    | { type: 'dot'; at: Point; index: number; total: number; recording: boolean }
+    | { type: 'done'; results: { name: string; errorCm: number }[]; /** How often the right display was picked, if there was a choice. */ right: number | null }
+    | { type: 'failed'; message: string }
   /** 0 to 1: how much of this step has been recorded. */
   progress: number
+  problem: string | null
 }
 
 export interface DayStat { day: string; focused: number; drift: number; strikes: number }
@@ -66,7 +77,7 @@ export interface UiState {
   onBattery: boolean
   reducedMotion: boolean
   air: { engaged: boolean; frozen: boolean; practice: boolean; lastGesture: { id: GestureId; at: number } | null }
-  gaze: { calibrated: boolean; errorCm: number | null; profiles: { id: string; name: string; errorCm: number }[]; touchUp: boolean; zones: string[] }
+  gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; surfaces: SurfaceView[] }
   calibration: CalibrationView | null
   lips: LipView
   training: { command: string; take: number; phase: 'ready' | 'recording' } | null
@@ -89,6 +100,8 @@ export interface Live {
   /** Gaze direction for the eye glyph, -1 to 1. */
   look: Point | null
   zone: Zone | null
+  /** The surface looked at and where on it, 0 to 1. */
+  spot: { id: string; x: number; y: number } | null
   pinch: number
   hand: { present: boolean; engageProgress: number }
   mouth: number

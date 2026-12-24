@@ -1,10 +1,12 @@
-import { calibrate } from '../../engine/gaze'
+import { arrangement, buildSurface, type GazeProfile, type Surface } from '../../engine/gaze'
 import { prepare } from '../../engine/lips'
 import { gazeFeatures, lipFrames, synthFace, synthHand, type HandPose } from '../../engine/synth'
 import { DEFAULT_COMMANDS } from '../../shared/settings'
 import type { CameraStatus, Rect, Verdict, VisionFrame } from '../../shared/signals'
+import { displayId } from '../gaze/controller'
 import type { WindowInfo } from '../guard/rules'
 import type { ScreenJudge, Shot } from '../judge/judge'
+import type { DisplayMap } from '../win32/coords'
 
 /** Scripted signals for a machine without a usable camera. They enter where the real ones do. */
 export interface SimInput {
@@ -117,17 +119,24 @@ export class Simulator implements ScreenJudge {
     }
   }
 
+  /** Where simulated eyes go for a place on a surface, in shares of the main display. */
+  look(dip: Rect, kind: Surface['kind'], at: { x: number; y: number }): Pick<SimInput, 'gazeX' | 'gazeY'> {
+    const p = this.screen().dip
+    if (kind === 'display') return { gazeX: (dip.x + at.x * dip.width - p.x) / p.width, gazeY: (dip.y + at.y * dip.height - p.y) / p.height }
+    const [x, y] = { tablet: [-0.8, 0.9], paper: [0.5, 1.9], phone: [1.8, 1.4] }[kind] as [number, number]
+    return { gazeX: x + (at.x - 0.5) * 0.3, gazeY: y + (at.y - 0.5) * 0.3 }
+  }
   /** A finished calibration and trained commands, so gaze and lips work from the first second. */
-  profile(pxPerCm: number, now: number): Parameters<typeof calibrate>[0] {
-    const s = this.screen().dip
-    const rows = (x: number, y: number) => Array.from({ length: 16 }, () => gazeFeatures(x, y, this.random))
-    const dot = (x: number, y: number) => ({ target: { x: s.x + x * s.width, y: s.y + y * s.height }, rows: rows(x, y) })
-    return {
-      id: 'sim', name: 'Simulator', now, screen: s, pxPerCm,
-      dots: [0.06, 0.5, 0.94].flatMap((y) => [0.06, 0.5, 0.94].map((x) => dot(x, y))),
-      validation: [dot(0.3, 0.3), dot(0.7, 0.3), dot(0.5, 0.6), dot(0.25, 0.7), dot(0.8, 0.8)],
-      zones: [{ zone: 'paper', rows: rows(0.5, 1.9) }, { zone: 'phone', rows: rows(1.8, 1.4) }]
-    }
+  profile(displays: DisplayMap[], now: number): GazeProfile {
+    const surfaces = displays.map((d) => {
+      const spot = (x: number, y: number) => {
+        const g = this.look(d.dip, 'display', { x, y })
+        return { target: { x: d.dip.x + x * d.dip.width, y: d.dip.y + y * d.dip.height }, rows: Array.from({ length: 16 }, () => gazeFeatures(g.gazeX, g.gazeY, this.random)) }
+      }
+      return buildSurface({ id: displayId(d), kind: 'display', name: 'Simulated display', rect: d.dip, pxPerCm: 50 },
+        [0.06, 0.5, 0.94].flatMap((y) => [0.06, 0.5, 0.94].map((x) => spot(x, y))), [spot(0.3, 0.3), spot(0.7, 0.3), spot(0.5, 0.6), spot(0.25, 0.7), spot(0.8, 0.8)])
+    })
+    return { id: 'sim', name: 'Simulator', createdAt: now, displays: arrangement(displays.map((d) => d.dip)), surfaces }
   }
   templates = () => DEFAULT_COMMANDS.flatMap((c) => Array.from({ length: 8 }, () => ({ command: c.id, frames: prepare(lipFrames(c.id, this.random))! })))
 
@@ -152,14 +161,15 @@ export class Simulator implements ScreenJudge {
 
   run(name: string, now: number): boolean {
     const point = { hand: 'point' as const, pinch: 'none' as const }
-    const engage: [number, Partial<SimInput>][] = [[700, { hand: 'palm', pinch: 'none', handX: 0.8, handY: 0.6 }], [200, point]]
+    const engage: [number, Partial<SimInput>][] = [[300, { ...point, handX: 0.8, handY: 0.6 }]]
     const scripts: Record<string, [number, Partial<SimInput>][]> = {
       click: [...engage, ...this.glide({ handX: 0.8 }, { handX: 0.95 }, 500), [150, { pinch: 'index' }], [400, { pinch: 'none' }]],
       doubleClick: [...engage, [120, { pinch: 'index' }], [120, { pinch: 'none' }], [120, { pinch: 'index' }], [300, { pinch: 'none' }]],
       drag: [...engage, [200, { pinch: 'index' }], ...this.glide({ handX: 0.8, handY: 0.6 }, { handX: 1.0, handY: 0.5 }, 900), [300, { pinch: 'none' }]],
       rightClick: [...engage, [200, { pinch: 'middle' }], [300, { pinch: 'none' }]],
       scroll: [...engage, [100, { hand: 'two' }], ...this.glide({ handY: 0.7 }, { handY: 0.45 }, 600), [900, point]],
-      swipe: [...engage, [900, { hand: 'palm', handX: 1.2 }], ...this.glide({ handX: 1.2 }, { handX: 0.8 }, 260), [400, point]],
+      swipe: [...engage, [900, { hand: 'palm', handX: 1.2 }], ...this.glide({ handX: 1.2 }, { handX: 0.8 }, 260), [400, {}], [200, point]],
+      swipeUp: [...engage, [900, { hand: 'palm', handY: 0.7 }], ...this.glide({ handY: 0.7 }, { handY: 0.35 }, 260), [400, {}], [200, point]],
       wheel: [...engage, [200, { pinch: 'ring' }], ...this.glide({ handX: 0.8 }, { handX: 0.88 }, 500), [900, {}], [300, { pinch: 'none' }]],
       zoom: [...engage, [200, { second: true, secondX: 1.1 }], [200, { pinch: 'index' }], ...this.glide({ secondX: 1.1 }, { secondX: 1.4 }, 700), [300, { pinch: 'none' }], [100, { second: false }]],
       dropHand: [...engage, [500, { pinch: 'index' }], [100, { hand: 'none', pinch: 'none' }]],

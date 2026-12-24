@@ -16,7 +16,7 @@ function status(id: FeatureId, s: UiState): string {
   if (!s.settings.devices.cameraAllowed) return 'Needs the camera'
   if (s.paused) return 'Paused'
   if (id === 'air') return s.air.frozen ? 'Cursor frozen' : s.air.engaged ? 'Following your hand' : 'Show an open palm to start'
-  if (id === 'gaze') return !s.gaze.calibrated ? 'Not calibrated yet' : s.gaze.touchUp ? 'Accuracy dropped. A touch-up helps' : `${s.gaze.errorCm?.toFixed(1)} cm off on average`
+  if (id === 'gaze') return !s.gaze.calibrated ? 'Not calibrated yet' : s.gaze.touchUp ? 'Accuracy dropped. A touch-up helps' : s.gaze.errorCm === null ? 'No display set up yet' : `${s.gaze.errorCm.toFixed(1)} cm off on average`
   const trained = Object.keys(s.lipStats.counts).length
   return trained ? `${trained} ${trained === 1 ? 'command' : 'commands'} trained` : 'No commands trained yet'
 }

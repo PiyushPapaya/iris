@@ -5,7 +5,7 @@ interface App { ui: UiState | null; reducedMotion: boolean }
 const store = create<App>(() => ({ ui: null, reducedMotion: false }))
 export const useApp = store
 
-const empty: Live = { gaze: null, look: null, zone: null, pinch: 0, hand: { present: false, engageProgress: 0 }, mouth: 0, level: 0, face: null, phone: null, fps: 0, latency: 0, light: 0.5, signalConfidence: { face: 0, hands: 0, phone: 0 } }
+const empty: Live = { gaze: null, look: null, zone: null, spot: null, pinch: 0, hand: { present: false, engageProgress: 0 }, mouth: 0, level: 0, face: null, phone: null, fps: 0, latency: 0, light: 0.5, signalConfidence: { face: 0, hands: 0, phone: 0 } }
 const liveStore = create<{ live: Live }>(() => ({ live: empty }))
 export const live = () => liveStore.getState().live
 /** For readouts. Glyphs read `live()` inside their own animation frame instead. */

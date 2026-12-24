@@ -20,7 +20,7 @@ export const visionFrame = z.object({
     /** Image position of the face centre and its width, 0 to 1. */
     x: num, y: num, size: num,
     /** Raw gaze features, see engine/gaze.ts. */
-    gaze: z.array(num).length(14),
+    gaze: z.array(num).length(28),
     /** Lip features, see engine/lips.ts. */
     lips: z.array(num).length(30),
     blink: num, browRaise: num, jawOpen: num

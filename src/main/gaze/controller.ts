@@ -1,83 +1,116 @@
-import { calibrate, DriftWatch, GazeModel, robustMean, type GazeProfile, type ScreenDot } from '../../engine/gaze'
-import { OneEuro } from '../../engine/oneEuro'
-import type { Point, Rect, VisionFrame } from '../../shared/signals'
-import type { CalibrationView } from '../../shared/state'
+import { arrangement, buildSurface, DriftWatch, GazeModel, robustMean, Steady, type GazeProfile, type GazeResult, type Spot, type Surface } from '../../engine/gaze'
+import type { DeviceKind } from '../../shared/settings'
+import type { Point, Rect, VisionFrame, Zone } from '../../shared/signals'
+import type { CalibrationView, SurfaceView } from '../../shared/state'
 import type { Core } from '../core'
 import type { WindowInfo } from '../guard/rules'
 import type { Store } from '../store'
-import { rectToDip, toDip, toPhysical } from '../win32/coords'
+import { displayAt, rectToDip, toDip, toPhysical, type DisplayMap } from '../win32/coords'
 
-type ZoneName = 'tablet' | 'paper' | 'phone'
-const SETTLE_MS = 550
-const RECORD_MS = 850
-const ZONE_READY_MS = 3000
-const ZONE_RECORD_MS = 3000
-const GRID = [0.06, 0.5, 0.94]
+/** The eyes stay on a dot for a moment after the key press. */
+const RECORD_MS = 800
+const FEWEST = 5
+const FIT: [number, number][] = [[0.05, 0.06], [0.5, 0.06], [0.95, 0.06], [0.95, 0.5], [0.5, 0.5], [0.05, 0.5], [0.05, 0.94], [0.5, 0.94], [0.95, 0.94], [0.73, 0.72], [0.27, 0.72], [0.27, 0.28], [0.73, 0.28]]
+const CHECK: [number, number][] = [[0.5, 0.28], [0.84, 0.36], [0.62, 0.62], [0.36, 0.86], [0.14, 0.62]]
+const TOUCH: [number, number][] = [[0.12, 0.15], [0.88, 0.15], [0.5, 0.5], [0.88, 0.85], [0.12, 0.85]]
+/** A tablet or a sheet of paper shows no dots, so its corners and its middle do the job. */
+const CORNERS: [number, number][] = [[0, 0], [1, 0], [0.5, 0.5], [1, 1], [0, 1]]
+/** Usual sizes in centimetres. */
+const SIZE: Record<DeviceKind, [number, number]> = { tablet: [25, 18], paper: [21, 30], phone: [7, 15] }
 
+interface Item { id: string; kind: Surface['kind']; name: string; rect: Rect; pxPerCm: number; display: DisplayMap | null }
+interface Step { item: number; at: [number, number] | null; check: boolean }
 interface Run {
   kind: 'full' | 'touchup'
-  name: string
-  screen: Rect
-  steps: ({ type: 'dot'; at: Point; check: boolean } | { type: 'zone'; zone: ZoneName })[]
+  items: Item[]
+  steps: Step[]
   index: number
-  since: number
+  /** Set while the eyes are being recorded. */
+  since: number | null
   rows: number[][]
-  dots: ScreenDot[]
-  checks: ScreenDot[]
-  zones: { zone: ZoneName; rows: number[][] }[]
+  /** What each step recorded, so going back simply drops the last ones. */
+  spots: (Spot | null)[]
+  problem: string | null
+  over: CalibrationView['step'] | null
 }
 
-/** Finds the window the eyes point at. Never clicks, types or closes anything. */
+/** Finds out what the eyes point at, on every display and beside them. Never clicks, types or closes anything. */
 export class GazeController {
   private model: GazeModel | null = null
   private profiles: GazeProfile[]
-  private fx = new OneEuro(0.7, 0.004)
-  private fy = new OneEuro(0.7, 0.004)
+  private steady = new Steady()
+  private scores: number[] | null = null
   private drift = new DriftWatch()
   private candidate: { hwnd: number; since: number } | null = null
   private lost = 0
   private run: Run | null = null
   private last: { f: number[]; at: number } | null = null
   private scrollSince: number | null = null
+  private learned = 0
+  /** The latest place, also when it is not on a display. */
+  private spot: { r: GazeResult; at: number } | null = null
   highlight: WindowInfo | null = null
 
   constructor(
     private readonly core: Core,
     private readonly store: Store,
     private readonly dragging: () => boolean,
-    private readonly pxPerCm: () => number,
-    private readonly calibrating: (on: boolean) => void
+    /** DIP per centimetre of a display. */
+    private readonly pxPerCm: (d: DisplayMap) => number,
+    /** Shows the calibration page on this display, or closes it. */
+    private readonly page: (d: DisplayMap | null) => void
   ) {
     this.profiles = store.gaze()
-    this.use(core.settings.gaze.profile)
+    this.arrange()
   }
 
-  private use(id: string): void {
-    const p = this.profiles.find((x) => x.id === id) ?? this.profiles.at(-1)
-    this.model = p ? new GazeModel(p) : null
+  /** Picks the calibration that belongs to the connected displays. */
+  arrange(): void {
+    if (this.run) this.cancel()
+    const key = arrangement(this.core.displays.map((d) => d.dip))
+    const p = this.profiles.find((x) => x.displays === key)
+    this.model = p && p.surfaces.length > 0 ? new GazeModel(p) : null
     this.drift.reset()
+    this.forget()
     this.publish()
   }
-  useProfile(id: string): void {
-    this.use(id)
-    this.core.settings.gaze.profile = id
-  }
-  removeProfile(id: string): void {
-    this.profiles = this.profiles.filter((p) => p.id !== id)
-    this.store.saveGaze(this.profiles)
-    this.use(this.core.settings.gaze.profile)
+  private forget(): void {
+    this.steady.reset()
+    this.scores = null
+    this.spot = null
   }
   /** Used by the simulator. */
   install(p: GazeProfile): void {
     this.profiles = [p]
-    this.use(p.id)
+    this.arrange()
+  }
+  remove(id: string): void {
+    const p = this.model?.profile
+    if (!p) return
+    p.surfaces = p.surfaces.filter((s) => s.id !== id)
+    this.store.saveGaze(this.profiles)
+    this.arrange()
   }
 
-  private publish(): void {
+  /** Everything that can be looked at: the connected displays and the devices of the setup page. */
+  private items(): Item[] {
+    const { displays, settings } = this.core
+    return [
+      ...displays.map((d, i): Item => ({ id: displayId(d), kind: 'display', name: displays.length > 1 ? `Display ${i + 1}` : 'Your display', rect: d.dip, pxPerCm: this.pxPerCm(d), display: d })),
+      ...settings.gaze.devices.map((d): Item => ({ id: d.id, kind: d.kind, name: d.name, rect: { x: 0, y: 0, width: SIZE[d.kind][0], height: SIZE[d.kind][1] }, pxPerCm: 1, display: null }))
+    ]
+  }
+
+  publish(): void {
     const p = this.model?.profile
+    const shown = p?.surfaces.filter((s) => s.kind === 'display') ?? []
+    const errorCm = shown.length ? shown.reduce((n, s) => n + s.errorCm, 0) / shown.length : null
     this.core.state.gaze = {
-      calibrated: p !== undefined, errorCm: p?.errorCm ?? null, touchUp: p ? this.drift.needsTouchUp(p.errorCm) : false,
-      profiles: this.profiles.map(({ id, name, errorCm }) => ({ id, name, errorCm })), zones: p?.zones.map((z) => z.zone) ?? []
+      calibrated: p !== undefined, errorCm, touchUp: errorCm !== null && this.drift.needsTouchUp(errorCm),
+      surfaces: this.items().map((i): SurfaceView => {
+        const device = this.core.settings.gaze.devices.find((d) => d.id === i.id)
+        return { id: i.id, kind: i.kind, name: i.name, rect: i.display ? i.rect : { x: device!.x, y: device!.y, width: i.rect.width * 40, height: i.rect.height * 40 }, errorCm: p?.surfaces.find((s) => s.id === i.id)?.errorCm ?? null, distraction: this.core.settings.gaze.distractions.includes(i.id) }
+      })
     }
     this.core.changed()
   }
@@ -89,89 +122,119 @@ export class GazeController {
 
   // Calibration -------------------------------------------------------------
 
-  start(kind: 'full' | 'touchup', zones: ZoneName[], name: string): void {
-    const d = this.core.displays[0]
-    if (!d || (kind === 'touchup' && !this.model)) return
-    const at = (x: number, y: number): Point => ({ x: Math.round(d.dip.x + x * d.dip.width), y: Math.round(d.dip.y + y * d.dip.height) })
-    const full = GRID.flatMap((y, r) => (r % 2 ? [...GRID].reverse() : GRID).map((x) => ({ type: 'dot' as const, at: at(x, y), check: false })))
-    const check = [[0.28, 0.3], [0.72, 0.28], [0.5, 0.55], [0.76, 0.74], [0.24, 0.72]].map(([x, y]) => ({ type: 'dot' as const, at: at(x!, y!), check: true }))
-    const touch = [[0.12, 0.15], [0.88, 0.15], [0.88, 0.85], [0.12, 0.85]].map(([x, y]) => ({ type: 'dot' as const, at: at(x!, y!), check: false }))
-    this.run = {
-      kind, name: name.trim() || 'Desk', screen: d.dip, index: 0, since: this.core.now(), rows: [], dots: [], checks: [], zones: [],
-      steps: kind === 'full' ? [...full, ...check, ...zones.map((zone) => ({ type: 'zone' as const, zone }))] : touch
-    }
+  start(kind: 'full' | 'touchup', ids: string[]): void {
+    const known = this.model?.profile.surfaces.map((s) => s.id) ?? []
+    const items = this.items().filter((i) => (kind === 'full' ? ids.includes(i.id) : i.kind === 'display' && known.includes(i.id)))
+    if (items.length === 0) return
+    const dots = (list: [number, number][], item: number, check = false) => list.map((at): Step => ({ item, at, check }))
+    const steps = items.flatMap((it, i) => [{ item: i, at: null, check: false }, ...(kind === 'touchup' ? dots(TOUCH, i) : it.display ? [...dots(FIT, i), ...dots(CHECK, i, true)] : dots(CORNERS, i))])
+    this.run = { kind, items, steps, index: 0, since: null, rows: [], spots: [], problem: null, over: null }
     this.clear()
-    this.calibrating(true)
+    this.forget()
     this.show()
   }
 
   cancel(): void {
     this.run = null
     this.core.state.calibration = null
-    this.calibrating(false)
+    this.page(null)
     this.core.changed()
+  }
+
+  /** Nothing moves on by itself: every step waits for the person. */
+  step(c: 'next' | 'back' | 'stop'): void {
+    const r = this.run
+    if (!r) return
+    if (r.over) return void (c !== 'back' && this.cancel())
+    if (c === 'stop') return this.finish()
+    if (r.since !== null) return
+    if (c === 'back') {
+      if (r.index === 0) return
+      r.index--
+      r.spots.length = r.index
+      r.problem = null
+    } else if (r.steps[r.index]!.at === null) {
+      r.spots[r.index] = null
+      r.index++
+    } else {
+      r.since = this.core.now()
+      r.rows = []
+      r.problem = null
+    }
+    this.show()
   }
 
   private show(): void {
     const r = this.run!
-    const step = r.steps[r.index]!
-    const ran = this.core.now() - r.since
-    let view: CalibrationView['step']
-    let progress: number
-    if (step.type === 'dot') {
-      const dots = r.steps.filter((s) => s.type === 'dot').length
-      view = { type: 'dot', at: { x: step.at.x - r.screen.x, y: step.at.y - r.screen.y }, index: r.index, total: dots, check: step.check }
-      progress = Math.min(1, Math.max(0, (ran - SETTLE_MS) / RECORD_MS))
-    } else {
-      const recording = ran >= ZONE_READY_MS
-      view = { type: 'zone', zone: step.zone, phase: recording ? 'recording' : 'ready' }
-      progress = recording ? Math.min(1, (ran - ZONE_READY_MS) / ZONE_RECORD_MS) : ran / ZONE_READY_MS
+    const step = r.steps[r.index]
+    const item = r.items[step?.item ?? 0]!
+    const mine = r.steps.filter((s) => s.item === step?.item && s.at)
+    const [x, y] = step?.at ?? [0, 0]
+    this.core.state.calibration = {
+      kind: r.kind, name: item.name, surface: item.kind,
+      step: r.over ?? (step!.at === null ? { type: 'intro', index: step!.item, total: r.items.length } : {
+        type: 'dot', at: { x, y }, index: mine.indexOf(step!), total: mine.length, recording: r.since !== null
+      }),
+      progress: r.since === null ? 0 : Math.min(1, (this.core.now() - r.since) / RECORD_MS), problem: r.problem
     }
-    this.core.state.calibration = { kind: r.kind, step: view, progress }
+    this.page(item.display ?? this.core.displays[0]!)
     this.core.changed()
   }
 
-  private advance(): void {
+  private record(): void {
     const r = this.run!
     const step = r.steps[r.index]!
-    if (step.type === 'dot') (step.check ? r.checks : r.dots).push({ target: step.at, rows: r.rows })
-    else r.zones.push({ zone: step.zone, rows: r.rows })
-    r.rows = []
-    r.index++
-    r.since = this.core.now()
-    if (r.index < r.steps.length) return this.show()
-    this.finish(r)
+    const { rect } = r.items[step.item]!
+    r.since = null
+    if (r.rows.length < FEWEST) r.problem = this.core.live.light < 0.08 ? 'Too dark to see your eyes. Turn on a light and try this one again.' : 'Your eyes were not visible. Look at the camera side, then try this one again.'
+    else {
+      r.spots[r.index] = { target: { x: rect.x + step.at![0] * rect.width, y: rect.y + step.at![1] * rect.height }, rows: r.rows }
+      r.index++
+    }
+    if (r.index >= r.steps.length) this.finish()
+    else this.show()
   }
 
-  private finish(r: Run): void {
-    this.run = null
+  /** Also after a stop: every display or device that was finished is kept. */
+  private finish(): void {
+    const r = this.run!
+    const key = arrangement(this.core.displays.map((d) => d.dip))
     try {
-      let profile: GazeProfile
-      if (r.kind === 'touchup') {
-        profile = this.model!.profile
-        const seen = r.dots.filter((d) => d.rows.length >= 3)
-        if (seen.length < 3) throw new Error('Your eyes were not visible enough. Check the light and try again.')
-        profile.clicks = [...profile.clicks.slice(-20), ...seen.map((d) => ({ f: robustMean(d.rows), target: d.target, weight: 4 }))]
+      const of = (item: number, check: boolean) => r.steps.flatMap((s, i) => (s.item === item && s.check === check && r.spots[i] ? [r.spots[i]!] : []))
+      const whole = r.items.filter((_, i) => r.steps.every((s, k) => s.item !== i || s.at === null || r.spots[k]))
+      if (whole.length === 0) return this.cancel()
+      const profile: GazeProfile = this.profiles.find((p) => p.displays === key) ?? { id: `g${this.core.now()}`, name: '', createdAt: this.core.now(), displays: key, surfaces: [] }
+      let right: number | null = null
+      if (r.kind === 'touchup') for (const it of whole) {
+        const s = profile.surfaces.find((x) => x.id === it.id)!
+        s.clicks = [...s.clicks.slice(-20), ...of(r.items.indexOf(it), false).flatMap((d) => [0, 1].map(() => ({ f: robustMean(d.rows), target: d.target })))]
       } else {
-        profile = calibrate({ id: `g${this.core.now()}`, name: r.name, now: this.core.now(), screen: r.screen, pxPerCm: this.pxPerCm(), dots: r.dots, validation: r.checks, zones: r.zones })
-        this.profiles = [...this.profiles.filter((p) => p.name !== r.name), profile]
+        const fresh = whole.map((it) => ({ it, fit: of(r.items.indexOf(it), false), check: of(r.items.indexOf(it), true) }))
+        const kept = profile.surfaces.filter((s) => !whole.some((w) => w.id === s.id))
+        const surface = ({ id, kind, name, rect, pxPerCm }: Item, fit: Spot[], check: Spot[]) => buildSurface({ id, kind, name, rect, pxPerCm }, fit, check)
+        // First without the check dots, to measure honestly. Then they help as well.
+        const measured = fresh.map((x) => surface(x.it, x.fit, x.check))
+        const model = new GazeModel({ ...profile, surfaces: [...kept, ...measured] })
+        const seen = fresh.flatMap((x) => x.check.flatMap((c) => c.rows.map((f) => model.at(f).surface?.id === x.it.id)))
+        if (kept.length + fresh.length > 1 && seen.length > 0) right = seen.filter(Boolean).length / seen.length
+        profile.surfaces = [...kept, ...fresh.map((x, i) => ({ ...surface(x.it, [...x.fit, ...x.check], []), errorCm: measured[i]!.errorCm }))]
+        this.profiles = [...this.profiles.filter((p) => p !== profile), profile]
       }
       this.store.saveGaze(this.profiles)
-      this.useProfile(profile.id)
-      this.core.state.calibration = { kind: r.kind, step: { type: 'done', errorCm: profile.errorCm }, progress: 1 }
+      this.model = new GazeModel(profile)
+      this.drift.reset()
+      r.over = { type: 'done', results: profile.surfaces.filter((s) => whole.some((w) => w.id === s.id)).map((s) => ({ name: s.name, errorCm: s.errorCm })), right }
     } catch (e) {
-      this.core.state.calibration = { kind: r.kind, step: { type: 'failed', message: e instanceof Error ? e.message : String(e) }, progress: 0 }
+      r.over = { type: 'failed', message: e instanceof Error ? e.message : String(e) }
     }
-    this.core.changed()
+    this.publish()
+    this.show()
   }
 
-  /** Keeps the calibration moving even if the face is lost. */
   tick(): void {
     const r = this.run
-    if (r) {
-      const step = r.steps[r.index]!
-      const len = step.type === 'dot' ? SETTLE_MS + RECORD_MS : ZONE_READY_MS + ZONE_RECORD_MS
-      if (this.core.now() - r.since >= len) this.advance()
+    if (r?.since) {
+      if (this.core.now() - r.since >= RECORD_MS) this.record()
       else this.show()
     }
     if (this.last && this.core.now() - this.last.at > 1000 && this.highlight) this.clear()
@@ -186,41 +249,65 @@ export class GazeController {
     const face = f.face
     const usable = face !== null && face.confidence > 0.5 && f.light > 0.06
     if (!usable) {
-      live.gaze = null
-      live.look = null
-      live.zone = null
+      Object.assign(live, { gaze: null, look: null, zone: null, spot: null })
+      this.forget()
       return
     }
     live.look = { x: clamp((face.gaze[4]! + face.gaze[6]!) / 1.4 + face.gaze[8]! * 1.2), y: clamp((face.gaze[5]! + face.gaze[7]!) / 1.2 + face.gaze[9]! * 1.2) }
     if (face.blink > 0.5) {
       // Eyes closed for longer than a blink look at nothing.
-      if (this.last && now - this.last.at > 1500) live.zone = this.model ? 'none' : null
+      if (this.last && now - this.last.at > 1500) Object.assign(live, { zone: this.model ? 'none' : null, spot: null })
       return
     }
     this.last = { f: face.gaze, at: now }
 
     const r = this.run
-    if (r) {
-      const step = r.steps[r.index]!
-      const ran = now - r.since
-      if (ran >= (step.type === 'dot' ? SETTLE_MS : ZONE_READY_MS)) r.rows.push(face.gaze)
+    if (r && !r.over) {
+      // The first moment still belongs to the key press.
+      if (r.since !== null && now - r.since > 80) r.rows.push(face.gaze)
       return
     }
     if (!this.model) return
-    const raw = this.model.predict(face.gaze)
-    const p = { x: this.fx.filter(raw.x, now), y: this.fy.filter(raw.y, now) }
-    live.gaze = p
-    live.zone = this.model.zone(face.gaze, raw)
-    if (this.active) this.aim(p, now)
+    // One picture alone may pick the wrong display, so the choice is averaged over about a fifth of a second.
+    const fresh = this.model.scores(face.gaze)
+    this.scores = this.scores?.length === fresh.length ? fresh.map((v, i) => this.scores![i]! * 0.65 + v * 0.35) : fresh
+    const raw = this.model.at(face.gaze, this.scores)
+    if (raw.surface?.id !== this.spot?.r.surface?.id) this.steady.reset()
+    const at = raw.surface ?? this.model.profile.surfaces[0]!
+    const point = this.steady.add(raw.point, at.pxPerCm)
+    this.spot = { r: { ...raw, point }, at: now }
+    live.zone = this.zone(raw)
+    const s = raw.surface
+    live.spot = s && { id: s.id, x: clamp01((point.x - s.rect.x) / s.rect.width), y: clamp01((point.y - s.rect.y) / s.rect.height) }
+    live.gaze = s?.kind === 'display' ? point : null
+    if (this.active) this.aim(live.gaze, now)
   }
 
-  private aim(p: Point, now: number): void {
+  /** A display without a calibration makes every look beside the known places unclear, not wrong. */
+  private zone(r: GazeResult): Zone | null {
+    const s = r.surface
+    if (!s) return this.core.state.gaze.surfaces.every((x) => x.errorCm !== null) ? 'none' : null
+    if (this.core.settings.gaze.distractions.includes(s.id)) return s.kind === 'phone' ? 'phone' : 'none'
+    return s.kind === 'display' ? 'laptop' : s.kind
+  }
+
+  /** For the live eye tracker: the place in DIP and the usual error as a radius. */
+  marker(): { x: number; y: number; r: number } | null {
+    const m = this.spot
+    const done = this.run?.over?.type === 'done'
+    if (!m || m.r.surface?.kind !== 'display' || this.core.now() - m.at > 400 || !(done || (this.active && this.core.settings.gaze.tracker))) return null
+    return { ...m.r.point, r: Math.max(0.8, Math.min(6, m.r.surface.errorCm)) * m.r.surface.pxPerCm }
+  }
+
+  private aim(p: Point | null, now: number): void {
     const front = this.core.front
-    if (live(this.core) !== 'laptop' || front?.maximized) return this.clear()
+    if (!p) return this.clear()
     const at = toPhysical(this.core.displays, p)
     const w = this.core.windows.find((x) => x.visible > 0 && x.state !== 'minimized' && at.x >= x.rect.x && at.y >= x.rect.y && at.x < x.rect.x + x.rect.width && at.y < x.rect.y + x.rect.height)
     if (this.core.settings.gaze.readingScroll) this.read(w ?? null, at, now)
-    if (!w || w.hwnd === front?.hwnd || w.maximized) {
+    // A maximized window has its display for itself. On another display it can still be picked.
+    const alone = w && front && (front.maximized || w.maximized) && this.on(w) === this.on(front)
+    if (!w || w.hwnd === front?.hwnd || alone) {
       // A short glance back does not drop the target.
       this.lost ||= now
       if (now - this.lost > 200) this.clear()
@@ -237,6 +324,9 @@ export class GazeController {
       this.core.actuator.focus(w.hwnd)
       this.clear()
     }
+  }
+  private on(w: WindowInfo): number {
+    return displayAt(this.core.displays, { x: w.rect.x + w.rect.width / 2, y: w.rect.y + w.rect.height / 2 }, 'physical').id
   }
 
   private read(w: WindowInfo | null, at: Point, now: number): void {
@@ -278,14 +368,12 @@ export class GazeController {
   onClick(physical: Point): void {
     const now = this.core.now()
     if (!this.model || !this.last || now - this.last.at > 150 || this.run || !this.core.settings.gaze.learnFromClicks) return
-    const at = toDip(this.core.displays, physical)
-    const s = this.model.profile.screen
-    if (at.x < s.x || at.y < s.y || at.x > s.x + s.width || at.y > s.y + s.height) return
-    const p = this.model.predict(this.last.f)
+    const seen = this.model.learn(this.last.f, toDip(this.core.displays, physical))
+    if (!seen) return
     const before = this.core.state.gaze.touchUp
-    this.drift.add(Math.hypot(p.x - at.x, p.y - at.y) / this.model.profile.pxPerCm)
-    if (this.model.learn(this.last.f, at) && this.model.profile.clicks.length % 10 === 0) this.store.saveGaze(this.profiles)
-    if (this.drift.needsTouchUp(this.model.profile.errorCm) !== before) this.publish()
+    this.drift.add(seen.errorCm)
+    if (seen.used && ++this.learned % 10 === 0) this.store.saveGaze(this.profiles)
+    if (this.drift.needsTouchUp(this.core.state.gaze.errorCm ?? 0) !== before) this.publish()
   }
 
   frameRect(): Rect | null {
@@ -294,4 +382,6 @@ export class GazeController {
 }
 
 const clamp = (v: number) => Math.max(-1, Math.min(1, v))
-const live = (c: Core) => c.live.zone
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+/** Windows gives displays new numbers now and then; their size and place stay. */
+export const displayId = (d: DisplayMap) => `d${arrangement([d.dip])}`

@@ -1,14 +1,9 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { call, useUi } from '../store'
 import { DotField, type Figure } from '../ui/DotField'
-import { eye, focus, ring } from '../ui/shapes'
-import { mix } from '../ui/dots'
-
-const ZONE = {
-  tablet: ['Look at your tablet', 'Let your eyes move across it.'],
-  paper: ['Look at your paper', 'Let your eyes move across it.'],
-  phone: ['Look at where your phone lies', 'Just the spot. The phone does not have to be there.']
-}
+import { eye, focus } from '../ui/shapes'
+import { beep } from '../ui/sound'
+import { Tracker } from '../overlay/Tracker'
 
 /** The dots of the recorder. They wait for the space bar instead of moving on by themselves. */
 function Target({ x, y, recording }: { x: number; y: number; recording: boolean }) {
@@ -36,36 +31,61 @@ export function Calibration() {
   return dot ? <Target {...dot} /> : <Run />
 }
 
-/** One dot draws together while it is looked at, then flows to the next place. */
+const WHERE = [['top left corner', 0, 0], ['top right corner', 1, 0], ['middle', 0.5, 0.5], ['bottom right corner', 1, 1], ['bottom left corner', 0, 1]] as const
+const SHAPE = { display: [0, 0], tablet: [320, 230], paper: [210, 300], phone: [130, 280] }
+const step = (c: 'next' | 'back' | 'stop') => void call('gaze.step', c)
+
+/** One dot after another. Each waits for the space bar or a click, then draws together while the eyes are recorded. */
 function Run() {
   const c = useUi().calibration
+  const s = c?.step
+  const recording = s?.type === 'dot' && s.recording
+  const over = s?.type === 'done' || s?.type === 'failed'
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && void call('gaze.cancel')
-    window.addEventListener('keydown', esc)
-    return () => window.removeEventListener('keydown', esc)
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat) return
+      if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); step('next') }
+      else if (e.key === 'Backspace') step('back')
+      else if (e.key === 'Escape') step('stop')
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
   }, [])
-  const step = c?.step
-  const x = step?.type === 'dot' ? step.at.x - innerWidth / 2 : 0
-  const y = step?.type === 'dot' ? step.at.y - innerHeight / 2 : -90
+  const was = useRef(false)
+  useEffect(() => {
+    // A device is looked at away from the display, so the sound is the only sign.
+    if (recording !== was.current) beep(recording ? 'start' : 'end')
+    was.current = recording
+  }, [recording])
+  const device = c && c.surface !== 'display'
+  const dot = s?.type === 'dot' && !device
+  const x = dot ? (s.at.x - 0.5) * innerWidth : 0
+  const y = dot ? (s.at.y - 0.5) * innerHeight : -150
   const progress = c?.progress ?? 0
-  const kind = step?.type
   const figure = useMemo<Figure>(() => ({
-    key: kind === 'done' || kind === 'failed' ? 'eye' : 'gaze', live: kind === 'zone',
-    points: (t) => (kind === 'done' || kind === 'failed' ? eye().map((p) => ({ ...p, x: p.x * 2, y: p.y * 2 })) : kind === 'zone' ? ring(t, 29, mix(9, 5, progress)) : focus(progress)).map((p) => ({ ...p, x: x + p.x * 4, y: y + p.y * 4, r: 1.8 }))
-  }), [x, y, progress, kind])
-  if (!step) return null
+    key: dot ? 'gaze' : 'eye', live: false,
+    points: () => (dot ? focus(progress) : eye().map((p) => ({ ...p, x: p.x * 0.5, y: p.y * 0.5 }))).map((p) => ({ ...p, x: x + p.x * 4, y: y + p.y * 4, r: 1.8 }))
+  }), [x, y, progress, dot])
+  if (!c || !s) return null
+  const [w, h] = SHAPE[c.surface] as [number, number]
+  const spot = s.type === 'dot' ? WHERE.find(([, a, b]) => a === s.at.x && b === s.at.y) : undefined
   return (
-    <div style={{ position: 'fixed', inset: 0, background: '#000', cursor: step.type === 'dot' ? 'none' : 'default' }}>
-      <DotField figure={figure} width={innerWidth} height={innerHeight} pitch={1} radius={1} style={{ position: 'absolute', inset: 0 }} />
-      {step.type !== 'dot' && (
-        <div style={{ position: 'absolute', left: 0, right: 0, top: '50%', textAlign: 'center' }}>
-          {step.type === 'zone' ? <><h1>{ZONE[step.zone][0]}</h1><p className="dim" style={{ marginTop: 8 }}>{step.phase === 'ready' ? ZONE[step.zone][1] : 'Hold on'}</p></>
-          : step.type === 'done' ? <><h1>{step.errorCm.toFixed(1)} cm off on average</h1><p className="dim" style={{ marginTop: 8 }}>{step.errorCm <= 3.5 ? 'Good enough to tell your windows apart.' : 'Better light and a steady seat help. You can try again at any time.'}</p></>
-          : <><h1>That did not work</h1><p className="dim" style={{ marginTop: 8 }}>{step.message}</p></>}
-          {(step.type === 'done' || step.type === 'failed') && <button className="btn tall main" autoFocus style={{ marginTop: 32 }} onClick={() => void call('gaze.cancel')}>Done</button>}
-        </div>
-      )}
-      {step.type === 'dot' && step.index === 0 && <p className="dim" style={{ position: 'absolute', left: 0, right: 0, bottom: 64, textAlign: 'center' }}>Follow the dot with your eyes. Esc stops.</p>}
+    <div className="cal" style={{ cursor: dot ? 'none' : 'default' }} onClick={() => step('next')}>
+      {(dot || s.type === 'intro') && <DotField figure={figure} width={innerWidth} height={innerHeight} pitch={1} radius={1} style={{ position: 'absolute', inset: 0 }} />}
+      {over && <Tracker />}
+      {s.type === 'intro' && <div className="mid"><h1>{c.name}</h1><p className="dim">{device ? `Put it where it usually lies. You will look at its corners and its middle; a sound tells you when to start and when you may look back here.` : 'Sit as you usually do. Look at each dot and press Space or click while you look at it. Hold your gaze until the sound.'}</p>
+        <small>{s.total > 1 ? `${s.index + 1} of ${s.total}` : ''}</small></div>}
+      {s.type === 'dot' && device && <div className="mid">
+        <div className="thing" style={{ width: w, height: h }}><i data-on={recording} style={{ left: `${s.at.x * 100}%`, top: `${s.at.y * 100}%` }} /></div>
+        <h1>{recording ? 'Hold on' : `${c.name}: ${spot?.[0] ?? 'middle'}`}</h1><p className="dim">{recording ? 'Until the sound.' : 'Look at the real one, not at this picture. Then press Space.'}</p></div>}
+      {s.type === 'done' && <div className="mid"><h1>{c.kind === 'touchup' ? 'Touched up' : s.results.map((r) => `${r.name}: ${r.errorCm.toFixed(1)} cm`).join(', ')}</h1>
+        <p className="dim">{s.right !== null ? `The right place was picked in ${Math.round(s.right * 100)} % of the pictures. ` : ''}{c.kind === 'touchup' ? '' : 'That is how far off it is on average. '}Now look around on all displays: the dot shows where Iris thinks you look.</p></div>}
+      {s.type === 'failed' && <div className="mid"><h1>That did not work</h1><p className="dim">{s.message}</p></div>}
+      {c.problem && <p className="problem" role="alert" style={{ top: dot && s.at.y < 0.5 ? '62%' : '38%' }}>{c.problem}</p>}
+      <div className="keys" style={{ opacity: dot && s.at.y > 0.8 ? 0 : 1 }} onClick={(e) => e.stopPropagation()}>
+        {over ? <button className="btn tall main" onClick={() => step('next')}>Done</button> : dot ? <p className="dim">{s.index + 1} of {s.total}. Space: record. Backspace: back. Esc: finish.</p>
+        : <><button className="btn tall" onClick={() => step('back')}>Back</button><button className="btn tall main" disabled={recording} onClick={() => step('next')}>{s.type === 'intro' ? 'Start, Space' : 'Record, Space'}</button><button className="btn tall" onClick={() => step('stop')}>Finish, Esc</button></>}
+      </div>
     </div>
   )
 }

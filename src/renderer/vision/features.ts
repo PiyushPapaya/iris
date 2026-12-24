@@ -19,6 +19,20 @@ function iris(l: P[], centre: number, inner: number, outer: number): [number, nu
   return [dx * ux + dy * uy, -dx * uy + dy * ux]
 }
 
+/** Lid opening and the way from the upper lid to the iris to the lower lid, in eye widths. Most of looking up and down shows here. */
+function lids(l: P[], centre: number, outer: number, inner: number, up: number[], low: number[]): number[] {
+  const a = l[outer]!
+  const b = l[inner]!
+  const w = len(a, b) || 1e-6
+  let nx = -(b.y - a.y) / w
+  let ny = (b.x - a.x) / w
+  if (ny < 0) [nx, ny] = [-nx, -ny]
+  const on = (p: { x: number; y: number }) => (p.x * nx + p.y * ny) / w
+  const avg = (ids: number[]) => ids.reduce((s, i) => s + on(l[i]!), 0) / ids.length
+  const [u, d, c] = [avg(up), avg(low), on(l[centre]!)]
+  return [d - u, c - u, d - c]
+}
+
 /** `m` is MediaPipe's column-major head pose matrix; its translation is in centimetres. */
 export function gazeOf(l: P[], s: Shapes, m: ArrayLike<number>): number[] {
   const g = (k: string) => s[k] ?? 0
@@ -27,11 +41,19 @@ export function gazeOf(l: P[], s: Shapes, m: ArrayLike<number>): number[] {
   const yaw = Math.atan2(m[8]!, m[10]!)
   const pitch = Math.asin(Math.max(-1, Math.min(1, -m[9]!)))
   const roll = Math.atan2(m[1]!, m[5]!)
-  return [
-    -left[0], left[1], right[0], right[1],
+  const look = [
     g('eyeLookOutRight') - g('eyeLookInRight'), g('eyeLookDownRight') - g('eyeLookUpRight'),
-    g('eyeLookInLeft') - g('eyeLookOutLeft'), g('eyeLookDownLeft') - g('eyeLookUpLeft'),
-    yaw, pitch, roll, m[12]! / 50, m[13]! / 50, (m[14]! + 50) / 50
+    g('eyeLookInLeft') - g('eyeLookOutLeft'), g('eyeLookDownLeft') - g('eyeLookUpLeft')
+  ] as const
+  // The nose line meets the plane of the camera here, in units of 20 cm.
+  const reach = Math.abs(m[10]!) > 0.2 ? m[14]! / m[10]! : 0
+  const far = -m[14]! / 50
+  return [
+    -left[0], left[1], right[0], right[1], ...look,
+    yaw, pitch, roll, m[12]! / 50, m[13]! / 50, (m[14]! + 50) / 50,
+    ...lids(l, 468, 33, 133, [159, 158, 160], [145, 153, 144]), ...lids(l, 473, 263, 362, [386, 385, 387], [374, 380, 373]),
+    (m[12]! - m[8]! * reach) / 20, (m[13]! - m[9]! * reach) / 20,
+    ((right[0] - left[0]) / 2) * far, ((left[1] + right[1]) / 2) * far, ((look[0] + look[2]) / 2) * far, ((look[1] + look[3]) / 2) * far, yaw * far, pitch * far
   ]
 }
 

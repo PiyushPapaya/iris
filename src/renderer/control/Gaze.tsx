@@ -1,26 +1,50 @@
 import { useState } from 'react'
+import type { Device, DeviceKind } from '../../shared/settings'
 import { call, set, useUi } from '../store'
-import { Setting, Slider, Switch } from '../ui/controls'
+import { Segment, Setting, Slider, Switch } from '../ui/controls'
 import type { PageProps } from './Control'
+import { Desk } from './Desk'
 
-type Zone = 'tablet' | 'paper' | 'phone'
-const ZONES: [Zone, string][] = [['tablet', 'Tablet'], ['paper', 'Paper'], ['phone', 'Phone']]
+const KINDS: [DeviceKind, string][] = [['tablet', 'Tablet'], ['paper', 'Paper'], ['phone', 'Phone']]
 
-/** Name and places for a new calibration. */
-export function Calibrate({ first }: { first?: string }) {
+/** The desk: every display, everything beside it, and the calibration of each. */
+export function Places() {
   const s = useUi()
-  const [name, setName] = useState(first ?? 'Desk')
-  const [zones, setZones] = useState<Zone[]>(['paper', 'phone'])
+  const { devices, distractions } = s.settings.gaze
+  const all = s.gaze.surfaces
+  const [picked, pick] = useState<string | null>(null)
+  const p = all.find((x) => x.id === picked) ?? all[0]
   const ready = s.settings.devices.cameraAllowed && s.camera === 'on'
+  const open = all.filter((x) => x.errorCm === null)
+  const change = (id: string, to: Partial<Device>) => set('gaze.devices', devices.map((d) => (d.id === id ? { ...d, ...to } : d)))
+  const add = (kind: DeviceKind, name: string) => {
+    const id = `${kind}-${Date.now()}`
+    const right = Math.max(...all.map((x) => x.rect.x + x.rect.width))
+    const low = Math.max(...all.map((x) => x.rect.y + x.rect.height))
+    set('gaze.devices', [...devices, { id, kind, name, x: kind === 'paper' ? all[0]!.rect.x : right + 80, y: kind === 'paper' ? low + 80 : low - 600 }])
+    if (kind === 'phone') set('gaze.distractions', [...distractions, id])
+    pick(id)
+  }
+  const start = (ids: string[]) => void call('gaze.calibrate', { kind: 'full', surfaces: ids })
+  if (!p) return null
+  const off = distractions.includes(p.id)
   return (
     <>
-      <Setting name="Seat" about="Each seat or dock keeps its own calibration."><input className="field" aria-label="Seat" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></Setting>
-      <Setting name="Other places" about="Guard then knows that looking there is fine, or not.">
-        <div className="seg" role="group" aria-label="Other places">{ZONES.map(([id, n]) => <button key={id} aria-pressed={zones.includes(id)} onClick={() => setZones(zones.includes(id) ? zones.filter((z) => z !== id) : [...zones, id])}>{n}</button>)}</div>
+      <Desk surfaces={all} picked={p.id} onPick={pick} onMove={(id, x, y) => change(id, { x, y })} />
+      <div className="row" style={{ padding: '12px 0 4px' }}>
+        <span className="grow dim">Add what else you look at</span>
+        {KINDS.map(([kind, name]) => <button key={kind} className="btn" disabled={devices.length >= 8} onClick={() => add(kind, name)}>{name}</button>)}
+      </div>
+      <Setting name={p.name} about={p.errorCm === null ? 'Not set up, so Iris never says you look at it, and never that you look away.' : p.kind === 'display' ? `${p.errorCm.toFixed(1)} cm off on average, measured on places it had not seen.` : `Set up, about ${p.errorCm.toFixed(1)} cm.`}>
+        {p.errorCm !== null && <button className="link" onClick={() => void call('gaze.remove', p.id)}>Forget</button>}
+        <button className={p.errorCm === null ? 'btn main' : 'btn'} disabled={!ready} onClick={() => start([p.id])}>{p.errorCm === null ? 'Set up' : 'Set up again'}</button>
       </Setting>
+      {p.kind !== 'display' && <Setting name="Name"><button className="link" onClick={() => { set('gaze.devices', devices.filter((d) => d.id !== p.id)); void call('gaze.remove', p.id); pick(null) }}>Remove</button>
+        <input key={p.id} className="field" aria-label="Name" maxLength={40} defaultValue={p.name} onBlur={(e) => e.target.value.trim() && change(p.id, { name: e.target.value.trim() })} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></Setting>}
+      <Setting name="During a session" about="What Guard makes of it when you look there."><Segment label="During a session" value={off ? 'off' : 'work'} options={[['work', 'Work'], ['off', 'Distraction']]} onChange={(v) => set('gaze.distractions', v === 'off' ? [...distractions, p.id] : distractions.filter((x) => x !== p.id))} /></Setting>
       <div className="row" style={{ paddingTop: 16 }}>
-        <button className="btn tall main" disabled={!ready || !name.trim()} onClick={() => void call('gaze.calibrate', { kind: 'full', zones, name })}>Calibrate</button>
-        <small>{ready ? 'Takes about 30 seconds. Sit as you usually do.' : s.settings.devices.cameraAllowed ? 'Waiting for the camera.' : 'Allow the camera in Settings first.'}</small>
+        <button className={open.length > 0 ? 'btn tall main' : 'btn tall'} disabled={!ready} onClick={() => start((open.length > 0 ? open : all).map((x) => x.id))}>{open.length === 0 ? 'Set up everything again' : open.length === all.length ? 'Set up everything' : `Set up what is missing, ${open.length}`}</button>
+        <small>{ready ? 'About 40 seconds per display. You set the pace; every point waits for you.' : s.settings.devices.cameraAllowed ? 'Waiting for the camera. Turn Gaze on first.' : 'Allow the camera in Settings first.'}</small>
       </div>
     </>
   )
@@ -29,22 +53,15 @@ export function Calibrate({ first }: { first?: string }) {
 export function Gaze(_: PageProps) {
   const s = useUi()
   const g = s.settings.gaze
-  const [fresh, setFresh] = useState(false)
-  const active = s.gaze.profiles.find((p) => p.id === g.profile) ?? s.gaze.profiles.at(-1)
   return (
     <>
-      <header><h1>Gaze</h1><p>Look at a window to pick it, pinch to bring it forward. Looking alone never clicks, types or closes anything.</p></header>
+      <header><h1>Gaze</h1><p>Iris sees which display you look at and roughly where. Looking alone never clicks, types or closes anything.</p></header>
       <Setting name="Gaze" about="Uses the camera while it is on."><Switch label="Gaze" on={s.settings.features.gaze} onChange={(v) => set('features.gaze', v)} /></Setting>
+      <Setting name="Live eye tracker" about="A dot on your displays that follows your eyes. The ring is as wide as the usual error."><Switch label="Live eye tracker" on={g.tracker} onChange={(v) => set('gaze.tracker', v)} /></Setting>
       <section>
-        <h2>Calibration</h2>
-        {s.gaze.profiles.map((p) => (
-          <Setting key={p.id} name={p.name} about={`${p.errorCm.toFixed(1)} cm off on average`}>
-            <button className="link" onClick={() => void call('gaze.removeProfile', p.id)}>Remove</button>
-            <button className={p.id === active?.id ? 'btn main' : 'btn'} aria-pressed={p.id === active?.id} onClick={() => void call('gaze.useProfile', p.id)}>{p.id === active?.id ? 'In use' : 'Use'}</button>
-          </Setting>
-        ))}
-        {active && <Setting name="Touch-up" about={s.gaze.touchUp ? 'Your last clicks were further off than usual. This takes 5 seconds.' : 'Four dots, 5 seconds. For when it feels a little off.'}><button className={s.gaze.touchUp ? 'btn main' : 'btn'} disabled={s.camera !== 'on'} onClick={() => void call('gaze.calibrate', { kind: 'touchup', zones: [], name: active.name })}>Start</button></Setting>}
-        {active && !fresh ? <Setting name="New calibration" about="For another seat, or from scratch."><button className="btn" onClick={() => setFresh(true)}>Set up</button></Setting> : <Calibrate first={active?.name} />}
+        <h2>Your desk</h2>
+        <Places />
+        {s.gaze.calibrated && <Setting name="Touch-up" about={s.gaze.touchUp ? 'Your last clicks were further off than usual. Five dots per display fix that.' : 'Five dots per display, for when it feels a little off.'}><button className={s.gaze.touchUp ? 'btn main' : 'btn'} disabled={s.camera !== 'on'} onClick={() => void call('gaze.calibrate', { kind: 'touchup', surfaces: [] })}>Start</button></Setting>}
       </section>
       <section>
         <h2>Behaviour</h2>

@@ -160,7 +160,7 @@ export class VisionController {
     this.core.changed()
   }
   private clearLive(): void {
-    Object.assign(this.core.live, { gaze: null, look: null, zone: null, face: null, phone: null, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
+    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
   }
 
   /** A camera that is on but silent means a stuck driver or a hung page. */

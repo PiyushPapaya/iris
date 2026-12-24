@@ -1,11 +1,10 @@
-import { calibrate, GazeModel } from '../engine/gaze'
+import { buildSurface, GazeModel, type Surface } from '../engine/gaze'
 import { AirEngine, type AirConfig, type AirEvent } from '../engine/hand'
 import { LipRecognizer, type LipTemplate } from '../engine/lips'
 import { DOT_MS } from '../engine/script'
 import { synthHand } from '../engine/synth'
 import { GuardEngine, type Facts, type GuardConfig } from '../main/guard/engine'
 import type { Recording } from '../shared/recording'
-import type { Point } from '../shared/signals'
 
 /**
  * Runs recordings through the same engines the app uses. Every recording is split: one part for tuning,
@@ -63,6 +62,7 @@ function runAir(frames: Frame[], cfg: AirConfig, on: boolean): Timed[] {
     const p = f.hands?.[0]?.points[9]
     if (on && !air.state.engaged && p) {
       const palm = synthHand({ pose: 'palm', x: p[0], y: p[1] })
+      // It is gone long enough before the first real hand not to look like a movement.
       for (let t = f.t - cfg.engageMs - 200; t < f.t - 60; t += 30) air.frame({ t, latency: 0, fps: 30, light: 0.5, hands: [{ score: 1, right: true, points: palm }] }, t)
     }
     add(f.t, air.frame(f, f.t))
@@ -109,59 +109,59 @@ function hands(i: ReplayInput, by: Map<string, Recording>): Row[] {
   return out
 }
 
-const dist = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y)
 const usable = (f: Frame) => f.face !== undefined && f.face !== null && f.face.confidence > 0.5 && f.face.blink <= 0.5
-const PLACES = { tablet: 'tablet', paper: 'paper', 'phone-desk': 'phone' } as const
+const PLACES = ['tablet', 'paper', 'phone-desk'] as const
 
-/** Every display is calibrated on its own here. The app itself only knows the main one. */
+/** All displays and devices together, as in the app. */
 function eyes(i: ReplayInput, by: Map<string, Recording>): Row[] {
   const out: Row[] = []
   const dots = i.recordings.filter((r) => r.step.kind === 'dots')
-  const read = (r: Recording) => r.marks.map((m) => ({
-    index: m.index, target: { x: r.step.display!.dip.x + r.step.dots[m.index]![0] * r.step.display!.dip.width, y: r.step.display!.dip.y + r.step.dots[m.index]![1] * r.step.display!.dip.height },
-    rows: r.frames.filter((f) => f.t >= m.t && f.t <= m.t + DOT_MS + 50 && usable(f)).map((f) => f.face!.gaze)
-  }))
-  const zones = Object.entries(PLACES).flatMap(([id, zone]) => {
-    const r = by.get(`look-${id}`)
-    return r ? [{ zone, rows: stretch(r, 0, 0.4).frames.filter(usable).map((f) => f.face!.gaze) }] : []
-  })
-  const fit = (r: Recording): GazeModel | string => {
-    const all = read(r)
+  const read = (r: Recording) => {
+    const { dip } = r.step.display!
+    return r.marks.map((m) => ({
+      index: m.index, target: { x: dip.x + r.step.dots[m.index]![0] * dip.width, y: dip.y + r.step.dots[m.index]![1] * dip.height },
+      rows: r.frames.filter((f) => f.t >= m.t && f.t <= m.t + DOT_MS + 50 && usable(f)).map((f) => f.face!.gaze)
+    }))
+  }
+  const surfaces: Surface[] = []
+  for (const r of dots) {
+    const d = r.step.display!
     try {
-      return new GazeModel(calibrate({ id: 'r', name: 'r', now: 0, screen: r.step.display!.dip, pxPerCm: r.step.display!.pxPerCm ?? 50, dots: all.filter((d) => d.index < 9), validation: all.filter((d) => d.index < 9), zones }))
+      surfaces.push(buildSurface({ id: r.step.id, kind: 'display', name: r.step.title, rect: d.dip, pxPerCm: d.pxPerCm ?? 50 }, read(r).filter((x) => x.index < 9), []))
     } catch (e) {
-      return e instanceof Error ? e.message : String(e)
+      out.push(row('Eyes', r.step.title, { hits: 0, of: 0, note: `Calibration failed: ${e instanceof Error ? e.message : String(e)}` }))
     }
   }
-  for (const r of dots) {
-    const model = fit(r)
-    if (typeof model === 'string') {
-      out.push(row('Eyes', r.step.title, { hits: 0, of: 0, note: `Calibration failed: ${model}` }))
-      continue
-    }
-    const errs = read(r).filter((d) => (i.part === 'held' ? d.index >= 11 : d.index === 9 || d.index === 10)).flatMap((d) => d.rows.map((f) => dist(model.predict(f), d.target)))
-    const px = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : NaN
-    const cm = r.step.display!.pxPerCm
-    out.push(row('Eyes', `${r.step.title}, mean error`, { of: errs.length, note: Number.isNaN(px) ? 'eyes not visible' : `${cm ? `${(px / cm).toFixed(1)} cm, ` : ''}${Math.round((px / r.step.display!.dip.width) * 100)} % of the width, over ${errs.length} pictures` }))
+  if (surfaces.length === 0) return out
+  for (const id of PLACES) {
+    // Nobody knows where exactly the eyes were, only which device it was.
+    const rows = by.has(`look-${id}`) ? stretch(by.get(`look-${id}`)!, 0, 0.4).frames.filter(usable).map((f) => f.face!.gaze) : []
+    if (rows.length > 0) surfaces.push({ id: `look-${id}`, kind: id === 'phone-desk' ? 'phone' : id, name: id, rect: { x: 0, y: 0, width: 20, height: 20 }, pxPerCm: 1, clicks: [], errorCm: 0, samples: rows.filter((_, k) => k % 5 === 0).map((f) => ({ f, target: { x: 10, y: 10 } })) })
   }
-
-  const main = dots.find((r) => r.step.display!.primary)
-  const model = main && fit(main)
-  if (!main || !model || typeof model === 'string') return out
-  const place = (name: string, frames: Frame[], want: string) => {
-    const got = frames.filter(usable).map((f) => model.zone(f.face!.gaze, model.predict(f.face!.gaze)))
+  const model = new GazeModel({ id: 'r', name: 'r', createdAt: 0, displays: '', surfaces })
+  const place = (name: string, rows: number[][], want: string | null) => {
     const others = new Map<string, number>()
-    for (const g of got) if (g !== want) others.set(g, (others.get(g) ?? 0) + 1)
-    out.push(row('Eyes', name, { hits: got.length - [...others.values()].reduce((a, b) => a + b, 0), of: got.length, note: [...others].map(([k, n]) => `${k} ${Math.round((n / got.length) * 100)} %`).join(', ') }))
+    for (const f of rows) {
+      const got = model.at(f).surface
+      if ((got?.id ?? null) !== want) others.set(got?.name ?? 'elsewhere', (others.get(got?.name ?? 'elsewhere') ?? 0) + 1)
+    }
+    out.push(row('Eyes', name, { hits: rows.length - [...others.values()].reduce((a, b) => a + b, 0), of: rows.length, note: [...others].map(([k, n]) => `${k} ${Math.round((n / rows.length) * 100)} %`).join(', ') }))
   }
-  for (const r of dots) {
-    const wanted = r.marks.filter((m) => (i.part === 'held' ? m.index >= 11 : m.index === 9 || m.index === 10))
-    // The app has no name for a second display; "none" is what makes Guard say "Eyes off your work".
-    place(`Place: ${r.step.title.toLowerCase()}`, r.frames.filter((f) => wanted.some((m) => f.t >= m.t && f.t <= m.t + DOT_MS)), r === main ? 'laptop' : 'second display')
+  for (const r of dots.filter((x) => surfaces.some((s) => s.id === x.step.id))) {
+    const s = surfaces.find((x) => x.id === r.step.id)!
+    const only = new GazeModel({ id: 'r', name: 'r', createdAt: 0, displays: '', surfaces: [s] })
+    const spots = read(r).filter((d) => (i.part === 'held' ? d.index >= 11 : d.index === 9 || d.index === 10))
+    const errs = spots.flatMap((d) => d.rows.map((f) => {
+      const p = only.at(f).point
+      return Math.hypot(p.x - d.target.x, p.y - d.target.y)
+    }))
+    const px = errs.reduce((a, b) => a + b, 0) / errs.length
+    out.push(row('Eyes', `${r.step.title}, mean error`, { of: errs.length, note: errs.length === 0 ? 'eyes not visible' : `${(px / s.pxPerCm).toFixed(1)} cm, ${Math.round((px / s.rect.width) * 100)} % of the width, over ${errs.length} pictures` }))
+    place(`Place: ${r.step.title.toLowerCase()}`, spots.flatMap((d) => d.rows), s.id)
   }
-  for (const [id, want] of [['tablet', 'tablet'], ['paper', 'paper'], ['phone-desk', 'phone'], ['phone-hand', 'phone'], ['room', 'none']] as const) {
+  for (const [id, want] of [['tablet', 'look-tablet'], ['paper', 'look-paper'], ['phone-desk', 'look-phone-desk'], ['room', null]] as const) {
     const r = by.get(`look-${id}`)
-    if (r) place(`Place: ${r.step.title.toLowerCase()}`, (i.part === 'held' ? stretch(r, HELD_FROM, 1) : stretch(r, 0.4, HELD_FROM)).frames, want)
+    if (r) place(`Place: ${r.step.title.toLowerCase()}`, (i.part === 'held' ? stretch(r, HELD_FROM, 1) : stretch(r, 0.4, HELD_FROM)).frames.filter(usable).map((f) => f.face!.gaze), want)
   }
   return out
 }
