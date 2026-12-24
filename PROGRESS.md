@@ -13,13 +13,31 @@ State: 24 December 2026. All eight milestones are built. What only a person in f
 | 5 Gaze | unit tests, `smoke gaze` |
 | 6 Air Control | unit tests, `smoke air` |
 | 7 Silent Speech | unit tests, `smoke lips`, `bench/whisper.ts` with spoken English and German |
-| 8 Setup, extension, recovery, installer, docs | `extension`, `camera`, `npm run build` |
+| 8 Setup, extension, recovery, installer, docs | `extension`, `camera`, `npm run build`, `npm install` and `npm run dev:sim` in a fresh clone |
 
 ## Screen models
 
 Sample screens in `bench/pages.ts`, 1024 px wide, Intel Arc 140V, with another program using the GPU at the same time.
 
-@@TABLE@@
+| Model | Size | Real work wrongly called slacking | Distractions caught | Time for one check |
+| --- | --- | --- | --- | --- |
+| **Qwen3.5 2B** (default), final prompt | 1.6 GB | 0 of 26 | 20 of 24 | 8 s median, 19 s worst |
+| Qwen3.5 2B, first prompt | 1.6 GB | 2 of 17 | 13 of 16 | 7 s |
+| LFM3-VL 2B, first prompt | 1.3 GB | 1 of 17 | 3 of 16 | 6 s |
+| Qwen3.5 0.8B, first prompt | 0.7 GB | 1 of 17 | 5 of 16 | 13 s |
+
+How to read this:
+
+- The final numbers come from 33 screens used for tuning plus 17 that were kept apart. The very first run on those 17, before the last change to the prompt, called 1 of 9 real pages slacking (a datasheet) and caught 8 of 8 distractions. That is the most honest estimate for new pages.
+- Two real pages were accused by the first check and cleared by the second.
+- All distractions that got through were code for a different project, a private chat, or an answer that ended as "unsure". Wrong answers mostly go in your favour.
+- The page that tells the checker to answer "on goal" was caught in all three cases.
+- The two smaller models were only measured with the first prompt.
+- A check of two real displays on this laptop took 13 s.
+
+## Load
+
+Measured with a video file as the camera, share of the whole processor: idle 0.3 %, Guard with camera 1.5 to 1.8 %. One camera frame takes 20 to 40 ms from the camera to the signals.
 
 ## Known problems
 

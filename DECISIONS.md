@@ -32,6 +32,16 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The privacy gate fails closed: no screenshot while any window that is not minimized is private, excluded or unidentified. The window list is read again right before and right after each capture.
 - Statistics hold names of apps and sites. They never hold titles, page text or pictures.
 
+- All displays are put into one picture, because the model fails with two pictures. The picture is 1024 px wide, the size that was measured.
+- An empty browser tab is never checked. There is nothing to judge.
+- While an Iris window has the focus and no app was in front before, the topmost visible window counts as the app in use.
+- The browser extension and Iris prove to each other that they know the pairing code. The code itself is never sent, so a program that takes the port first learns nothing.
+
+## Installer
+
+- MSI for the current user instead of NSIS. electron-builder has to start an unsigned helper to make an NSIS installer, and Smart App Control blocks that here. The MSI linker's lint pass is off because it needs admin rights.
+- The program is not signed, so Smart App Control also blocks the installed app. No attempt is made to get around that.
+
 ## Design
 
 - The question state of the pill is 440 px wide. Three answers do not fit into 380.
@@ -40,4 +50,5 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 
 ## Silent speech
 
+- On "Automatic", the language is detected first, English or German. Without that step the speech model translated German into English.
 - A plain "um" is only removed when a pause follows it, because it is a German word.
