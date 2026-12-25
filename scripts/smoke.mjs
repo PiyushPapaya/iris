@@ -181,7 +181,7 @@ const parts = {
     await t.run('skip:10')
     ok('a long one is noticed', (await session()).reason?.text.startsWith('Head down'), await session())
     await t.sim({ gazeY: 0.5, idle: false })
-    ok('and forgiven when the head comes up', await until(async () => (await session()).state === 'FOCUSED'))
+    ok('and forgiven when the head comes up', await until(async () => (await session()).state === 'FOCUSED'), [await session(), (await t.state()).air])
   },
   async displays(t) {
     const s = await t.state()
@@ -415,7 +415,9 @@ const head = (file) => { try { return readFileSync(file).subarray(0, 8).toString
 // Only one instance can own the global shortcuts, so that part runs alone.
 const names = only.length ? only : Object.keys(parts)
 // Six at a time: with more, this laptop drops simulated hand frames and gestures fail for no other reason.
-const waiting = names.filter((n) => n !== 'keys' && n !== 'fallback')
+const alone = ['own', 'keys', 'fallback']
+const waiting = names.filter((n) => !alone.includes(n))
 await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length) await part(waiting.shift()) }))
-for (const n of ['keys', 'fallback']) if (names.includes(n)) await part(n)
+// `own` moves the hand step by step from here, and on a busy computer the movement gets too slow to be the same one.
+for (const n of alone) if (names.includes(n)) await part(n)
 process.exitCode = failed ? 1 : 0

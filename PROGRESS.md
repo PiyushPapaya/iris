@@ -91,6 +91,7 @@ Idle 0.3 %, Guard with camera and a phone in the picture 6.6 %, everything on 8.
 ### Known limits
 
 - A game in exclusive full screen cannot be covered. It is minimized instead (unit test only).
+- `smoke posture` failed once in five full runs ("forgiven when the head comes up") and never in 18 runs of that part alone or under load. The cause is not known. The check now prints the state when it fails.
 - The computer voices say some words wrongly themselves, so the errors on the 20 sentences are a rough number.
 
 ### Needs Piyush
