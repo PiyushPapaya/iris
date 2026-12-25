@@ -220,7 +220,7 @@ function main(): void {
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
       face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
-      hands: airOn || state.teach || speech.needsHands || vision.viewing ? 30 : 0,
+      hands: airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : 0,
       phone: session || vision.viewing ? 1.5 : 0
     }
   }, () => micOn || (settings.features.lips && installed(SPEECH_MODEL)), (on) => {
@@ -361,6 +361,7 @@ function main(): void {
     if (state.paused) {
       speech.abort()
       if (state.calibration) gaze.cancel()
+      teacher.close()
     }
     vision.sync()
     dirty = true
@@ -717,6 +718,7 @@ function main(): void {
     },
     'air.teach': (c) => {
       if (c === 'open' && state.recorder) return core.hint('Close the recorder first')
+      if (state.paused && (c === 'open' || c === 'record')) return core.hint('Iris is paused')
       teacher[c]()
       air.sync()
       vision.sync()
