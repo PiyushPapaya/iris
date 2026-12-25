@@ -9,7 +9,7 @@ export async function open({ scale = 1, args = [], env: extra = {}, sim: simulat
   const data = mkdtempSync(join(tmpdir(), 'iris-sim-'))
   const env = { ...process.env, IRIS_ASIDE: '1', IRIS_DATA: data, ...extra }
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await electron.launch({ executablePath: 'node_modules/electron/dist/electron.exe', args: [`--force-device-scale-factor=${scale}`, 'out/main/index.js', ...(simulated ? ['--sim'] : []), '--allow-capture', '--open', ...args], env })
+  const app = await electron.launch({ executablePath: 'node_modules/electron/dist/electron.exe', args: [...(scale ? [`--force-device-scale-factor=${scale}`] : []), 'out/main/index.js', ...(simulated ? ['--sim'] : []), '--allow-capture', '--open', ...args], env })
   const errors = []
   const watched = new WeakSet()
   const watch = (p) => {

@@ -9,7 +9,9 @@ export type GuardStep = 'none' | 'nudge' | 'dim' | 'block'
 export interface Strike { id: string; at: number; label: string; reason: string; wrong: boolean }
 /** One dot of the report: focused, drifting, away or unclear. */
 export interface MinuteDot { s: 'f' | 'd' | 'a' | 'u'; reason: string }
-export interface Question { kind: 'video' | 'goal' | 'away'; key: string; text: string; options: string[] }
+export interface Question { kind: 'video' | 'goal' | 'away' | 'tabs' | 'phone' | 'checkin'; key: string; text: string; options: string[]; /** Milliseconds until it goes away unanswered. */ lasts?: number }
+/** What Iris thinks is happening, how sure it is from 0 to 1, and why. */
+export interface Activity { text: string; fits: 'yes' | 'no' | 'unknown'; sure: number; reason: string }
 
 export interface SessionRecord {
   id: string; goal: string; startedAt: number; endedAt: number; plannedMin: number; mode: GuardMode; places: Place[]
@@ -35,6 +37,7 @@ export interface SessionView {
   remaining: number; total: number; breakLeft: number; breaksLeft: number
   strikes: number; allowancesLeft: number; focused: number
   minutes: MinuteDot[]
+  activity: Activity
 }
 
 export interface VerdictLog { at: number; app: string; verdict: Verdict; reused: boolean; ms: number }

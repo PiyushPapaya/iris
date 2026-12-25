@@ -1,5 +1,5 @@
 import type { Rule } from '../../shared/settings'
-import type { SessionRecord } from '../../shared/state'
+import type { Activity, SessionRecord } from '../../shared/state'
 import type { Core, JudgeSlot } from '../core'
 import { Assessor, CheckTimer, CONFIRM_MS } from '../judge/assess'
 import { mayCapture, SHOT_WIDTH } from '../judge/capture'
@@ -7,13 +7,18 @@ import { blackShare, hashDistance, SAME_SCREEN } from '../judge/image'
 import type { Shot } from '../judge/judge'
 import type { Store } from '../store'
 import type { Tabs } from '../tabs/controller'
+import { displayId } from '../gaze/controller'
+import { displayAt } from '../win32/coords'
 import { isProtected } from '../win32/windows'
 import { GuardEngine, type Facts, type SessionStart } from './engine'
+import { describe, type Hints } from './activity'
 import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
 
 export type Capture = (width: number) => Promise<{ shots: Shot[]; hash: Uint8Array }>
 
 const STILL_EVERY = 10_000
+/** A video has the title of the start page while it loads. */
+const SETTLE_MS = 3000
 
 /** Feeds the guard engine with facts and carries out what it decides. */
 export class GuardController {
@@ -26,6 +31,8 @@ export class GuardController {
   private busy = false
   private tab: (TabInfo & { at: number }) | null = null
   private cameraSeen = false
+  private activity: Activity | undefined
+  private page = { id: '', since: 0 }
   private still: { hash: Uint8Array; since: number; checked: number } | null = null
   /** Bumped when a session starts or ends, so late verdicts are dropped. */
   private epoch = 0
@@ -62,6 +69,7 @@ export class GuardController {
     this.lastWork = null
     this.cameraSeen = false
     this.report = null
+    this.activity = undefined
     const g = this.core.settings.guard
     const preset = { goal: o.goal, minutes: o.minutes, mode: o.mode, places: o.places }
     g.presets = [preset, ...g.presets.filter((p) => p.goal !== o.goal)].slice(0, 4)
@@ -70,7 +78,7 @@ export class GuardController {
   }
 
   publish(): void {
-    this.core.state.session = this.engine.view(this.core.now())
+    this.core.state.session = this.engine.view(this.core.now(), this.activity)
     this.core.state.report = this.report
     this.core.changed()
   }
@@ -89,9 +97,12 @@ export class GuardController {
     const live = core.live
     const now = core.now()
     const w = core.front && !isProtected(core.front.process) ? core.front : null
-    const front = w ? this.classify(w) : null
+    let front = w ? this.classify(w) : null
+    const page = front ? Assessor.id(front) : ''
+    if (page !== this.page.id) this.page = { id: page, since: now }
+    if (front?.rule?.pattern.startsWith('=') && now - this.page.since < SETTLE_MS) front = { ...front, cls: 'neutral' }
     const excl = core.settings.guard.exclusions
-    const beside = core.windows.filter((x) => x.state === 'visible' && x.visible >= 0.25 && x.hwnd !== w?.hwnd && !isProtected(x.process)).map((x) => this.classify(x)).filter((c) => c.cls === 'distracting')
+    const beside = core.windows.filter((x) => x.state === 'visible' && x.visible >= 0.25 && x.hwnd !== w?.hwnd && !isProtected(x.process)).map((x) => { const c = this.classify(x); return { ...c, ...this.watched(x) } }).filter((c) => c.cls === 'distracting')
     if (front && (front.cls === 'work' || this.assessor.onGoal(front))) this.lastWork = front.hwnd
 
     if (core.state.camera === 'on') this.cameraSeen = true
@@ -120,6 +131,32 @@ export class GuardController {
     }
   }
 
+  /** Whether the eyes are on the display of a window. Empty when nobody can say. */
+  private watched(w: WindowInfo): { watched?: boolean } {
+    const s = this.core.live.spot
+    if (!s || !this.core.state.gaze.surfaces.every((x) => x.errorCm !== null)) return {}
+    return { watched: displayId(displayAt(this.core.displays, { x: w.rect.x + w.rect.width / 2, y: w.rect.y + w.rect.height / 2 }, 'physical')) === s.id }
+  }
+
+  private hints(front: Classified | null): Hints {
+    const spot = this.core.live.spot
+    const place = spot ? (this.core.state.gaze.surfaces.find((x) => x.id === spot.id)?.name.toLowerCase() ?? null) : null
+    if (!front) return { place, because: null }
+    const said = this.engine.answerFor(front.key) ?? this.engine.answerFor(`video:${front.title}`) ?? this.engine.answerFor(`goal:${front.title}`)
+    const because = front.rule?.source === 'correction' || said ? 'you said it belongs to your goal' : this.assessor.onGoal(front) ? 'the screen check says it fits' : front.cls === 'work' ? `${front.label} counts as work` : !this.slot.judge.ready() ? 'nothing speaks against it' : null
+    return { place, because }
+  }
+
+  /** Every window that has to go: the reason itself, and whatever else distracts next to it. */
+  blockedWindows(): WindowInfo[] {
+    const why = this.engine.blocked
+    if (!why?.target) return []
+    const open = this.core.windows.filter((w) => w.state !== 'minimized' && (w.state === 'front' || w.visible > 0.2) && !isProtected(w.process))
+    if (why.source === 'app') return open.filter((w) => w.hwnd === why.target!.hwnd || this.classify(w).cls === 'distracting')
+    const same = open.filter((w) => w.hwnd === why.target!.hwnd)
+    return same.length > 0 ? same : open.filter((w) => this.classify(w).key === why.key).slice(0, 1)
+  }
+
   /** Runs once per second. */
   tick(): void {
     if (!this.engine.running) return
@@ -127,6 +164,9 @@ export class GuardController {
     const { facts, front } = this.facts()
     const before = this.engine.view(now)!.phase
     this.engine.tick(now, facts)
+    this.activity = describe(this.engine.state, this.engine.why, facts, this.hints(front))
+    // Nothing can lie above a game in exclusive full screen, so it is put away instead.
+    if (this.core.state.suspended === 'fullscreen' && this.engine.blocked?.target) for (const x of this.blockedWindows()) this.core.actuator.minimize(x.hwnd)
     if (this.engine.checking) {
       this.assessor.onFront(front)
       this.timer.onFront(front, now)
@@ -209,9 +249,10 @@ export class GuardController {
   // What the user does ------------------------------------------------------
 
   backToWork(): void {
-    const why = this.engine.backToWork(this.core.now())
+    const covered = this.blockedWindows()
+    const why = this.engine.backToWork(this.core.now(), covered.map((w) => this.classify(w).key))
     if (!why) return
-    if (why.target) this.core.actuator.minimize(why.target.hwnd)
+    for (const h of new Set([...(why.target ? [why.target.hwnd] : []), ...covered.map((w) => w.hwnd)])) this.core.actuator.minimize(h)
     if (this.lastWork !== null && this.lastWork !== why.target?.hwnd) this.core.actuator.focus(this.lastWork)
     this.publish()
   }
@@ -228,12 +269,21 @@ export class GuardController {
   answer(choice: string): void {
     const r = this.engine.answer(choice, this.core.now())
     const w = this.core.front
+    if (r?.question.kind === 'tabs' && choice === 'Put it away') this.putAway()
     if (r?.question.kind === 'goal' && r.onGoal !== null && w && r.question.key === `goal:${w.title}`) {
       const c = this.classify(w)
       this.assessor.decide(r.onGoal, c)
       if (r.onGoal) this.learn(correctionRule(c, this.engine.subject, 'work'))
     }
     this.publish()
+  }
+
+  /** Minimizes what distracts, or the browser that holds the tab. A tab is never closed. */
+  private putAway(): void {
+    const open = this.core.windows.filter((w) => w.state !== 'minimized' && !isProtected(w.process))
+    const bad = open.filter((w) => this.classify(w).cls === 'distracting')
+    const browser = open.find((w) => /^(zen|firefox)\.exe$/.test(w.process) && this.classify(w).cls !== 'work')
+    for (const w of bad.length > 0 ? bad : browser ? [browser] : []) this.core.actuator.minimize(w.hwnd)
   }
 
   private learn(rule: Rule): void {

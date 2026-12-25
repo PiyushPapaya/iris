@@ -81,21 +81,24 @@ function matches(r: Rule, w: { process: string; path: string; title: string }, s
   switch (r.field) {
     case 'process': return w.process === p
     case 'path': return w.path.toLowerCase().includes(p)
-    case 'title': return wholeWord(w.title.toLowerCase(), p)
+    // "=youtube" is the page with exactly this title, which is how start pages look.
+    case 'title': return p[0] === '=' && p.length > 1 ? BROWSERS.has(w.process) && pageTitle(w.title).toLowerCase() === p.slice(1) : wholeWord(w.title.toLowerCase(), p)
     case 'site': return site !== null && (site === p || (p.length > 2 && site.startsWith(p + ' ')) || (p === 'reddit' && site.startsWith('r/')))
     case 'domain': {
       if (!tab) return false
       const slash = p.indexOf('/')
       const host = slash < 0 ? p : p.slice(0, slash)
       const path = slash < 0 ? '' : p.slice(slash)
-      return (tab.domain === host || tab.domain.endsWith('.' + host)) && tab.path.toLowerCase().startsWith(path)
+      const at = tab.path.toLowerCase()
+      // "youtube.com/$" is the start page alone.
+      return (tab.domain === host || tab.domain.endsWith('.' + host)) && (path.endsWith('$') ? at === path.slice(0, -1) : at.startsWith(path))
     }
   }
 }
 
 const SOURCE_ORDER = { correction: 0, user: 1, default: 2 }
 const FIELD_ORDER = { domain: 0, title: 1, site: 2, path: 3, process: 4 }
-const NAMES: Record<string, string> = { x: 'X', tiktok: 'TikTok', onenote: 'OneNote', tumonline: 'TUMonline', youtube: 'YouTube', '#shorts': 'YouTube Shorts', 'youtube.com/shorts': 'YouTube Shorts', 'code.exe': 'VS Code', 'windowsterminal.exe': 'Terminal', 'steamwebhelper.exe': 'Steam', 'cmd.exe': 'Terminal', 'powershell.exe': 'Terminal', 'zen.exe': 'Zen', 'epicgameslauncher.exe': 'Epic Games' }
+const NAMES: Record<string, string> = { x: 'X', tiktok: 'TikTok', onenote: 'OneNote', tumonline: 'TUMonline', youtube: 'YouTube', '=youtube': 'YouTube start page', 'youtube.com/$': 'YouTube start page', 'youtube.com/feed': 'YouTube start page', '#shorts': 'YouTube Shorts', 'youtube.com/shorts': 'YouTube Shorts', 'code.exe': 'VS Code', 'windowsterminal.exe': 'Terminal', 'steamwebhelper.exe': 'Steam', 'cmd.exe': 'Terminal', 'powershell.exe': 'Terminal', 'zen.exe': 'Zen', 'sumatrapdf.exe': 'SumatraPDF', 'acrord32.exe': 'Acrobat', 'onenoteim.exe': 'OneNote', 'winword.exe': 'Word', 'excel.exe': 'Excel', 'powerpnt.exe': 'PowerPoint', 'msedge.exe': 'Edge', 'epicgameslauncher.exe': 'Epic Games' }
 
 export function nameOf(raw: string): string {
   const known = NAMES[raw]
@@ -110,7 +113,8 @@ export function classify(w: Pick<WindowInfo, 'hwnd' | 'process' | 'path' | 'titl
   const site = browser ? siteOf(w.title) : null
   const t = browser ? tab : null
   const rule = rules
-    .filter((r) => (r.subject === undefined || r.subject === subject) && matches(r, w, site, t))
+    // A known address says more than a title, which a video shares with the start page while it loads.
+    .filter((r) => (r.subject === undefined || r.subject === subject) && !(t && r.pattern[0] === '=') && matches(r, w, site, t))
     .sort((a, b) => SOURCE_ORDER[a.source] - SOURCE_ORDER[b.source] || FIELD_ORDER[a.field] - FIELD_ORDER[b.field])[0] ?? null
   const byProcess = !rule || rule.field === 'process' || rule.field === 'path'
   // A browser window is known by its site, everything else by its app.

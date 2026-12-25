@@ -16,7 +16,6 @@ import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
 import { focusedToday, GuardController } from './guard/controller'
-import { classify } from './guard/rules'
 import { captureScreens } from './judge/capture'
 import { LocalJudge } from './judge/judge'
 import { ModelHost } from './models/host'
@@ -581,12 +580,11 @@ function main(): void {
     // Task Manager and accessibility tools stay reachable, whatever is being covered.
     const system = core.front && isProtected(core.front.process) && core.front.process !== 'explorer.exe'
     if (v?.block && why && !hide && !system) {
-      if (why.target) {
-        const w = core.windows.find((x) => x.hwnd === why.target!.hwnd && x.state !== 'minimized') ??
-          core.windows.find((x) => x.state !== 'minimized' && classify(x, settings.guard.rules, guard.engine.subject).key === why.key)
-        const r = w && (w.state === 'front' || w.visible > 0.2) ? rectToDip(displays, sim ? w.rect : (frameOf(w.hwnd) ?? w.rect)) : null
-        if (r) areas = [{ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }]
-      } else areas = displays.map((d) => d.dip)
+      if (why.target) areas = guard.blockedWindows().map((w) => {
+        const r = rectToDip(displays, sim ? w.rect : (frameOf(w.hwnd) ?? w.rect))
+        return { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) }
+      })
+      else areas = displays.map((d) => d.dip)
     }
     while (blockers.length < areas.length) {
       const win = windows.blocker(areas[blockers.length]!)

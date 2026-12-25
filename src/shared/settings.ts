@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 2
+export const SETTINGS_VERSION = 3
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -67,6 +67,8 @@ export const ALLOWED_ACTIONS: Record<GestureId, readonly GestureAction[]> = {
 const secs = (d: number, max = 600) => z.number().min(0).max(max).default(d)
 
 const rule = (field: Rule['field'], pattern: string, cls: ActivityClass): Rule => ({ id: `${field}:${pattern}`, field, pattern, cls, source: 'default' })
+/** What YouTube offers without being asked. A video can be work, these pages cannot. */
+const YOUTUBE_START: Rule[] = [rule('title', '=youtube', 'distracting'), rule('domain', 'youtube.com/$', 'distracting'), rule('domain', 'youtube.com/feed', 'distracting')]
 export const DEFAULT_RULES: Rule[] = [
   ...['acrord32.exe', 'acrobat.exe', 'sumatrapdf.exe', 'foxitpdfreader.exe', 'onenote.exe', 'onenoteim.exe', 'okular.exe', 'xournalpp.exe'].map((p) => rule('process', p, 'work')),
   ...['moodle', 'tumonline', 'onenote'].map((p) => rule('site', p, 'work')),
@@ -75,6 +77,7 @@ export const DEFAULT_RULES: Rule[] = [
   ...['instagram', 'tiktok', 'x', 'twitter', 'reddit', 'netflix', 'twitch', 'facebook', 'prime video', 'disney+'].map((p) => rule('site', p, 'distracting')),
   ...['youtube.com/shorts', 'instagram.com', 'tiktok.com', 'x.com', 'twitter.com', 'reddit.com', 'netflix.com', 'twitch.tv', 'store.steampowered.com'].map((p) => rule('domain', p, 'distracting')),
   rule('title', '#shorts', 'distracting'),
+  ...YOUTUBE_START,
   ...['steam.exe', 'steamwebhelper.exe', 'epicgameslauncher.exe', 'riotclientservices.exe', 'battle.net.exe', 'robloxplayerbeta.exe', 'minecraft.windows.exe'].map((p) => rule('process', p, 'distracting')),
   ...['\\steamapps\\common\\', '\\epic games\\', '\\riot games\\', '\\xboxgames\\'].map((p) => rule('path', p, 'distracting'))
 ]
@@ -223,6 +226,12 @@ const steps: Record<number, (s: Json) => Json> = {
     const air = isObject(s['air']) ? s['air'] : {}
     const mapping = isObject(air['mapping']) ? air['mapping'] : {}
     return mapping['fist'] === 'freeze' ? { ...s, air: { ...air, mapping: { ...mapping, fist: 'wheel' } } } : s
+  },
+  // 2: the start page of YouTube became a distraction.
+  2: (s) => {
+    const guard = isObject(s['guard']) ? s['guard'] : {}
+    const rules = guard['rules']
+    return Array.isArray(rules) ? { ...s, guard: { ...guard, rules: [...(rules as unknown[]), ...YOUTUBE_START] } } : s
   }
 }
 

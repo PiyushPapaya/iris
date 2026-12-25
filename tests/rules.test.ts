@@ -15,6 +15,8 @@ describe('classification', () => {
     ['brave.exe', 'funny : r/ProgrammerHumor - Brave', 'distracting'],
     ['zen.exe', 'Some stream - Twitch — Zen Browser', 'distracting'],
     ['zen.exe', 'Lecture 4 - YouTube — Zen Browser', 'neutral'],
+    ['zen.exe', '(4) YouTube — Zen Browser', 'distracting'],
+    ['notes.exe', 'YouTube', 'neutral'],
     ['zen.exe', 'cat fails #shorts - YouTube — Zen Browser', 'distracting'],
     ['zen.exe', 'Kurs: Analysis 1 | Moodle — Zen Browser', 'work'],
     ['zen.exe', 'Netflix and probability theory - Lecture notes — Zen Browser', 'neutral'],
@@ -28,6 +30,8 @@ describe('classification', () => {
   it('uses the domain from the browser extension', () => {
     expect(c('zen.exe', 'YouTube', { domain: 'www.youtube.com', path: '/shorts/abc' }).cls).toBe('distracting')
     expect(c('zen.exe', 'YouTube', { domain: 'www.youtube.com', path: '/watch' }).cls).toBe('neutral')
+    expect(c('zen.exe', 'YouTube', { domain: 'www.youtube.com', path: '/' })).toMatchObject({ cls: 'distracting', label: 'YouTube start page' })
+    expect(c('zen.exe', 'Abos - YouTube', { domain: 'www.youtube.com', path: '/feed/subscriptions' }).cls).toBe('distracting')
     expect(c('zen.exe', 'A page', { domain: 'notx.com', path: '/' }).cls).toBe('neutral')
   })
   it('knows games by their folder', () => {

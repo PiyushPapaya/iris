@@ -102,6 +102,7 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.2); }
 .set > div:first-child { flex: 1; min-width: 0; }
 .set small { display: block; margin-top: 2px; }
 .set output { width: 52px; text-align: right; color: var(--dim); }
+.now { padding: 16px 0; border-top: 1px solid var(--hair); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--hair); }
 .tile { position: relative; height: 188px; padding: 20px 0; border-bottom: 1px solid var(--hair); }
 .tile:nth-child(odd) { padding-right: 32px; border-right: 1px solid var(--hair); }

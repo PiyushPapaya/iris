@@ -25,3 +25,4 @@ export const ACTION_NAMES: Record<GestureAction, string> = {
   click: 'Click', rightClick: 'Right click', middleClick: 'Middle click', scroll: 'Scroll', previousApp: 'Previous app', nextApp: 'Next app',
   back: 'Back', forward: 'Forward', pageUp: 'Page up', pageDown: 'Page down', taskView: 'Task view', showDesktop: 'Show desktop', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'
 }
+export const sureWord = (v: number) => (v >= 0.8 ? 'Sure' : v >= 0.55 ? 'Likely' : 'Not clear')

@@ -77,8 +77,10 @@ export function listWindows(displays: Rect[], ownPids: Set<number>): WindowInfo[
     if (isCloaked(hwnd)) continue
     const title = titleOf(hwnd)
     if (!title || SHELL.has(str(w.GetClassNameW, hwnd))) continue
-    const pid = pidOf(hwnd)
+    let pid = pidOf(hwnd)
     if (ownPids.has(pid)) continue
+    // Store apps all live in a frame of Windows. The app itself is the window inside.
+    if (processPath(pid).toLowerCase().endsWith('\\applicationframehost.exe')) pid = pidOf(Number(w.FindWindowExW(hwnd, 0, 'Windows.UI.Core.CoreWindow', null)) || hwnd)
     const rect = frameOf(hwnd)
     if (!rect || rect.width < 40 || rect.height < 40) continue
     const minimized = w.IsIconic(hwnd)

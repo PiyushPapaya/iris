@@ -1,6 +1,6 @@
 import type { FeatureId } from '../../shared/settings'
 import type { UiState } from '../../shared/state'
-import { modeName } from '../../shared/labels'
+import { modeName, sureWord } from '../../shared/labels'
 import { call, clock, set, span, useUi } from '../store'
 import { Switch } from '../ui/controls'
 import { CELLS, Glyph } from '../ui/Glyph'
@@ -9,6 +9,8 @@ import type { PageProps } from './Control'
 export const CAMERA: Record<UiState['camera'], string> = {
   off: 'Camera off', starting: 'Camera starting', on: 'Camera on', busy: 'Camera used by another app. Trying again', denied: 'Camera blocked in Windows settings', missing: 'No camera found', covered: 'Camera covered'
 }
+
+const FITS = { yes: 'Fits your goal', no: 'Not your goal', unknown: 'Not clear' }
 
 function status(id: FeatureId, s: UiState): string {
   if (!s.settings.features[id]) return 'Off'
@@ -34,6 +36,10 @@ export function Home({ go }: PageProps) {
         {s.session ? <span className="dim">{modeName(s.session.effectiveMode)} session running</span>
         : <button className="btn tall main" disabled={!s.settings.features.guard} onClick={() => void call('session.open')}>Start session</button>}
       </header>
+      {s.session && <section className="now" aria-label="What Iris thinks you are doing">
+        <div className="row" style={{ alignItems: 'baseline', gap: 16 }}><h2 className="grow cut">{s.session.activity.text}</h2><span className="dim">{FITS[s.session.activity.fits]}</span></div>
+        <small>{[sureWord(s.session.activity.sure), s.session.activity.reason].filter(Boolean).join('. ')}</small>
+      </section>}
       <div className="tiles">
         {tiles.map(([id, name]) => (
           <div className="tile" key={id}>

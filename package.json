@@ -22,6 +22,7 @@
     "smoke": "node scripts/smoke.mjs",
     "camera": "node scripts/camera.mjs",
     "real": "node scripts/real.mjs",
+    "block": "node scripts/block.mjs",
     "extension": "node scripts/extension.mjs",
     "replay": "node scripts/replay.mjs"
   },

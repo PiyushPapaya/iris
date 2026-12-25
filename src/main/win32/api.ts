@@ -14,6 +14,7 @@ export const EnumWindows = user32.func('__stdcall', 'EnumWindows', 'bool', [koff
 export const GetForegroundWindow = user32.func('intptr_t __stdcall GetForegroundWindow()')
 export const GetWindowTextW = user32.func('int __stdcall GetWindowTextW(intptr_t, _Out_ uint8_t*, int)')
 export const GetClassNameW = user32.func('int __stdcall GetClassNameW(intptr_t, _Out_ uint8_t*, int)')
+export const FindWindowExW = user32.func('intptr_t __stdcall FindWindowExW(intptr_t, intptr_t, str16, str16)')
 export const IsWindow = user32.func('bool __stdcall IsWindow(intptr_t)')
 export const IsWindowVisible = user32.func('bool __stdcall IsWindowVisible(intptr_t)')
 export const IsIconic = user32.func('bool __stdcall IsIconic(intptr_t)')

@@ -42,6 +42,22 @@ describe('states', () => {
     run(1, { beside: [INSTA] })
     expect(view().state).toBe('DRIFTING')
   })
+  it('only mentions what plays unwatched on the other display, and forgives a glance', () => {
+    start('hardcore')
+    run(30, { beside: [{ ...INSTA, watched: false }] })
+    expect(view()).toMatchObject({ state: 'FOCUSED', strikes: 0 })
+    run(2, { beside: [{ ...INSTA, watched: true }] })
+    expect(view()).toMatchObject({ state: 'FOCUSED', strikes: 0 })
+    run(3, { beside: [{ ...INSTA, watched: true }] })
+    expect(view().step).toBe('block')
+  })
+  it('shows why something drifts before any question', () => {
+    start('nudge')
+    run(1, { tabs: ['TikTok'], front: INSTA })
+    expect(view()).toMatchObject({ step: 'nudge', question: null })
+    run(1)
+    expect(view().question?.kind).toBe('tabs')
+  })
   it('needs four seconds of phone and fifteen of looking away', () => {
     start('adaptive')
     run(4, { phone: true, idleMs: 60_000 })
@@ -70,9 +86,9 @@ describe('states', () => {
   it('mentions an open distracting tab once and never punishes it', () => {
     start('hardcore')
     run(1, { tabs: ['TikTok'] })
-    expect(view().notice).toBe('Still open: TikTok. Close it?')
+    expect(view().question).toMatchObject({ kind: 'tabs', text: 'Still open: TikTok' })
     run(60, { tabs: ['TikTok'] })
-    expect(view()).toMatchObject({ notice: null, strikes: 0, state: 'FOCUSED' })
+    expect(view()).toMatchObject({ question: null, notice: null, strikes: 0, state: 'FOCUSED' })
   })
   it('accepts eyes on paper when paper was selected', () => {
     start('adaptive')

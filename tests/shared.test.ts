@@ -23,7 +23,12 @@ describe('settings migration', () => {
   })
   it('drops one bad rule and keeps the others', () => {
     const mine = { id: 'a', field: 'site', pattern: 'mine', cls: 'work', source: 'user' }
-    expect(migrateSettings({ version: 1, guard: { rules: [mine, { id: 'b' }, DEFAULT_RULES[0]] } }).guard.rules).toEqual([mine, DEFAULT_RULES[0]])
+    expect(migrateSettings({ version: SETTINGS_VERSION, guard: { rules: [mine, { id: 'b' }, DEFAULT_RULES[0]] } }).guard.rules).toEqual([mine, DEFAULT_RULES[0]])
+  })
+  it('teaches older settings the start page of YouTube, once', () => {
+    const rules = migrateSettings({ version: 2, guard: { rules: [] } }).guard.rules
+    expect(rules.map((r) => r.pattern)).toEqual(['=youtube', 'youtube.com/$', 'youtube.com/feed'])
+    expect(migrateSettings({ version: SETTINGS_VERSION, guard: { rules: [] } }).guard.rules).toEqual([])
   })
   it('survives a file from a newer version', () => {
     expect(migrateSettings({ version: 9, features: { gaze: true }, future: 1 })).toMatchObject({ version: SETTINGS_VERSION, features: { gaze: true } })

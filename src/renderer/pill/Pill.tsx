@@ -14,7 +14,7 @@ import { Timeline } from './Timeline'
 
 type View = 'idle' | 'session' | 'checking' | 'gaze' | 'hand' | 'lips' | 'nudge' | 'ask' | 'hover' | 'start' | 'exit' | 'finish' | 'report'
 const SIZE: Record<View, [w: number, h: number]> = {
-  idle: [120, 10], session: [220, 36], checking: [220, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [440, 56],
+  idle: [120, 10], session: [260, 36], checking: [260, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [440, 56],
   hover: [420, 220], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 356]
 }
 const PANELS: View[] = ['hover', 'start', 'exit', 'finish', 'report']
@@ -159,7 +159,7 @@ function Face({ size: [w, h], view, still, children }: { size: [number, number];
 }
 
 type G = NonNullable<UiState['session']>
-const stateWord = (g: G) => (g.phase === 'break' ? 'Break' : g.state === 'AWAY' ? 'Away' : '')
+const stateWord = (g: G) => (g.phase === 'break' ? 'Break' : g.state === 'AWAY' ? 'Away' : g.activity.text)
 
 function Session({ g }: { g: G }) {
   return (
@@ -217,7 +217,7 @@ function Hover({ s, open }: { s: UiState; open: (p: 'start' | 'exit') => void })
       <div className="row" style={{ height: 40, paddingLeft: 44, paddingRight: 12 }}>
         <div className="grow">
           <div className="cut" style={{ fontSize: 17, lineHeight: '22px', fontWeight: 500 }}>{g ? g.goal : s.paused ? 'Control is paused' : 'No session'}</div>
-          <small className="cut" style={{ display: 'block' }}>{g ? `${modeName(g.effectiveMode === 'hardcore' ? 'hardcore' : g.mode)}${g.strikes ? `, ${g.strikes} ${g.strikes === 1 ? 'strike' : 'strikes'}` : ''}` : `${span(s.today.focused)} focused today`}</small>
+          <small className="cut" style={{ display: 'block' }}>{g ? `${modeName(g.effectiveMode === 'hardcore' ? 'hardcore' : g.mode)}${g.strikes ? `, ${g.strikes} ${g.strikes === 1 ? 'strike' : 'strikes'}` : ''}. ${g.activity.text}` : `${span(s.today.focused)} focused today`}</small>
         </div>
         {g && <span className="big" style={{ fontSize: 34 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining).split(':').map((part, i) => <Fragment key={i}>{i > 0 && <i className="colon" />}{part}</Fragment>)}</span>}
       </div>

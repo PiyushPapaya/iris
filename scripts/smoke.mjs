@@ -322,6 +322,8 @@ const head = (file) => { try { return readFileSync(file).subarray(0, 8).toString
 
 // Only one instance can own the global shortcuts, so that part runs alone.
 const names = only.length ? only : Object.keys(parts)
-await Promise.all(names.filter((n) => n !== 'keys' && n !== 'fallback').map(part))
+// Six at a time: with more, this laptop drops simulated hand frames and gestures fail for no other reason.
+const waiting = names.filter((n) => n !== 'keys' && n !== 'fallback')
+await Promise.all(Array.from({ length: 6 }, async () => { while (waiting.length) await part(waiting.shift()) }))
 for (const n of ['keys', 'fallback']) if (names.includes(n)) await part(n)
 process.exitCode = failed ? 1 : 0
