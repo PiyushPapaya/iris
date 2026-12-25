@@ -28,6 +28,7 @@ import { ALSO, ANSWERS_SAID, type Target } from '../engine/commands'
 import { download, FIXED_SPEECH_MODEL, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
+import { THING_NAMES } from '../shared/labels'
 import { Recorder } from './recorder/controller'
 import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
@@ -242,6 +243,8 @@ function main(): void {
     air.sync()
   })
   let micOn = false
+  /** The recording that counts. What still arrives from an older one is dropped. */
+  let micId = 0
 
   const runIris = (fn: IrisFn, target: number | null) => {
     const hwnd = target ?? core.front?.hwnd ?? null
@@ -326,11 +329,11 @@ function main(): void {
   const mic = {
     start: () => {
       micOn = true
-      vision.send('audio.record', { on: true, deviceId: settings.devices.micId })
+      vision.send('audio.record', { on: true, id: ++micId, deviceId: settings.devices.micId })
     },
     stop: () => {
       micOn = false
-      vision.send('audio.record', { on: false, deviceId: settings.devices.micId })
+      vision.send('audio.record', { on: false, id: micId, deviceId: settings.devices.micId })
     }
   }
   /** The other model is only loaded while it is compared. */
@@ -583,7 +586,7 @@ function main(): void {
     return {
       gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
       look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
-      phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
+      phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
   }
   let n = 0
@@ -890,6 +893,10 @@ function main(): void {
       speech.train(id)
       vision.sync()
     },
+    'lips.trainAll': () => {
+      speech.trainAll()
+      vision.sync()
+    },
     'lips.take': (on) => speech.take(on),
     'lips.stopTraining': () => {
       speech.stopTraining()
@@ -939,8 +946,12 @@ function main(): void {
     'audio.level': (l) => {
       core.live.level = l
     },
-    'audio.chunk': (pcm) => (speechTest.active ? speechTest : speech).onChunk(pcm),
-    'audio.end': ({ error }) => void (speechTest.active ? speechTest : speech).onAudioEnd(error),
+    'audio.chunk': ({ id, pcm }) => {
+      if (id === micId) (speechTest.active ? speechTest : speech).onChunk(pcm)
+    },
+    'audio.end': ({ id, error }) => {
+      if (id === micId) void (speechTest.active ? speechTest : speech).onAudioEnd(error)
+    },
     'model.result': (r, from) => judgeHost.owns(from.id) && judgeHost.onResult(r.id, r),
     'model.status': (r, from) => judgeHost.owns(from.id) && judgeHost.onStatus(r.status, r.detail),
     'sim.set': ({ key, value }) => sim?.set(key, value),

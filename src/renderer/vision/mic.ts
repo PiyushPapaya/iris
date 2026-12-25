@@ -11,8 +11,9 @@ let source: MediaStreamAudioSourceNode | null = null
 let tap: AudioWorkletNode | null = null
 let chunks: Float32Array[] = []
 let error: string | null = null
-let starting: Promise<void> | null = null
-let stopping: Promise<void> | null = null
+let current = 0
+/** Opening and closing happen strictly one after the other, however fast the keys are. */
+let turn: Promise<void> = Promise.resolve()
 const MAX = 16_000 * 300
 
 const WORKLET = `registerProcessor('tap', class extends AudioWorkletProcessor {
@@ -29,7 +30,9 @@ const engine = (async () => {
   return ctx
 })()
 
-async function start(deviceId: string): Promise<void> {
+async function start(deviceId: string, id: number): Promise<void> {
+  close()
+  current = id
   chunks = []
   error = null
   try {
@@ -58,24 +61,27 @@ async function start(deviceId: string): Promise<void> {
   }
 }
 
-async function stop(): Promise<void> {
-  await starting
-  if (!error) await new Promise((r) => setTimeout(r, TAIL_MS))
+function close(): void {
   stream?.getTracks().forEach((t) => t.stop())
   source?.disconnect()
-  await (await engine).suspend()
+  if (tap) tap.port.onmessage = null
   stream = source = tap = null
+}
+async function stop(id: number): Promise<void> {
+  if (id !== current) return
+  if (!error) await new Promise((r) => setTimeout(r, TAIL_MS))
+  close()
+  await (await engine).suspend()
   flush()
+  current = 0
   void window.iris.call('audio.level', 0)
-  await window.iris.call('audio.end', { error })
+  await window.iris.call('audio.end', { id, error })
 }
 function flush(): void {
-  if (chunks.length > 0) void window.iris.call('audio.chunk', join(chunks))
+  if (chunks.length > 0) void window.iris.call('audio.chunk', { id: current, pcm: join(chunks) })
   chunks = []
 }
 
-export function record(r: { on: boolean; deviceId: string }): void {
-  // The end of the last recording must not close the next one.
-  if (r.on) starting = (stopping ?? Promise.resolve()).then(() => start(r.deviceId))
-  else stopping = stop()
+export function record(r: { on: boolean; id: number; deviceId: string }): void {
+  turn = turn.then(() => (r.on ? start(r.deviceId, r.id) : stop(r.id)))
 }

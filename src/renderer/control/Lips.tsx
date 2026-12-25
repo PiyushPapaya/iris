@@ -18,7 +18,7 @@ export function Lips(_: PageProps) {
   const fixed = s.models.some((m) => m.id === 'canary-1b-v2' && m.installed)
   const [edit, setEdit] = useState<string | null>(null)
   const name = (id: string) => l.commands.find((c) => c.id === id)?.label ?? id
-  if (s.training) return <Training />
+  if (s.training) return <Mouthing />
   if (s.speechTest) return <SpeechTest />
   return (
     <>
@@ -45,7 +45,7 @@ export function Lips(_: PageProps) {
       <section>
         <h2>Commands</h2>
         <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.command} and say one, in German or English. You can also say "Öffne OneNote" with any app of the Start menu, the name of a study mode, or "Merke dir" and a thought. Escape calls it off. It acts on the window you look at when your gaze is sure, otherwise on the one in front.</p>
-        <p className="dim" style={{ marginBottom: 8 }}>To do it without a sound, hold {s.settings.hotkeys.lips} and mouth it. Each command needs eight takes for that.</p>
+        <p className="dim" style={{ marginBottom: 8 }}>To do it without a sound, hold {s.settings.hotkeys.lips} and mouth it. Each command needs eight takes for that, more make it surer. All of them in one go: Training, Mouthed words.</p>
         {s.lipStats.similar.map(([a, b]) => <p key={a + b} style={{ padding: '4px 0' }}>{name(a)} and {name(b)} look alike. Different words would work better.</p>)}
         {l.commands.map((c) => {
           const n = s.lipStats.counts[c.id] ?? 0
@@ -54,8 +54,9 @@ export function Lips(_: PageProps) {
           return (
             <Setting key={c.id} name={c.label} about={`${describe(c.action)}${n === 0 ? '' : r && n >= 2 ? `. ${Math.round(r.accuracy * 100)}% recognized${r.confusedWith ? `, mixed up with ${name(r.confusedWith)}` : ''}` : `. ${n} takes`}`}>
               <button className="link" onClick={() => setEdit(c.id)}>Edit</button>
+              {n > 0 && <button className="link" onClick={() => void call('lips.clear', c.id)}>Forget takes</button>}
               <button className="link" onClick={() => void call('lips.removeCommand', c.id)}>Remove</button>
-              <button className={n === 0 ? 'btn main' : 'btn'} disabled={s.camera !== 'on'} title={s.camera !== 'on' ? 'Turn on Silent Speech and a gesture, or wait for the camera' : undefined} onClick={() => { if (n >= TAKES) void call('lips.clear', c.id); void call('lips.train', c.id) }}>{n >= TAKES ? 'Train again' : 'Train'}</button>
+              <button className={n === 0 ? 'btn main' : 'btn'} disabled={!s.settings.devices.cameraAllowed || s.paused} title={!s.settings.devices.cameraAllowed ? 'Allow the camera in Settings first' : undefined} onClick={() => void call('lips.train', c.id)}>{n > 0 ? 'More takes' : 'Train'}</button>
             </Setting>
           )
         })}
@@ -159,7 +160,7 @@ function TryIt() {
   )
 }
 
-function Training() {
+export function Mouthing() {
   const s = useUi()
   const t = s.training!
   const label = s.settings.lips.commands.find((c) => c.id === t.command)?.label ?? t.command
@@ -171,7 +172,7 @@ function Training() {
     <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
       <DotField figure={figure} width={300} height={160} pitch={18} radius={5.5} />
       <h1 style={{ marginTop: 24 }}>{label}</h1>
-      <p className="dim" style={{ marginTop: 8 }}>Hold the button, mouth it without a sound, let go.</p>
+      <p className="dim" style={{ marginTop: 8 }}>{s.camera === 'on' ? 'Hold the button, mouth it without a sound, let go.' : 'Waiting for the camera.'}{t.queue.length > 0 && ` ${t.queue.length} more after this one.`}</p>
       <DotField figure={steps} width={180} height={40} pitch={18} radius={4} label={`${t.take} of ${TAKES} takes`} style={{ marginTop: 16 }} />
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn tall" onClick={() => void call('lips.stopTraining')}>Stop</button>

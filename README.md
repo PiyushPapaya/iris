@@ -63,6 +63,8 @@ Under Training, Iris learns your head, hands and voice. **Head and phone** takes
 
 With the tablet in a session and nothing taught, Guard asks "Tablet or phone?" when you look down for long. No answer counts as the phone. What you answer is learned too.
 
+**Mouthed words** goes through all commands one after the other, eight takes each. More takes are added to the old ones.
+
 ## Speak
 
 | Hold | Then |
@@ -112,6 +114,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Feels wrong | Change first |
 | --- | --- |
 | Cursor too fast, too slow or shaky | Air, Cursor speed |
+| Guard takes something in your hand for a phone | Tray, live view: it names what it sees. "No" on the question quiets it |
 | A sign is not recognized | Training, Hand signs |
 | Guard blames your phone when you only look down, or misses it in your lap | Training, Head and phone; or choose Paper for the session |
 | Hand control starts by accident | Air, Wait for an open palm |

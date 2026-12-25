@@ -91,6 +91,8 @@ export interface Watch {
   gesture: { name: string; score: number | null; checks: { text: string; ok: boolean }[] }
   look: string
   phone: { seen: boolean | null; score: number }
+  /** What else is in the picture, in words. */
+  things: string[]
   guard: { text: string; evidence: { text: string; seconds: number; limit: number }[] }
   history: { at: number; text: string }[]
 }

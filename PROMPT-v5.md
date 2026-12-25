@@ -45,7 +45,20 @@ Done when tests with a fake clock and the simulator show each of these.
 - After measuring, offer the words that went wrong, one click to learn each.
 - Keep what was written instead of the 20 fixed sentences, so the next step can start from facts.
 
-### 5. After I trained
+### 5. Know what is in my hand
+
+Said on the same day: recognize things in general, not only the phone. A bottle or food in the hand is something else than a phone.
+
+- One detector for phone, bottle, cup, food, book, remote control and laptop. The live view names what it sees.
+- A cup, food or a book in the hand explains a bent head and a moving thumb. A phone that is really seen, or the pose I taught as the phone, still counts.
+- Measured on public pictures: how many phones are found, and how often another thing is taken for one.
+
+### 6. Mouthing words, back where I can find it
+
+- The button was locked until the camera happened to be on. It has to open the camera itself.
+- All commands one after the other from the Training page. More takes are added, never start from zero.
+
+### 7. After I trained
 
 - Read `trainings.json` and `speech-tests.json`. Change what is weakest, nothing else.
 - Dictation above 15 %: compare the wrong texts, the volume and the microphone before touching a model.

@@ -45,7 +45,7 @@ Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone res
 
 ## Version 5
 
-Follows `PROMPT-v5.md`, after the user tried version 4. Milestones 1 to 4 are built. **Milestone 5 needs the user's trainings first.**
+Follows `PROMPT-v5.md`, after the user tried version 4. Milestones 1 to 6 are built. **Milestone 7 needs the user's trainings first.**
 
 | Part | State | How it is known |
 | --- | --- | --- |
@@ -56,6 +56,8 @@ Follows `PROMPT-v5.md`, after the user tried version 4. Milestones 1 to 4 are bu
 | Little finger, thumb and index trained again | Done | Pictures of other people, below |
 | Microphone without processing, longer end, "Speak now" | Done | Ten real speakers, one recording through the whole program |
 | Words to learn after the test | Done | Unit test of the word matching |
+| Things in the hand | Done, **not tried at the user's desk** | 400 COCO pictures, unit tests, `smoke lap`, still pictures through the real camera window |
+| Mouthed words from the Training page | Done | `smoke lips`, the user's own 40 takes |
 
 The user's own calibration (20 looks at the tablet, 144 at two displays): the head comparison put 19 of 20 and 144 of 144 right, one had no answer. Same sitting, so it is an upper limit, and it says nothing about the lap yet.
 
@@ -71,6 +73,24 @@ The user's own calibration (20 looks at the tablet, 144 at two displays): the he
 
 Pinches are partly made-up hands, see `scripts/train/README.md`.
 
+### Things in the picture (400 COCO pictures of people, 92 with a phone)
+
+| | Small model, before | Large model, now |
+| --- | --- | --- |
+| Phones found, above 0.25 / 0.5 | 74 / 51 % | 70 / 51 % |
+| Another thing taken for a phone | 15 / 3 % | 1 / 0 % |
+| Bottle or cup found, above 0.4 | 60 % | 59 % |
+| Food | 68 % | 68 % |
+| Book | 26 % | 29 % |
+
+Books are mostly missed. A wide camera picture is squeezed for the detector, which costs some more in the whole picture; the closer look at a hand is not affected.
+
+Load on mains, Guard with camera and a phone in the picture: 4.8 % of the processor with the large model (6.6 % measured in version 4).
+
+### Mouthed words, the user's own 40 takes of 5 commands, each judged without itself
+
+31 done right, 9 rejected, none wrong. The nearest command was right 36 times. With 4 takes per command 72 % were done, with 7 takes 81 %, so more takes help. A looser limit was tried and dropped: it would let twice as many untaught words through (16 instead of 8 of 40).
+
 ### Microphone, wrong words, ten real German speakers, Canary
 
 File itself 4.4 %, no processing 7.2 %, noise reduction 9.4 %, noise reduction and automatic volume (version 4) 11.7 %. Starting 0.6 s late 8.3 %, ending 0.3 s early 9.4 %. The user had 47.6 and 49.5 %. **Why it was that much is not known.** The next test stores what was written and how loud it was.
@@ -80,11 +100,12 @@ File itself 4.4 %, no processing 7.2 %, noise reduction 9.4 %, noise reduction a
 1. Training, Head and phone: 3 minutes, with phone and tablet.
 2. Training, Voice: 4 minutes. Wait for "Speak now". Add the words that went wrong.
 3. Training, Hand signs: 2 minutes, now with the little finger.
-4. A session with the tablet, Hardcore: phone in the lap for a minute.
+4. A session with the tablet, Hardcore: phone in the lap for a minute, then drink from a bottle.
+5. When there is time: Training, Mouthed words.
 
 ### Next
 
-Milestone 5: read `trainings.json` and `speech-tests.json` in `%APPDATA%\Iris`, then change the weakest point.
+Milestone 7: read `trainings.json` and `speech-tests.json` in `%APPDATA%\Iris`, then change the weakest point.
 
 ## Version 4
 

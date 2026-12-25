@@ -6,7 +6,7 @@ import { GuardEngine, type Facts } from '../src/main/guard/engine'
 import type { VisionFrame } from '../src/shared/signals'
 import { defaultSettings, type Place } from '../src/shared/settings'
 
-const none: PhoneSigns = { phone: false, phoneLike: false, inHand: null, headDown: false, thumb: false, habit: null }
+const none: PhoneSigns = { phone: false, phoneLike: false, inHand: null, headDown: false, thumb: false, habit: null, held: null }
 const quiet: PhoneContext = { eyes: null, idleMs: 60_000, screenStillMs: 0, paper: false }
 
 describe('the phone score', () => {
@@ -26,6 +26,28 @@ describe('the phone score', () => {
     expect(v({ headDown: true, thumb: true }, { eyes: 'none' })).toBeGreaterThanOrEqual(SURE_PHONE)
     expect(v({ headDown: true, phoneLike: true }, { screenStillMs: 60_000 })).toBeGreaterThanOrEqual(SURE_PHONE)
     for (const s of [{ headDown: true }, { thumb: true }, { phoneLike: true }]) expect(v(s)).toBeLessThan(SURE_PHONE)
+  })
+  it('does not take a cup, food or a book for a phone', () => {
+    for (const held of ['drink', 'food', 'book'] as const) {
+      expect(v({ held, headDown: true, thumb: true, phoneLike: true })).toBeLessThan(0.5)
+      // A phone that is seen, or a pose the user taught as the phone, still counts.
+      expect(v({ held, phone: true, inHand: true })).toBeGreaterThanOrEqual(SURE_PHONE)
+      expect(v({ held, habit: 0.9 })).toBeGreaterThanOrEqual(SURE_PHONE)
+    }
+  })
+  it('keeps the clearer thing: the cup beats a doubtful phone, a clear phone beats the cup', () => {
+    const box: [number, number, number, number] = [0, 0, 0.1, 0.1]
+    const see = (phone: number, kind: 'drink' | 'remote' | 'laptop', score: number, held = true) => {
+      const s = new PhoneSense()
+      s.frame({ t: 0, latency: 0, fps: 30, light: 0.5, phone: { visible: phone >= 0.5, confidence: phone, inHand: true }, things: [{ kind, score, held, box }] }, 0, false)
+      return [s.signs(100).held, s.signs(5000).held]
+    }
+    expect(see(0.3, 'drink', 0.6)[0]).toBe('drink')
+    expect(see(0.6, 'drink', 0.7)[0]).toBeNull()
+    expect(see(0.3, 'drink', 0.6, false)[0]).toBeNull()
+    // Phones are often called a remote control.
+    expect(see(0.3, 'remote', 0.9)[0]).toBeNull()
+    expect(see(0, 'laptop', 0.9)[0]).toBeNull()
   })
   it('says nothing about a bent head with paper, a phone on the desk or typing hands', () => {
     expect(v({ headDown: true }, { paper: true, eyes: 'none' })).toBe(0)

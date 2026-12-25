@@ -139,6 +139,14 @@ describe('states', () => {
       run(8, { ...down, habit: 0.95 })
       expect(view()).toMatchObject({ reason: { phone: true } })
     })
+    it('lets someone eat and drink', () => {
+      go('hardcore')
+      run(120, { ...down, held: 'food' })
+      expect(view()).toMatchObject({ state: 'FOCUSED', question: null })
+      g.start({ goal: 'x', minutes: 50, mode: 'hardcore', places: ['laptop'] }, now)
+      run(60, { headDown: true, eyes: null, idleMs: 60_000, held: 'drink' })
+      expect(view().state).toBe('FOCUSED')
+    })
     it('leaves someone alone who uses the laptop', () => {
       go('hardcore')
       run(120, { ...down, idleMs: 500 })

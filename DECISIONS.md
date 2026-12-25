@@ -49,6 +49,9 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The user's head habits are compared with examples (seven nearest), not with a trained network. 60 to 180 examples are too few for one, and a pose unlike all of them gets no answer. They count as a full sign from 0.7 on and as work below 0.25.
 - "Tablet" as an answer quiets the question and "head down" for ten minutes, never a phone that is seen.
 
+- EfficientDet-Lite2 looks for the phone and for bottle, cup, food, book, remote control and laptop at once. On 400 pictures it took another thing for a doubtful phone in 1 % instead of 15 % with the small model, found about as many phones, and needs twice the time per look (56 instead of 27 ms).
+- A cup, food or a book in the hand cancels weak signs only. A remote control does not, because phones are often called one.
+
 ## Camera
 
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
@@ -109,3 +112,5 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The microphone is opened without noise reduction and automatic volume. On ten real German speakers they raised the wrong words from 7.2 to 11.7 %. It stays open 0.3 s longer than the keys.
 - The pill says "listening" only when the first sound has arrived.
 - The dictation test stores what was written instead of its own fixed sentences. They are not the user's words.
+- Every recording of the microphone has a number, and opening and closing wait for each other. Sound or an end from an older one is dropped.
+- Two mouthed commands count as alike only if a take was really mixed up. The old comparison called all ten pairs of the user alike.

@@ -18,4 +18,6 @@ python …/templates.py       # average hands
 python …/export.py          # writes nets.json
 ```
 
+`things.mjs` and `phones.mjs` measure the ready-made detector on COCO pictures. Nothing is trained there.
+
 People are split, so nobody is in both training and test. Middle and little finger pinches are not in any of these data sets. They were made by moving the closed thumb and finger of the real "ok" sign onto other real hands.

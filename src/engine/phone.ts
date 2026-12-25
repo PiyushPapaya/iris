@@ -1,5 +1,5 @@
 import { habitBook, HabitSense } from './habits'
-import type { VisionFrame } from '../shared/signals'
+import type { ThingKind, VisionFrame } from '../shared/signals'
 import { handSize, ownHands } from './hand'
 import { PITCH, Posture } from './posture'
 
@@ -11,6 +11,9 @@ const LOOK_MS = 1500
 const BEFORE_MS = 1500
 const BENT_MS = 180_000
 const THUMB_MS = 2000
+/** A cup is put to the mouth and turned, so it stays known a little longer. */
+const HELD_MS = 4000
+const SURE_THING = 0.4
 
 /** From here on the user's own habits speak for or against the phone. */
 export const HABIT_PHONE = 0.7
@@ -28,6 +31,8 @@ export interface PhoneSigns {
   thumb: boolean
   /** How much the pose is like the user's own phone use, 0 to 1. Null if nothing was taught or nothing fits. */
   habit: number | null
+  /** Something else in the hand that was clearer than any phone. */
+  held: ThingKind | null
 }
 
 /** Turns camera frames into signs of a phone. It keeps the last few seconds and nothing else. */
@@ -35,6 +40,7 @@ export class PhoneSense {
   private readonly posture = new Posture()
   readonly habits = new HabitSense()
   private looks: { t: number; score: number; inHand: boolean | null }[] = []
+  private held: { t: number; kind: ThingKind; score: number }[] = []
   private hand: { t: number; x: number; y: number; tx: number; ty: number }[] = []
   private down: boolean | null = null
   private bentAt: number | null = null
@@ -44,6 +50,9 @@ export class PhoneSense {
   frame(f: VisionFrame, now: number, typing: boolean): void {
     if (f.phone) this.looks.push({ t: now, score: f.phone.confidence, inHand: f.phone.inHand ?? null })
     this.looks = this.looks.filter((l) => now - l.t <= LOOK_MS)
+    this.held = this.held.filter((h) => now - h.t <= HELD_MS)
+    // A remote control in the hand may well be a phone, and a laptop is not held.
+    for (const x of f.things ?? []) if (x.held && x.score > SURE_THING && x.kind !== 'remote' && x.kind !== 'laptop') this.held.push({ t: now, kind: x.kind, score: x.score })
     if (f.hands !== undefined) this.thumbs(f, now)
     if (f.face === undefined) return
     this.habits.add(f.face && f.face.confidence > 0.5 ? f.face.gaze : null, now, habitBook())
@@ -61,10 +70,12 @@ export class PhoneSense {
 
   signs(now: number): PhoneSigns {
     const best = this.best(now)
+    const thing = this.held.reduce<(typeof this.held)[number] | null>((a, b) => (a && a.score >= b.score ? a : b), null)
+    const held = thing && best < 0.5 && thing.score > best ? thing.kind : null
     const near = this.looks.map((l) => l.inHand).filter((x) => x !== null)
     return {
       phone: this.looks.length === 0 ? null : best >= 0.5, phoneLike: best > PHONE_LIKE,
-      inHand: near.length === 0 ? null : near.some((x) => x), headDown: this.down, thumb: this.thumbMoves(now), habit: this.habits.phone(now)
+      inHand: near.length === 0 ? null : near.some((x) => x), headDown: this.down, thumb: this.thumbMoves(now), habit: this.habits.phone(now), held
     }
   }
   private best(now: number): number {
@@ -103,7 +114,9 @@ export const MAYBE_PHONE = 0.5
  */
 export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
   if (c.idleMs <= 3000) return 0
-  let v = s.phone ? 1 : s.phoneLike ? 0.4 : 0
+  // With a cup, food or a book in the hand, weak signs mean that and not a phone. A phone that is really seen still counts.
+  const busy = s.held !== null && !s.phone
+  let v = s.phone ? 1 : s.phoneLike && !busy ? 0.4 : 0
   if (c.eyes === 'phone') v += 1
   // A phone in the lap lies where the tablet would. What the user taught knows better than the calibration.
   const phone = s.habit !== null && s.habit >= HABIT_PHONE && !c.paper
@@ -114,10 +127,10 @@ export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
   // Under a bent head no hand found means little: the one around a phone is often missed.
   const bent = s.headDown && !c.paper && !elsewhere
   if (s.phone && s.inHand !== true && (elsewhere || s.inHand === false)) v -= bent ? 0.4 : 0.6
-  if (s.thumb) v += 0.3
+  if (s.thumb && !busy) v += 0.3
   // Writing bends the head as well.
   if (!c.paper && !work && (phone || c.eyes !== 'tablet')) {
-    if (s.headDown) v += 0.5
+    if (s.headDown && !busy) v += 0.5
     if (c.eyes === 'none') v += 0.2
   }
   if (v > 0 && (c.screenStillMs ?? 0) > 10_000) v += 0.1

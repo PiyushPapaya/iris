@@ -111,17 +111,13 @@ export class LipRecognizer {
     })
   }
 
-  /** Pairs whose distance is hardly larger than the spread inside each command. */
+  /** Pairs of which at least one take really looked more like the other command. */
   similarPairs(): [string, string][] {
-    const cs = this.commands
-    const out: [string, string][] = []
-    for (let i = 0; i < cs.length; i++)
-      for (let j = i + 1; j < cs.length; j++) {
-        const a = this.byCommand.get(cs[i]!)!
-        const b = this.byCommand.get(cs[j]!)!
-        const between = nearest(a.flatMap((x) => b.map((y) => dtw(x, y))))
-        if (between < Math.max(this.limit.get(cs[i]!)!, this.limit.get(cs[j]!)!)) out.push([cs[i]!, cs[j]!])
-      }
-    return out
+    const out = new Map<string, [string, string]>()
+    for (const { command, confusedWith } of this.evaluate()) if (confusedWith) {
+      const pair = [command, confusedWith].sort() as [string, string]
+      out.set(pair.join('|'), pair)
+    }
+    return [...out.values()]
   }
 }

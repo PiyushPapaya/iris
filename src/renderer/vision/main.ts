@@ -1,6 +1,7 @@
 import { FaceLandmarker, FilesetResolver, GestureRecognizer, HandLandmarker, ObjectDetector, type ObjectDetectorResult } from '@mediapipe/tasks-vision'
 import { FACE_POINTS, RECOGNIZED, SHAPES, type RecFrame } from '../../shared/recording'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
+import { THINGS, type ThingKind } from '../../shared/signals'
 import { gazeOf, lipsOf } from './features'
 import { record } from './mic'
 import { drawPicture, ran, setView, type Box } from './view'
@@ -36,8 +37,9 @@ class Lazy<T extends Closable> {
 const base = (name: string) => ({ baseOptions: { modelAssetPath: `${RES}/models/${name}`, delegate: 'GPU' as const }, runningMode: 'VIDEO' as const })
 const face = new Lazy(async () => FaceLandmarker.createFromOptions(await files, { ...base('face_landmarker.task'), numFaces: 3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true }))
 const hands = new Lazy(async () => HandLandmarker.createFromOptions(await files, { ...base('hand_landmarker.task'), numHands: 4, minHandDetectionConfidence: 0.4, minTrackingConfidence: 0.5 }))
-const detector = (name: string) => new Lazy(async () => ObjectDetector.createFromOptions(await files, { ...base(name), scoreThreshold: 0.1, maxResults: 3, categoryAllowlist: ['cell phone'] }))
-const phone = detector('efficientdet_lite0.tflite')
+const detector = (name: string, also: string[] = []) => new Lazy(async () => ObjectDetector.createFromOptions(await files, { ...base(name), scoreThreshold: 0.1, maxResults: also.length > 0 ? 12 : 3, categoryAllowlist: ['cell phone', ...also] }))
+/** Tells other things from a phone, and takes far fewer of them for one than the small model, see scripts/train/things.mjs. */
+const phone = detector('efficientdet_lite2.tflite', Object.values(THINGS).flat())
 // Only for recordings: other models look at the same moments, so they can be compared later without pictures.
 const large = detector('efficientdet_lite2.tflite')
 const handPhone = detector('efficientdet_lite0.tflite')
@@ -103,9 +105,10 @@ function light(frame: VideoFrame): { mean: number; spread: number; colour: numbe
 }
 
 /** Detections as boxes in mirrored units of the image height, best first. `part` is the cut-out they were found in. */
-function boxes(r: ObjectDetectorResult, frame: VideoFrame, part = { x: 0, y: 0, k: 1 }): Box[] {
+const PHONE = ['cell phone']
+function boxes(r: ObjectDetectorResult, frame: VideoFrame, part = { x: 0, y: 0, k: 1 }, names: readonly string[] = PHONE): Box[] {
   const H = frame.displayHeight
-  return r.detections.flatMap((d): Box[] => {
+  return r.detections.filter((d) => names.includes(d.categories[0]?.categoryName ?? '')).flatMap((d): Box[] => {
     const b = d.boundingBox
     if (!b) return []
     const w = b.width * part.k
@@ -239,12 +242,15 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         // A phone is small in the whole picture, so every second look goes closely at a hand.
         const hand = ++phoneTurn % 2 === 0 ? lastHands[(phoneTurn / 2) % Math.max(1, lastHands.length)] : undefined
         const part = hand && cut(frame, hand)
-        const found = boxes(p.detectForVideo(part ? crop : frame, stamp), frame, part || undefined)
+        const all = p.detectForVideo(part ? crop : frame, stamp)
+        const found = boxes(all, frame, part || undefined)
         // Recordings keep the two apart.
         if (!part) raw.phones = found
         ms.phone = performance.now() - from
         ran('phone', ms.phone)
         const score = found[0]?.[4] ?? 0
+        out.things = (Object.keys(THINGS) as ThingKind[]).flatMap((kind) => boxes(all, frame, part || undefined, THINGS[kind]).filter((b) => b[4] >= 0.3).slice(0, 2)
+          .map((b) => ({ kind, score: b[4], held: lastHands.some((x) => touches(b, x)), box: [b[0], b[1], b[2], b[3]] as [number, number, number, number] })))
         out.phone = { visible: score >= 0.5, confidence: score, ...(h && found[0] ? { inHand: lastHands.some((x) => touches(found[0]!, x)) } : {}) }
       }
       if (rates.extra && t0 - extraAt >= EXTRA_MS) {

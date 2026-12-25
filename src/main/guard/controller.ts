@@ -145,7 +145,7 @@ export class GuardController {
         onGoal: corrected || unjudged || this.assessor.onGoal(front),
         eyes: trust && live.face !== null && core.state.gaze.calibrated ? live.zone : null,
         face: trust ? live.face : null,
-        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, habit: trust ? live.habit : null,
+        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, habit: trust ? live.habit : null, held: trust ? live.held : null,
         headDown: trust ? live.headDown : null,
         tabs: core.settings.guard.readTabs ? this.tabs.distracting(this.rules, this.engine.subject, now) : [],
         camera: blocked ? 'blocked' : trust ? 'ok' : 'unknown',

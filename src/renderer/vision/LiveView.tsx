@@ -70,7 +70,7 @@ function Speed() {
   }, [])
   return (
     <dl className="speed">
-      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['phone', 'Phone']] as const).map(([id, name]) => {
+      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['phone', 'Things']] as const).map(([id, name]) => {
         const v = stats(id)
         return <div key={id}><dt>{name}</dt><dd>{v ? `${v.rate.toFixed(v.rate < 10 ? 1 : 0)} per s` : 'Off'}</dd><dd className="dim">{v && id !== 'camera' ? `${Math.round(v.ms)} ms each` : ''}</dd></div>
       })}
@@ -93,6 +93,8 @@ function Now({ w }: { w: Watch | null }) {
       <p>{w.look}</p>
       <h2>Phone</h2>
       <p>{w.phone.seen === null ? 'Not checked right now' : w.phone.seen ? `In the picture, ${p} % sure` : p >= 10 ? `Not sure enough, ${p} %. It counts from 50 %` : 'Not in the picture'}</p>
+      <h2>Things</h2>
+      <p>{w.things.length > 0 ? w.things.join('. ') : 'Nothing that Iris knows: bottle, cup, food, book, remote control, laptop'}</p>
       <h2>Guard</h2>
       <p>{w.guard.text}</p>
       {w.guard.evidence.length > 0 && <ul className="checks">{w.guard.evidence.map((e) => <li key={e.text} data-ok={e.seconds > 0}>{e.text}<span>{e.seconds} of {e.limit} s</span></li>)}</ul>}

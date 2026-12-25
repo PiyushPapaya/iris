@@ -256,9 +256,13 @@ export class GuardEngine {
     const paper = this.s!.places.includes('paper')
     const tablet = this.s!.places.includes('tablet')
     const habit = f.habit ?? null
+    // Eating, drinking and reading a book bend the head as well.
+    const held = f.held ?? null
+    const lap = habit !== null && habit >= HABIT_PHONE
+    const busy = held !== null && !lap
     // A tablet that is not part of this session is no work.
     if (f.eyes === 'tablet' && !tablet) f = { ...f, eyes: 'none' }
-    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
+    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit, held }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
     if (score < MAYBE_PHONE && f.eyes !== 'tablet' && f.headDown !== true) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),
@@ -266,7 +270,7 @@ export class GuardEngine {
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
       phone: h.phone.update(score >= SURE_PHONE || this.admitted, now),
       // Writing on paper bends the head as well. A tablet of this session is known by its calibration.
-      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && !(habit !== null && habit <= HABIT_WORK) && (f.eyes !== 'tablet' || (habit !== null && habit >= HABIT_PHONE)), now),
+      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && !busy && !(habit !== null && habit <= HABIT_WORK) && (f.eyes !== 'tablet' || lap), now),
       eyes: h.eyes.update(f.camera === 'ok' && f.eyes === 'none' && f.idleMs > 5000, now),
       idle: h.idle.update(f.camera === 'ok' && (f.eyes === 'none' || f.eyes === 'phone') && f.idleMs > 1000 && (f.screenStillMs ?? 0) > 1000, now),
       sensitive: h.sensitive.update(f.sensitive !== null, now)
@@ -274,7 +278,7 @@ export class GuardEngine {
 
     this.ran = ms
     const strict = this.effectiveMode() === 'hardcore' || this.s!.mode === 'adaptive'
-    const below = tablet && !paper && f.camera === 'ok' && f.idleMs > 3000 && (f.eyes === 'tablet' || f.headDown === true) && !(habit !== null && habit <= HABIT_WORK)
+    const below = tablet && !paper && !busy && f.camera === 'ok' && f.idleMs > 3000 && (f.eyes === 'tablet' || f.headDown === true) && !(habit !== null && habit <= HABIT_WORK)
     if (h.up.update(!below, now) >= 2000 || f.idleMs < 1000) this.silent = false
     if (h.lap.update(below, now) >= (strict ? DOWN_STRICT_MS : DOWN_MS) && below && !this.silent && !this.why && (this.muted.get(LAP) ?? 0) <= now) this.ask({ kind: 'phone', key: LAP, text: 'Tablet or phone?', options: ['Tablet', 'Phone'], lasts: 15_000 })
     if (h.maybe.update(score >= MAYBE_PHONE && score < SURE_PHONE, now) >= MAYBE_MS && (this.muted.get('phone') ?? 0) <= now) this.ask({ kind: 'phone', key: 'phone', text: 'Are you on your phone?', options: ['Yes', 'No'], lasts: 20_000 })

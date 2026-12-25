@@ -7,6 +7,16 @@ export type Rect = { x: number; y: number; width: number; height: number }
 export const cameraStatus = z.enum(['off', 'starting', 'on', 'covered', 'busy', 'missing', 'denied'])
 export type CameraStatus = z.infer<typeof cameraStatus>
 
+/** Things the detector knows that say what somebody is doing. The names are the ones of the COCO pictures. */
+export const THINGS = {
+  drink: ['bottle', 'cup', 'wine glass'],
+  food: ['banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'fork', 'spoon', 'bowl'],
+  book: ['book'],
+  remote: ['remote'],
+  laptop: ['laptop', 'keyboard', 'mouse']
+} as const
+export type ThingKind = keyof typeof THINGS
+
 /** What the vision window sends. Numbers only: no pixels ever leave that window. */
 export const visionFrame = z.object({
   t: num,
@@ -27,10 +37,13 @@ export const visionFrame = z.object({
   }).nullable().optional(),
   hands: z.array(z.object({ score: num, right: z.boolean(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
   /** `inHand` is missing when no hand was looked for. */
-  phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional()
+  phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional(),
+  /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
+  things: z.array(z.object({ kind: z.enum(Object.keys(THINGS) as [ThingKind, ...ThingKind[]]), score: num, held: z.boolean(), box: z.tuple([num, num, num, num]) })).max(12).optional()
 })
 /** `undefined` means "model did not run on this frame"; `null` or [] means "ran and found nothing". */
 export type VisionFrame = z.infer<typeof visionFrame>
+export type Thing = NonNullable<VisionFrame['things']>[number]
 export type HandPoints = [number, number, number][]
 
 export type Zone = 'laptop' | 'tablet' | 'paper' | 'phone' | 'none'

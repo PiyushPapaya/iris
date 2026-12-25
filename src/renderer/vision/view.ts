@@ -1,4 +1,5 @@
-import type { VisionFrame } from '../../shared/signals'
+import { THING_NAMES } from '../../shared/labels'
+import type { Thing, VisionFrame } from '../../shared/signals'
 
 /**
  * The live view is drawn in the window that owns the camera. A picture goes from the camera to the
@@ -45,7 +46,7 @@ const IRIS = [468, 473]
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
 
 /** Models run at different rates, so the last result of each stays until the next one. */
-const seen: { face: P[] | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[] } = { face: null, aim: null, hands: [], phones: [] }
+const seen: { face: P[] | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, aim: null, hands: [], phones: [], things: [] }
 
 export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P[] | null | undefined, phones: Box[] | undefined): void {
   if (frame) ran('camera', 0)
@@ -55,6 +56,8 @@ export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P
   }
   if (f.hands !== undefined) seen.hands = f.hands
   if (phones !== undefined) seen.phones = phones
+  // The closer look at a hand only sees a part, so it does not clear the rest.
+  if (f.things !== undefined && (phones !== undefined || f.things.length > 0 || !frame)) seen.things = f.things
   const c = stage.canvas
   const g = c?.getContext('2d')
   if (!c || !g) return
@@ -108,10 +111,11 @@ export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P
     for (let i = 0; i < 21; i++) dot(...at(i), 2.5)
   }
   const p = seen.phones[0]
-  if (p && p[4] >= 0.25) {
-    const [x, y, w, h] = p.map((v) => v * H) as Box
+  const named: [string, number, number[]][] = [...seen.things.map((x): [string, number, number[]] => [THING_NAMES[x.kind], x.score, x.box]), ...(p && p[4] >= 0.25 ? [['Phone', p[4], p] as [string, number, number[]]] : [])]
+  for (const [name, score, box] of named) {
+    const [x, y, w, h] = box.map((v) => v * H) as unknown as Box
     path([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true)
-    const text = `Phone ${Math.round(p[4] * 100)} %`
+    const text = `${name} ${Math.round(score * 100)} %`
     g.font = `500 ${14 * u}px 'Geist Variable', sans-serif`
     const wide = g.measureText(text).width + 12 * u
     const top = Math.max(0, y - 24 * u)

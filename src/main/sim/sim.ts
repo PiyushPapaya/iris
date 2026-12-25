@@ -2,7 +2,7 @@ import { arrangement, buildSurface, type GazeProfile, type Surface } from '../..
 import { prepare } from '../../engine/lips'
 import { gazeFeatures, lipFrames, synthFace, synthHand, type HandPose } from '../../engine/synth'
 import { DEFAULT_COMMANDS } from '../../shared/settings'
-import type { CameraStatus, Rect, Verdict, VisionFrame } from '../../shared/signals'
+import type { CameraStatus, Rect, ThingKind, Verdict, VisionFrame } from '../../shared/signals'
 import { displayId } from '../gaze/controller'
 import type { WindowInfo } from '../guard/rules'
 import type { ScreenJudge, Shot } from '../judge/judge'
@@ -21,6 +21,8 @@ export interface SimInput {
   gazeY: number
   light: number
   phone: boolean
+  /** Something else in the hand. */
+  held: ThingKind | 'none'
   camera: CameraStatus
   mouth: string
   app: string
@@ -29,7 +31,7 @@ export interface SimInput {
   idle: boolean
 }
 export const SIM_START: SimInput = {
-  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, light: 0.5, phone: false,
+  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, light: 0.5, phone: false, held: 'none',
   camera: 'on', mouth: '', app: 'sheet', beside: 'none', verdict: 'yes', idle: false
 }
 
@@ -117,7 +119,8 @@ export class Simulator implements ScreenJudge {
       t: now, latency: 12, fps: 30, light: i.light,
       face: i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.abs(lips[21] ?? 0) * 3) }) : null,
       hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
-      phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 }
+      phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 },
+      things: i.held === 'none' ? [] : [{ kind: i.held, score: 0.7, held: true, box: [0.6, 0.6, 0.15, 0.25] }]
     }
   }
 

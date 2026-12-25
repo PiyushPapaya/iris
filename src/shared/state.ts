@@ -1,7 +1,7 @@
 import type { LessonId } from '../engine/lesson'
 import type { RecorderView } from './recording'
 import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings, StudyTime } from './settings'
-import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
+import type { Thing, ThingKind, CameraStatus, Point, Rect, Verdict, Zone } from './signals'
 
 export type GuardState = 'FOCUSED' | 'DRIFTING' | 'SLACKING' | 'AWAY' | 'BREAK' | 'UNKNOWN'
 export type GuardStep = 'none' | 'nudge' | 'dim' | 'block'
@@ -132,7 +132,7 @@ export interface UiState {
   lips: LipView
   /** How long the last dictation was, and how long its text took after the keys were let go. */
   dictated: { seconds: number; ms: number } | null
-  training: { command: string; take: number; phase: 'ready' | 'recording' } | null
+  training: { command: string; take: number; phase: 'ready' | 'recording'; /** What comes afterwards. */ queue: string[] } | null
   lipStats: { counts: Record<string, number>; report: { command: string; accuracy: number; confusedWith: string | null }[]; similar: [string, string][] }
   judge: { status: JudgeStatus; detail: string; checking: boolean; log: VerdictLog[] }
   models: ModelView[]
@@ -163,6 +163,8 @@ export interface Live {
   face: boolean | null
   /** Signs of a phone, see engine/phone.ts. */
   phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; habit: number | null
+  /** What else the camera recognizes, best first, and what of it is in the hand. */
+  things: Thing[]; held: ThingKind | null
   fps: number
   latency: number
   light: number

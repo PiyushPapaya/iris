@@ -11,11 +11,11 @@ import type { Transcriber } from './host'
 import { cleanUp } from './text'
 
 export const TAKES = 8
+/** More takes made fewer commands be rejected, never more be mixed up. */
+const MOST_TAKES = 24
 const CANCEL_MS = 700
 /** Quieter than this is a muted microphone, not a whisper. */
 const SILENT = 0.0015
-/** The microphone stays open a little longer than the keys. Longer than this means that its end got lost. */
-const ENDING_MS = 1500
 const LONGEST_COMMAND = RATE * 12
 
 export interface Recorder { start(): void; stop(): void }
@@ -185,11 +185,20 @@ export class SpeechController {
 
   // Training ----------------------------------------------------------------
 
-  train(command: string): void {
+  /** Eight more takes of a command. The ones it has stay. */
+  train(command: string, queue: string[] = []): void {
     if (!this.core.settings.lips.commands.some((c) => c.id === command)) return
     this.frames = null
-    this.core.state.training = { command, take: this.templates.filter((t) => t.command === command).length, phase: 'ready' }
+    this.core.state.training = { command, take: 0, phase: 'ready', queue }
     this.core.changed()
+  }
+  /** One command after the other, the ones with the fewest takes first. */
+  trainAll(): void {
+    const n = (id: string) => this.templates.filter((t) => t.command === id).length
+    const ids = this.core.settings.lips.commands.map((c) => c.id).sort((a, b) => n(a) - n(b))
+    const open = ids.filter((id) => n(id) < TAKES)
+    const [first, ...rest] = open.length > 0 ? open : ids
+    if (first) this.train(first, rest)
   }
   take(on: boolean): void {
     const t = this.core.state.training
@@ -204,10 +213,15 @@ export class SpeechController {
     this.frames = null
     t.phase = 'ready'
     if (frames) {
-      this.templates = [...this.templates, { command: t.command, frames }]
+      const old = this.templates.filter((x) => x.command === t.command)
+      this.templates = [...this.templates.filter((x) => x.command !== t.command), ...old.slice(-(MOST_TAKES - 1)), { command: t.command, frames }]
       t.take++
       this.store.saveLips(this.templates)
-      if (t.take >= TAKES) this.stopTraining()
+      if (t.take >= TAKES) {
+        const [next, ...rest] = t.queue
+        this.stopTraining()
+        if (next) this.train(next, rest)
+      }
     } else this.core.hint('No mouth movement seen. Try once more')
     this.core.changed()
   }
@@ -230,15 +244,12 @@ export class SpeechController {
     else if (!this.recording) this.asr.stop()
   }
 
-  private letGo = -1e9
   /** Speaks a command instead of a text. */
   startCommand(): void {
     this.pending = null
     this.startDictation(true)
   }
   startDictation(command = false): void {
-    // The last one is still ending. Its end must not be taken for the end of this one.
-    if (this.core.now() - this.letGo < ENDING_MS) return
     if (!this.core.settings.features.lips || this.core.state.paused || this.recording) return
     if (!this.modelReady()) return this.show('result', 'Download the speech model first', 2500)
     this.asr.start()
@@ -254,7 +265,6 @@ export class SpeechController {
   stopDictation(): void {
     if (!this.recording) return
     this.recording = false
-    this.letGo = this.core.now()
     this.show('transcribing')
     this.mic.stop()
   }
@@ -301,7 +311,6 @@ export class SpeechController {
     if (dropped()) return
     const from = Date.now()
     this.recording = false
-    this.letGo = -1e9
     if (error) return this.show('result', error, 4000)
     if (this.spoken < RATE * 0.3) return this.show('result', 'Too short. Hold the keys while you speak', 3000)
     if (this.heard < SILENT) return this.show('result', 'The microphone is silent. Check it in Settings', 4000)
