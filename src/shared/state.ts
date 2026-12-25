@@ -77,6 +77,7 @@ export interface CalibrationView {
 
 /** Share of the tries kept aside that were read right, without and with what was taught, and how often it fired for nothing. */
 export interface TeachResult { id: string; name: string; before: number | null; after: number; wrong: number }
+export interface Thought { id: string; at: number; goal: string; text: string }
 export interface SpeechTestView {
   room: 'quiet' | 'noisy'
   step: number; total: number; sentence: string
@@ -115,6 +116,8 @@ export interface UiState {
   teach: TeachView | null
   handTaught: boolean
   speechTest: SpeechTestView | null
+  /** Thoughts the user parked, newest first. Stored until they are deleted. */
+  thoughts: Thought[]
   gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; surfaces: SurfaceView[] }
   calibration: CalibrationView | null
   lips: LipView

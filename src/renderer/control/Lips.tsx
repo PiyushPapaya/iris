@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LipCommand } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
 import { Segment, Select, Setting, Switch } from '../ui/controls'
@@ -43,7 +43,8 @@ export function Lips(_: PageProps) {
       </section>
       <section>
         <h2>Commands</h2>
-        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.lips} and mouth it. Each command needs eight takes.</p>
+        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.command} and say one, in German or English. You can also say "Öffne OneNote" with any app of the Start menu, the name of a study mode, or "Merke dir" and a thought. Escape calls it off. It acts on the window you look at when your gaze is sure, otherwise on the one in front.</p>
+        <p className="dim" style={{ marginBottom: 8 }}>To do it without a sound, hold {s.settings.hotkeys.lips} and mouth it. Each command needs eight takes for that.</p>
         {s.lipStats.similar.map(([a, b]) => <p key={a + b} style={{ padding: '4px 0' }}>{name(a)} and {name(b)} look alike. Different words would work better.</p>)}
         {l.commands.map((c) => {
           const n = s.lipStats.counts[c.id] ?? 0
@@ -94,6 +95,12 @@ function SpeechTest() {
   const on = t.phase === 'recording'
   const level = useLive((l) => Math.round(l.level * 20) / 20)
   const close = () => void call('speech.test', 'close')
+  const hold = (v: boolean) => v !== on && void call('speech.test', v ? 'record' : 'stop')
+  useEffect(() => {
+    const stop = () => void call('speech.test', 'stop')
+    window.addEventListener('blur', stop)
+    return () => { window.removeEventListener('blur', stop); stop() }
+  }, [])
   const pct = (n: number, of: number) => `${((100 * n) / of).toFixed(1)} %`
   if (t.phase === 'done' || t.phase === 'working') return (
     <>
@@ -105,7 +112,6 @@ function SpeechTest() {
       </>}
     </>
   )
-  const hold = (v: boolean) => v !== on && void call('speech.test', v ? 'record' : 'stop')
   return (
     <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
       <h1 style={{ maxWidth: 620, fontSize: 28, lineHeight: '38px', minHeight: 114 }} lang="de">{t.sentence}</h1>

@@ -5,7 +5,7 @@ import type { LipTemplate } from '../engine/lips'
 import type { Motion } from '../engine/motion'
 import type { HandSample } from '../engine/personal'
 import { migrateSettings, type Settings } from '../shared/settings'
-import type { SessionRecord } from '../shared/state'
+import type { SessionRecord, Thought } from '../shared/state'
 
 /** Plain JSON files. The only things Iris ever writes: settings, calibration, templates and session numbers. */
 export class Store {
@@ -43,12 +43,14 @@ export class Store {
   saveHands = (h: HandSample[]): void => this.write('hands.json', h)
   motions = (): Motion[] => this.read('motions.json', [])
   saveMotions = (m: Motion[]): void => this.write('motions.json', m)
+  thoughts = (): Thought[] => this.read('thoughts.json', [])
+  saveThoughts = (t: Thought[]): void => this.write('thoughts.json', t)
   /** Numbers of the dictation test, newest last. */
   speechTests = (): unknown[] => this.read('speech-tests.json', [])
   addSpeechTest = (t: unknown): void => this.write('speech-tests.json', [...this.speechTests(), t].slice(-50))
-  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), speechTests: this.speechTests() }, null, 2)
+  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
   deleteAll(): void {
-    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'speech-tests.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
     rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
   }
 }

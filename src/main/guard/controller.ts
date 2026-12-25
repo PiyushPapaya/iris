@@ -65,8 +65,10 @@ export class GuardController {
     this.tab = t && { ...t, at: this.core.now() }
   }
 
-  start(o: SessionStart): void {
+  /** `extra` are rules of a study mode. They end with the session. */
+  start(o: SessionStart, extra: Rule[] = []): void {
     const now = this.core.now()
+    this.extra = extra
     this.engine.start(o, now)
     this.epoch++
     this.assessor.reset()
@@ -93,9 +95,13 @@ export class GuardController {
     this.core.changed()
   }
 
+  private extra: Rule[] = []
+  private get rules(): Rule[] {
+    return this.extra.length > 0 ? [...this.core.settings.guard.rules, ...this.extra] : this.core.settings.guard.rules
+  }
   private classify(w: WindowInfo): Classified {
     const fresh = this.tab && w.hwnd === this.core.front?.hwnd && this.core.now() - this.tab.at < 5000 ? this.tab : null
-    const c = classify(w, this.core.settings.guard.rules, this.engine.subject, fresh ?? this.tabs.find(w.title))
+    const c = classify(w, this.rules, this.engine.subject, fresh ?? this.tabs.find(w.title))
     const said = this.engine.answerFor(c.key) ?? this.engine.answerFor(`video:${c.title}`) ?? this.engine.answerFor(`goal:${c.title}`)
     if (said === false) return { ...c, cls: 'distracting' }
     if (said === true && c.cls === 'distracting') return { ...c, cls: 'neutral' }
@@ -133,7 +139,7 @@ export class GuardController {
         face: trust ? live.face : null,
         phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb,
         headDown: trust ? live.headDown : null,
-        tabs: core.settings.guard.readTabs ? this.tabs.distracting(core.settings.guard.rules, this.engine.subject, now) : [],
+        tabs: core.settings.guard.readTabs ? this.tabs.distracting(this.rules, this.engine.subject, now) : [],
         camera: blocked ? 'blocked' : trust ? 'ok' : 'unknown',
         idleMs: core.idleMs(),
         screenStillMs: this.still ? now - this.still.since : null

@@ -6,6 +6,8 @@ import type { Core } from '../core'
 import type { Recorder } from './controller'
 import type { Transcriber } from './host'
 
+const LONGEST = RATE * 40
+
 export interface Candidate { id: string; label: string; asr: Transcriber; languages: string[] }
 
 /** Measures dictation: the user reads sentences, every installed model writes down the same sound. The sound only stays in memory. */
@@ -53,7 +55,10 @@ export class SpeechTest {
     this.core.changed()
   }
   onChunk(pcm: Float32Array): void {
-    if (this.core.state.speechTest?.phase === 'recording') this.parts.push(pcm)
+    if (this.core.state.speechTest?.phase !== 'recording') return
+    this.parts.push(pcm)
+    // The window may be gone while the button was held.
+    if (this.parts.reduce((n, p) => n + p.length, 0) > LONGEST) this.record(false)
   }
 
   async onAudioEnd(error: string | null): Promise<void> {

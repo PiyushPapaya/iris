@@ -1,6 +1,7 @@
 import { handShape, PINCH_START } from '../../engine/hand'
 import { LipRecognizer, prepare, type LipSequence, type LipTemplate, type Match } from '../../engine/lips'
-import { RATE, Segments } from '../../engine/segments'
+import { understand, type Target, type Understood } from '../../engine/commands'
+import { join, RATE, Segments } from '../../engine/segments'
 import { correct } from '../../engine/words'
 import type { Action } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
@@ -13,8 +14,11 @@ export const TAKES = 8
 const CANCEL_MS = 700
 /** Quieter than this is a muted microphone, not a whisper. */
 const SILENT = 0.004
+const LONGEST_COMMAND = RATE * 12
 
 export interface Recorder { start(): void; stop(): void }
+/** What may be said right now, and what happens then. */
+export interface Voice { targets(): Target[]; run(u: Understood): void }
 
 /** Silent commands and dictation. */
 export class SpeechController {
@@ -22,7 +26,9 @@ export class SpeechController {
   private recognizer: LipRecognizer
   private frames: LipSequence | null = null
   private until: number | null = null
-  private pending: { match: Match; at: number } | null = null
+  private pending: { run: () => void; at: number } | null = null
+  /** Set while a command is spoken instead of a text. Its sound is kept in one piece. */
+  private command: Float32Array[] | null = null
   private preview = 0
   private clearAt = 0
   private triggerSince: number | null = null
@@ -43,7 +49,8 @@ export class SpeechController {
     private readonly asr: Transcriber,
     private readonly mic: Recorder,
     private readonly modelReady: () => boolean,
-    private readonly run: (a: Action) => void
+    private readonly run: (a: Action) => void,
+    private readonly voice: Voice = { targets: () => [], run: () => {} }
   ) {
     this.templates = store.lips()
     this.recognizer = new LipRecognizer(this.templates)
@@ -102,14 +109,19 @@ export class SpeechController {
     if (!frames || this.core.state.training) return
     this.frames = null
     this.until = null
-    const match = this.recognizer.recognize(frames)
-    if (!match || !this.core.settings.lips.commands.some((c) => c.id === match.command)) return this.show('result', "Didn't catch that", 1600)
+    const match: Match | null = this.recognizer.recognize(frames)
+    const command = this.core.settings.lips.commands.find((c) => c.id === match?.command)
+    if (!command) return this.show('result', "Didn't catch that", 1600)
     // A short moment in which a pinch can still call it off.
-    this.pending = { match, at: this.core.now() + CANCEL_MS }
-    this.show('result', this.label(match.command))
+    this.pending = { run: () => this.run(command.action), at: this.core.now() + CANCEL_MS }
+    this.show('result', command.label)
   }
 
-  private cancel(): void {
+  /** True for the short moment in which a command can still be called off. */
+  get cancelable(): boolean {
+    return this.pending !== null
+  }
+  cancel(): void {
     this.frames = null
     this.pending = null
     this.show('result', 'Cancelled', 900)
@@ -161,10 +173,10 @@ export class SpeechController {
     const now = this.core.now()
     if (this.frames && this.until !== null && now >= this.until) this.stopListening()
     if (this.pending && now >= this.pending.at) {
-      const c = this.core.settings.lips.commands.find((x) => x.id === this.pending!.match.command)
+      const { run } = this.pending
       this.pending = null
       this.clearAt = now + 700
-      if (c) this.run(c.action)
+      run()
     }
     if (this.clearAt > 0 && now >= this.clearAt) this.show('idle')
   }
@@ -216,7 +228,12 @@ export class SpeechController {
     else if (!this.recording) this.asr.stop()
   }
 
-  startDictation(): void {
+  /** Speaks a command instead of a text. */
+  startCommand(): void {
+    this.pending = null
+    this.startDictation(true)
+  }
+  startDictation(command = false): void {
     if (!this.core.settings.features.lips || this.core.state.paused || this.recording) return
     if (!this.modelReady()) return this.show('result', 'Download the speech model first', 2500)
     this.asr.start()
@@ -224,6 +241,7 @@ export class SpeechController {
     this.current = ++this.dictation
     this.segments = new Segments()
     this.pieces = []
+    this.command = command ? [] : null
     this.heard = 0
     this.spoken = 0
     this.show('dictating')
@@ -241,16 +259,32 @@ export class SpeechController {
     if (this.current !== this.dictation) return
     for (const v of pcm) this.heard = Math.max(this.heard, Math.abs(v))
     this.spoken += pcm.length
+    if (this.command) {
+      if (this.spoken < LONGEST_COMMAND) this.command.push(pcm)
+      return
+    }
     for (const s of this.segments.push(pcm)) this.pieces.push(this.write(s))
   }
   private async write(pcm: Float32Array): Promise<string | null> {
+    const { language } = this.core.settings.dictation
+    const texts = await this.hear(pcm, [language === 'en' ? 'en' : 'de'])
+    return texts && (texts[0] ?? '')
+  }
+  private async hear(pcm: Float32Array, languages: string[]): Promise<string[] | null> {
     let peak = 0
     for (const v of pcm) peak = Math.max(peak, Math.abs(v))
-    if (pcm.length < RATE * 0.3 || peak < SILENT) return ''
+    if (pcm.length < RATE * 0.3 || peak < SILENT) return []
     // Whispering is quiet. Bring it up to a normal level.
     const gain = Math.min(30, 0.7 / peak)
-    const { language } = this.core.settings.dictation
-    return (await this.asr.run(pcm.map((v) => v * gain), [language === 'en' ? 'en' : 'de']))?.[0] ?? null
+    return this.asr.run(pcm.map((v) => v * gain), languages)
+  }
+
+  /** No clear match means nothing happens. The words are shown, never typed. */
+  understood(texts: string[]): void {
+    const u = understand(texts, this.voice.targets())
+    if (!u) return this.show('result', texts[0] ? `No command: ${texts[0].slice(0, 60)}` : "Didn't catch that", 2500)
+    this.pending = { run: () => this.voice.run(u), at: this.core.now() + CANCEL_MS }
+    this.show('result', u.kind === 'park' ? `Park: ${u.text}` : u.label)
   }
 
   /** The key was let go and all sound has arrived. */
@@ -263,6 +297,12 @@ export class SpeechController {
     if (error) return this.show('result', error, 4000)
     if (this.spoken < RATE * 0.3) return this.show('result', 'Too short. Hold the keys while you speak', 3000)
     if (this.heard < SILENT) return this.show('result', 'The microphone is silent. Check it in Settings', 4000)
+    if (this.command) {
+      const texts = await this.hear(join(this.command), ['de', 'en'])
+      this.command = null
+      if (dropped()) return
+      return texts ? this.understood(texts) : this.show('result', 'The speech model stopped. Try again', 3000)
+    }
     this.pieces.push(this.write(this.segments.end()))
     const all = await Promise.all(this.pieces)
     if (dropped()) return

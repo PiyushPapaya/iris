@@ -56,6 +56,12 @@ export function Home({ go }: PageProps) {
         <small>{CAMERA[s.camera]}{s.cameraReleased ? ', released for a call' : ''}</small>
         <div className="row" style={{ gap: 20 }}><button className="link" onClick={() => go('sees')}>What Iris sees</button><button className="link" onClick={() => void call('view.open')}>Live view</button></div>
       </div>
+      {s.thoughts.length > 0 && <section>
+        <h2>Parked thoughts</h2>
+        <p className="dim">The text is stored on this laptop until you delete it.</p>
+        {s.thoughts.slice(0, 20).map((t) => <div className="set" key={t.id}><div>{t.text}<small>{new Date(t.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' })}{t.goal && `, during ${t.goal}`}</small></div><button className="link" onClick={() => void call('thought.remove', t.id)}>Delete</button></div>)}
+        {s.thoughts.length > 1 && <button className="btn" style={{ marginTop: 16 }} onClick={() => void call('thought.remove', 'all')}>Delete all</button>}
+      </section>}
       {s.hotkeyProblems.length > 0 && <p className="dim" style={{ marginTop: 16 }}>Another app already uses {s.hotkeyProblems.join(' and ')}. The emergency shortcuts still work; the others can be changed in Settings.</p>}
     </>
   )

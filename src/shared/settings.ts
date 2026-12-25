@@ -118,6 +118,14 @@ export type Device = z.infer<typeof deviceSchema>
 /** Days as in Date.getDay: 0 is Sunday. */
 export const studyTime = z.object({ id: z.string().min(1).max(40), days: z.array(z.number().int().min(0).max(6)).min(1).max(7), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), goal: z.string().trim().min(1).max(200), minutes: z.number().int().min(1).max(480) })
 export type StudyTime = z.infer<typeof studyTime>
+export const studyMode = z.object({
+  id: z.string().min(1).max(40), name: z.string().trim().min(1).max(40), goal: z.string().trim().min(1).max(200), minutes: z.number().int().min(1).max(480), mode: modeSchema, places: z.array(placeSchema).min(1).max(3),
+  /** Apps from the Start menu that open with it. */
+  apps: z.array(z.object({ name: z.string().max(200), id: z.string().min(1).max(400) })).max(8),
+  /** Pages, apps or words in a title that count as work while it runs. */
+  work: z.array(z.string().trim().min(2).max(100)).max(20)
+})
+export type StudyMode = z.infer<typeof studyMode>
 export const ROOMS = ['off', 'library', 'cafe', 'rain'] as const
 export type Room = (typeof ROOMS)[number]
 
@@ -137,7 +145,8 @@ export const settingsSchema = z.object({
   }).prefault({}),
   hotkeys: z.object({
     lips: z.string().min(3).default('Ctrl+Alt+L'),
-    dictate: z.string().min(3).default('Ctrl+Alt+D')
+    dictate: z.string().min(3).default('Ctrl+Alt+D'),
+    command: z.string().min(3).default('Ctrl+Alt+S')
   }).prefault({}),
   guard: z.object({
     mode: modeSchema.default('escalate'),
@@ -180,7 +189,11 @@ export const settingsSchema = z.object({
     volume: z.number().min(0).max(1).default(0.5),
     room: z.enum(ROOMS).default('off'),
     roomVolume: z.number().min(0).max(1).default(0.3),
-    times: z.array(studyTime).max(20).default([])
+    times: z.array(studyTime).max(20).default([]),
+    modes: z.array(studyMode).max(8).default([]),
+    /** Asks after a session where to go on, and says so before the next one. */
+    askNext: z.boolean().default(true),
+    next: z.object({ goal: z.string().max(200), text: z.string().max(200) }).nullable().default(null)
   }).prefault({}),
   air: z.object({
     sensitivity: z.number().min(0.2).max(3).default(1),

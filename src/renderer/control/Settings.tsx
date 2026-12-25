@@ -30,13 +30,14 @@ export function Settings({ go }: PageProps) {
         <h2>Devices</h2>
         <Setting name="Use the camera" about="Only while a feature needs it. Pictures never leave this laptop and are never saved."><Switch label="Use the camera" on={x.devices.cameraAllowed} onChange={(v) => set('devices.cameraAllowed', v)} /></Setting>
         <Setting name="Camera"><Select label="Camera" width={240} value={x.devices.cameraId} options={cameras} onChange={(v) => set('devices.cameraId', v)} /></Setting>
-        <Setting name="Microphone" about="Only used while you hold the dictation shortcut."><Select label="Microphone" width={240} value={x.devices.micId} options={mics} onChange={(v) => set('devices.micId', v)} /></Setting>
+        <Setting name="Microphone" about="Only used while you hold a shortcut to speak."><Select label="Microphone" width={240} value={x.devices.micId} options={mics} onChange={(v) => set('devices.micId', v)} /></Setting>
       </section>
       <section>
         <h2>Shortcuts</h2>
         <Setting name="Pause all control" about="Always works and cannot be changed."><span className="dim">Ctrl+Alt+Space</span></Setting>
         <Setting name="Quit and remove every cover" about="Always works, also in Hardcore."><span className="dim">Ctrl+Alt+Shift+Q</span></Setting>
         <Setting name="Mouth a command" about="Hold while you do it."><Hotkey path="hotkeys.lips" value={x.hotkeys.lips} bad={s.hotkeyProblems.includes(x.hotkeys.lips)} /></Setting>
+        <Setting name="Say a command" about="Hold while you speak."><Hotkey path="hotkeys.command" value={x.hotkeys.command} bad={s.hotkeyProblems.includes(x.hotkeys.command)} /></Setting>
         <Setting name="Dictation" about="Hold while you speak or whisper."><Hotkey path="hotkeys.dictate" value={x.hotkeys.dictate} bad={s.hotkeyProblems.includes(x.hotkeys.dictate)} /></Setting>
       </section>
       <section>
@@ -47,8 +48,8 @@ export function Settings({ go }: PageProps) {
         <Setting name="Setup" about="Camera, calibration and first gestures again."><button className="btn" onClick={() => go('setup')}>Open</button></Setting>
       </section>
       <section>
-        <h2>Browser extension</h2>
-        <Setting name="Connect" about={s.bridge.connected ? 'Connected. Guard knows the address of the active tab.' : 'Optional. Without it, Guard goes by window titles.'}><Switch label="Browser extension" on={x.bridge.enabled} onChange={(v) => (v && !x.bridge.token ? void call('bridge.newToken') : set('bridge.enabled', v))} /></Setting>
+        <h2>Advanced</h2>
+        <Setting name="Browser extension" about={s.bridge.connected ? 'Connected. Guard knows the address of the active tab.' : 'Rarely needed. It only adds the exact address of the active tab, also in Chrome, Edge and private windows, where Guard otherwise goes by the title.'}><Switch label="Browser extension" on={x.bridge.enabled} onChange={(v) => (v && !x.bridge.token ? void call('bridge.newToken') : set('bridge.enabled', v))} /></Setting>
         {x.bridge.enabled && x.bridge.token && <Setting name="Pairing code" about="Paste it into the extension once.">
           <button className="link" onClick={() => void call('bridge.newToken')}>New code</button>
           <button className="btn" onClick={() => void navigator.clipboard.writeText(x.bridge.token).then(() => setCopied(true))}>{copied ? 'Copied' : 'Copy code'}</button>
@@ -56,7 +57,7 @@ export function Settings({ go }: PageProps) {
       </section>
       <section>
         <h2>Your data</h2>
-        <Setting name="Export" about="Settings, calibration, command templates, your hand signs and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
+        <Setting name="Export" about="Settings, calibration, command templates, your hand signs, parked thoughts and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
         <Setting name="Recorded examples" about={gone ? 'Deleted.' : 'Landmark numbers of your hands and face from the live view recorder. No pictures.'}><button className="btn" onClick={() => void call('rec.run', 'delete').then(() => setGone(true))}>Delete</button></Setting>
         <Setting name="Delete all data" about={sure ? 'Removes all of that and restarts Iris. This cannot be undone.' : 'Everything listed above. Downloaded models stay.'}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => void call('data.deleteAll')}>Delete</button></> : <button className="btn" onClick={() => setSure(true)}>Delete</button>}

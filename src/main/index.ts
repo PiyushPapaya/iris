@@ -16,12 +16,15 @@ import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
 import { focusedToday, GuardController } from './guard/controller'
+import { modeRules, subjectOf } from './guard/rules'
 import { Schedule } from './guard/schedule'
 import { SoundPlan } from './guard/sounds'
 import { captureScreens } from './judge/capture'
 import { LocalJudge } from './judge/judge'
 import { ModelHost } from './models/host'
+import { installedApps, launchTarget, openWindow, type InstalledApp } from './speech/apps'
 import { SpeechTest } from './speech/test'
+import { ALSO, ANSWERS_SAID, type Target } from '../engine/commands'
 import { download, FIXED_SPEECH_MODEL, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
@@ -98,7 +101,7 @@ function main(): void {
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
-    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, speechTest: null,
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, speechTest: null, thoughts: store.thoughts(),
     gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
@@ -266,6 +269,46 @@ function main(): void {
     calibration = d ? windows.calibration(d.dip) : null
     calibrationAt = d?.id ?? null
   })
+  let apps: InstalledApp[] = sim ? [{ name: 'Notepad', id: 'notepad' }, { name: 'Zen Browser', id: 'zen' }] : []
+  /** The Start menu is read when it may be needed, and again when it is a day old. */
+  let appsAt = 0
+  const readApps = async () => {
+    if (!sim && Date.now() - appsAt > 86_400_000) {
+      appsAt = Date.now()
+      const found = await installedApps()
+      if (found.length > 0) apps = found
+      else appsAt = 0
+    }
+    return apps
+  }
+  const openApp = (a: InstalledApp) => {
+    const open = openWindow(core.windows, a)
+    if (open) actuator.focus(open.hwnd)
+    else if (!actuator.launch(launchTarget(a.id))) core.hint(`Could not open ${a.name}`)
+  }
+  const startMode = (id: string) => {
+    const m = settings.company.modes.find((x) => x.id === id)
+    if (!m || state.recorder || guard.engine.running) return core.hint(m ? 'End this session first' : 'This study mode is gone')
+    if (!settings.features.guard) return core.hint('Turn on Guard first')
+    for (const a of m.apps) openApp(a)
+    guard.start({ goal: m.goal, minutes: m.minutes, mode: m.mode, places: m.places }, modeRules(m.work, subjectOf(m.goal)))
+    syncAll()
+  }
+  const park = (text: string) => {
+    state.thoughts = [{ id: `t${Date.now()}`, at: core.now(), goal: state.session?.goal ?? '', text }, ...state.thoughts].slice(0, 200)
+    store.saveThoughts(state.thoughts)
+    core.hint('Parked. It is stored on this laptop until you delete it')
+  }
+  const voiceTargets = (): Target[] => {
+    const v = state.session
+    return [
+      ...(v?.question?.options ?? []).map((o): Target => ({ kind: 'answer', id: o, label: o, says: [o, ...(ANSWERS_SAID[o] ?? [])] })),
+      ...(v?.reason && v.step !== 'none' ? [{ kind: 'guard', id: 'back', label: 'Back to work', says: ['back to work', 'zurück zur Arbeit', 'weiter lernen'] }, { kind: 'guard', id: 'wrong', label: 'That was wrong', says: ['that was wrong', 'das war falsch', 'das stimmt nicht'] }] satisfies Target[] : []),
+      ...settings.lips.commands.map((c): Target => ({ kind: 'command', id: c.id, label: c.label, says: [c.label, ...(ALSO[c.id] ?? [])] })),
+      ...settings.company.modes.map((m): Target => ({ kind: 'mode', id: m.id, label: m.name, says: [m.name, ...['Lernmodus', 'Modus', 'starte', 'start', 'study', 'lerne'].map((w) => `${w} ${m.name}`), `${m.name} lernen`, `${m.name} Modus`] })),
+      ...apps.map((a): Target => ({ kind: 'app', id: a.id, label: a.name, says: [] }))
+    ]
+  }
   const mic = {
     start: () => {
       micOn = true
@@ -282,7 +325,17 @@ function main(): void {
     const language = settings.dictation.language === 'en' ? 'en' : 'de'
     return { id: m.id, label: m.label, asr: host, languages: [language] }
   }), ({ room, results }) => store.addSpeechTest({ at: Date.now(), room, results }))
-  const speech: SpeechController = new SpeechController(core, store, speechHost, mic, () => installed(chosenSpeech()), (a) => run(a, gaze.lookedAt))
+  const speech: SpeechController = new SpeechController(core, store, speechHost, mic, () => installed(chosenSpeech()), (a) => run(a, gaze.lookedAt), {
+    targets: () => voiceTargets(),
+    run: (u) => {
+      if (u.kind === 'park') park(u.text)
+      else if (u.kind === 'answer') guard.answer(u.id)
+      else if (u.kind === 'guard') u.id === 'wrong' ? guard.wrong() : guard.backToWork()
+      else if (u.kind === 'mode') startMode(u.id)
+      else if (u.kind === 'app') openApp(apps.find((a) => a.id === u.id)!)
+      else run(settings.lips.commands.find((c) => c.id === u.id)!.action, gaze.lookedAt)
+    }
+  })
   const bridge = new Bridge((t) => guard.onTab(t), (on) => {
     state.bridge.connected = on
     dirty = true
@@ -339,7 +392,11 @@ function main(): void {
     syncJudge()
     syncBridge()
     vision.sync()
-    if (!settings.features.lips) speech.abort()
+    if (!settings.features.lips) {
+      speech.abort()
+      // The microphone must never outlive the switch.
+      if (speechTest.active) speechTest.close()
+    }
     speech.sync()
     if (!settings.features.gaze) gaze.clear()
     gaze.publish()
@@ -389,7 +446,7 @@ function main(): void {
 
   const PAUSE = 'Ctrl+Alt+Space'
   const QUIT = 'Ctrl+Alt+Shift+Q'
-  const held = { lips: false, dictate: false }
+  const held = { lips: false, dictate: false, command: false }
   const shortcutKeys = (a: string) => a.split('+').map((k) => ({ ctrl: 0x11, alt: 0x12, shift: 0x10, space: 0x20 })[k.toLowerCase()] ?? k.toUpperCase().charCodeAt(0))
   const register = () => {
     globalShortcut.unregisterAll()
@@ -409,9 +466,15 @@ function main(): void {
       speech.startListening(null)
     })
     bind(settings.hotkeys.dictate, () => {
-      if (held.dictate || state.recorder || state.speechTest) return
+      if (held.dictate || held.command || state.recorder || state.speechTest) return
       held.dictate = true
       speech.startDictation()
+    })
+    bind(settings.hotkeys.command, () => {
+      if (held.command || held.dictate || state.recorder || state.speechTest) return
+      held.command = true
+      void readApps()
+      speech.startCommand()
     })
     state.hotkeyProblems = bad
     dirty = true
@@ -432,6 +495,11 @@ function main(): void {
       held.lips = false
       speech.stopListening()
     }
+    if (held.command && !on(settings.hotkeys.command)) {
+      held.command = false
+      speech.stopDictation()
+    }
+    if (speech.cancelable && keyDown(0x1b)) speech.cancel()
     if (held.dictate && !on(settings.hotkeys.dictate)) {
       held.dictate = false
       speech.stopDictation()
@@ -710,6 +778,19 @@ function main(): void {
       dirty = true
       if (a === 'start' && t) handlers['session.start']({ goal: t.goal, minutes: t.minutes, mode: settings.guard.mode, places: settings.guard.presets[0]?.places ?? ['laptop'] }, pill.webContents)
     },
+    'study.mode': (id) => startMode(id),
+    'apps.list': () => readApps(),
+    'study.next': (text) => {
+      settings.company.next = text && state.session ? { goal: state.session.goal, text } : null
+      saveSettings()
+      dirty = true
+    },
+    'thought.add': (t) => park(t),
+    'thought.remove': (id) => {
+      state.thoughts = id === 'all' ? [] : state.thoughts.filter((t) => t.id !== id)
+      store.saveThoughts(state.thoughts)
+      dirty = true
+    },
     'rules.add': (r) => {
       const id = `u:${r.field}:${r.pattern.toLowerCase()}`
       settings.guard.rules = [...settings.guard.rules.filter((x) => x.id !== id), { ...r, pattern: r.pattern.toLowerCase(), id, source: 'user' }]
@@ -770,7 +851,8 @@ function main(): void {
     'air.removeOwn': (id) => teacher.removeOwn(id),
     'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
     'speech.test': (c) => {
-      if (state.paused || !settings.features.lips) return core.hint(state.paused ? 'Iris is paused' : 'Turn on Silent Speech first')
+      // Stopping and closing always work.
+      if (c !== 'stop' && c !== 'close' && (state.paused || !settings.features.lips)) return core.hint(state.paused ? 'Iris is paused' : 'Turn on Silent Speech first')
       if (c === 'quiet' || c === 'noisy') {
         speech.abort()
         // Two models at once would fight for memory and spoil the time.
@@ -853,7 +935,8 @@ function main(): void {
       } else if (name.startsWith('lips:')) {
         speech.startListening(1800)
         sim.set('mouth', name.slice(5))
-      } else sim.run(name, core.now())
+      } else if (name.startsWith('voice:')) speech.understood([name.slice(6)])
+      else sim.run(name, core.now())
     }
   }
 

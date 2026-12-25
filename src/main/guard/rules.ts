@@ -131,6 +131,13 @@ export function classify(w: Pick<WindowInfo, 'hwnd' | 'process' | 'path' | 'titl
 /** "Analysis 1, sheet 8" and "Analysis 1, sheet 9" share the subject "analysis 1". */
 export const subjectOf = (goal: string) => goal.split(/[,;:–—]| - /)[0]!.trim().toLowerCase()
 
+/** What a study mode counts as work, for the subject of its goal. */
+export const modeRules = (work: string[], subject: string): Rule[] => work.map((w) => {
+  const pattern = w.toLowerCase().replace(/^https?:\/\/(www\.)?/, '')
+  const field = pattern.endsWith('.exe') ? 'process' : /^[\w-]+(\.[\w-]+)+(\/|$)/.test(pattern) ? 'domain' : 'title'
+  return { id: `m:${pattern}`, field, pattern, cls: 'work', source: 'correction', subject }
+})
+
 /** Turns "this is part of my goal" into a rule that is as narrow as it can be. */
 export function correctionRule(c: Classified, subject: string, cls: ActivityClass): Rule {
   const [field, pattern] = c.browser

@@ -50,7 +50,10 @@ export function Pill() {
     : kind === 'session' && s.judge.checking ? 'checking'
     : kind
   // The goal needs room next to the reason.
-  const [w, h] = view === 'nudge' && g && g.step !== 'none' ? [560, 56] : SIZE[view]
+  const parked = s.report ? s.thoughts.filter((t) => t.at >= s.report!.startedAt) : []
+  const { next, askNext } = s.settings.company
+  const [w, base] = view === 'nudge' && g && g.step !== 'none' ? [560, 56] : SIZE[view]
+  const h = base + (view === 'finish' && askNext ? 52 : view === 'start' && askNext && next ? 28 : view === 'report' && parked.length > 0 ? 44 : 0)
   const hidden = s.suspended === 'fullscreen' && !g?.block
 
   const mw = useMotionValue(w)
@@ -150,8 +153,8 @@ export function Pill() {
           {view === 'start' ? <Start s={s} close={() => setPanel(null)} />
           : view === 'hover' ? <Hover s={s} open={setPanel} />
           : view === 'exit' ? <Exit s={s} close={() => setPanel(null)} />
-          : view === 'finish' ? <Finish />
-          : view === 'report' && s.report ? <Report r={s.report} again={() => { void call('session.closeReport'); setPanel('start') }} />
+          : view === 'finish' ? <Finish ask={askNext} />
+          : view === 'report' && s.report ? <Report r={s.report} parked={parked.map((t) => t.text)} again={() => { void call('session.closeReport'); setPanel('start') }} />
           : view === 'remind' && s.reminder ? <Remind s={s} />
           : view === 'nudge' || view === 'ask' ? <Nudge s={s} />
           : view === 'lips' ? <Lips s={s} />
@@ -300,6 +303,7 @@ function Start({ s, close }: { s: UiState; close: () => void }) {
       <div style={{ paddingLeft: 44, paddingRight: 16 }}>
         <input ref={field} className="goal-input" aria-label="What will you finish?" placeholder="What will you finish?" maxLength={200} value={goal} onChange={(e) => setGoal(e.target.value)} />
       </div>
+      {s.settings.company.askNext && s.settings.company.next && <div className="dim cut" style={{ paddingLeft: 44, height: 28, lineHeight: '28px' }} title={s.settings.company.next.goal}>Last time you wanted to go on with: {s.settings.company.next.text}</div>}
       <div className="row" style={{ marginTop: 20, justifyContent: 'space-between' }}>
         <div className="row" style={{ gap: 4 }}>
           <Segment label="Duration" value={minutes} options={[[25, '25'], [50, '50'], [90, '90']]} onChange={(m) => { setMinutes(m); setOther('') }} />
@@ -313,7 +317,8 @@ function Start({ s, close }: { s: UiState; close: () => void }) {
       </div>
       <div className="row" style={{ marginTop: 24, height: 32 }}>
         <div className="grow row" style={{ gap: 16, overflow: 'hidden' }}>
-          {s.settings.guard.presets.slice(0, 3).map((p) => <button key={p.goal} type="button" className="link cut" style={{ maxWidth: 160 }} title={`Start again: ${p.goal}`} onClick={() => start(p)}>{p.goal}</button>)}
+          {s.settings.company.modes.slice(0, 3).map((m) => <button key={m.id} type="button" className="link" style={{ color: '#fff' }} title={`${m.goal}, ${m.minutes} min`} onClick={() => { void call('study.mode', m.id); close() }}>{m.name}</button>)}
+          {s.settings.guard.presets.slice(0, Math.max(1, 3 - s.settings.company.modes.length)).map((p) => <button key={p.goal} type="button" className="link cut" style={{ maxWidth: 160 }} title={`Start again: ${p.goal}`} onClick={() => start(p)}>{p.goal}</button>)}
         </div>
         <button type="button" className="btn" style={{ background: 'none' }} onClick={close}>Cancel</button>
         <button className="btn main" disabled={!ready}>Start</button>
@@ -363,18 +368,27 @@ function Exit({ s, close }: { s: UiState; close: () => void }) {
   )
 }
 
-function Finish() {
+/** Clicking the field takes the keyboard, nothing else does: the session may end while the user writes elsewhere. */
+function Finish({ ask }: { ask: boolean }) {
+  const [next, setNext] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => () => void call('pill.focus', false), [])
+  const done = async (a: 'yes' | 'partly' | 'no') => {
+    if (ask) await call('study.next', next.trim())
+    void call('session.finish', a)
+  }
   return (
     <div style={{ padding: '18px 24px' }}>
       <div style={{ paddingLeft: 44, height: 40, display: 'flex', alignItems: 'center' }}><h2>Did you finish it?</h2></div>
+      {ask && <input ref={field} className="field" style={{ width: '100%', marginTop: 16 }} aria-label="Where will you go on next time?" placeholder="Where will you go on next time? (optional)" maxLength={200} value={next} onChange={(e) => setNext(e.target.value)} onPointerDown={() => void call('pill.focus', true).then(() => field.current?.focus())} />}
       <div className="row" style={{ marginTop: 20 }}>
-        {(['yes', 'partly', 'no'] as const).map((a) => <button key={a} className="btn tall grow" onClick={() => void call('session.finish', a)}>{a === 'yes' ? 'Yes' : a === 'partly' ? 'Partly' : 'No'}</button>)}
+        {(['yes', 'partly', 'no'] as const).map((a) => <button key={a} className="btn tall grow" onClick={() => void done(a)}>{a === 'yes' ? 'Yes' : a === 'partly' ? 'Partly' : 'No'}</button>)}
       </div>
     </div>
   )
 }
 
-function Report({ r, again }: { r: SessionRecord; again: () => void }) {
+function Report({ r, parked, again }: { r: SessionRecord; parked: string[]; again: () => void }) {
   const strikes = r.strikes.filter((x) => !x.wrong).length
   const say = review(r)
   const numbers: [string, string][] = [[span(r.focused), 'Focused'], [span(r.longest), 'Longest streak'], [String(strikes), strikes === 1 ? 'Strike' : 'Strikes']]
@@ -390,6 +404,7 @@ function Report({ r, again }: { r: SessionRecord; again: () => void }) {
       </div>
       <dl className="review">
         {[['Went well', say.well], ['Pulled you away', say.pulled], ['Next time', say.tip]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+        {parked.length > 0 && <div><dt>Parked</dt><dd className="two" title={parked.join('\n')}>{parked.join('; ')}</dd></div>}
       </dl>
       <div className="row" style={{ marginTop: 'auto', justifyContent: 'flex-end' }}>
         <button className="btn" onClick={() => void call('session.closeReport')}>Close</button>

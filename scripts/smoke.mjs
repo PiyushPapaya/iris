@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|gaze|displays|lips|dictation|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|gaze|displays|lips|dictation|voice|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -224,6 +224,34 @@ const parts = {
     await t.set('features.lips', true)
     await t.call('lips.dictate', true)
     ok('without the model it says so', await until(async () => (await t.state()).lips.text.includes('Download')))
+  },
+  async voice(t) {
+    await t.set('features.lips', true)
+    await t.set('company.modes', [{ id: 'm1', name: 'Mathe', goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'nudge', places: ['laptop'], apps: [{ name: 'Notepad', id: 'notepad' }], work: ['youtube.com'] }])
+    const before = (await t.log()).log.length
+    const got = async () => (await t.log()).log.slice(before)
+    const say = async (text) => {
+      await t.run(`voice:${text}`)
+      const shown = (await t.state()).lips.text
+      await wait(1500)
+      return shown
+    }
+    ok('words without a command do nothing', (await say('Der Strom fließt durch den Widerstand')).startsWith('No command') && (await got()).length === 0, await got())
+    ok('a command is shown', (await say('Nächster Tab')) === 'Next tab')
+    ok('and then done', (await got()).length > 0, await got())
+    ok('a thought is parked', (await say('Merke dir Widerstände bestellen')).startsWith('Park') && (await t.state()).thoughts[0]?.text === 'Widerstände bestellen')
+    await say('Starte Mathe')
+    ok('a study mode starts by voice', (await t.state()).session?.goal === 'Analysis 1, sheet 8')
+    ok('and opens its app', (await got()).some((l) => /notepad/i.test(l)), await got())
+    await t.call('thought.remove', 'all')
+    ok('and thoughts can be deleted', (await t.state()).thoughts.length === 0)
+    await t.call('session.end', { phrase: '' })
+    await t.call('study.next', 'Exercise 8.3')
+    await t.call('session.finish', 'yes')
+    ok('where to go on is kept', (await t.state()).settings.company.next?.text === 'Exercise 8.3')
+    await t.call('speech.test', 'quiet')
+    await t.set('features.lips', false)
+    ok('switching speech off ends the reading test', (await t.state()).speechTest === null)
   },
   async lips(t) {
     const heard = async (word) => {

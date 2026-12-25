@@ -6,7 +6,7 @@ import { week } from '../../shared/stats'
 import { call, set, span, useUi } from '../store'
 import { Segment, Select, Setting, Slider, Switch } from '../ui/controls'
 import { DotField, type Figure } from '../ui/DotField'
-import { Company, StudyTimes } from './Company'
+import { Company, StudyModes, StudyTimes } from './Company'
 import type { PageProps } from './Control'
 import { Models } from './Models'
 
@@ -42,6 +42,7 @@ export function Guard(_: PageProps) {
       <header><h1>Guard</h1><p>Tell it what you want to finish. It reminds you when you drift, and covers what keeps you from it.</p></header>
       {!locked && <div><button className="btn tall main" disabled={!s.settings.features.guard} onClick={() => void call('session.open')}>Start session</button></div>}
       <Company />
+      <StudyModes />
       <StudyTimes />
       {locked && <p className="dim">The settings below are locked while a session runs.</p>}
       <fieldset disabled={locked} style={{ border: 0, padding: 0, minWidth: 0, opacity: locked ? 0.5 : 1 }}>
