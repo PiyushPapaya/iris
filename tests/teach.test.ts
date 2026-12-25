@@ -83,6 +83,17 @@ it('asks again when the hand was not visible', () => {
   expect(r.core.state.teach).toMatchObject({ step: 0, phase: 'ready' })
   expect(r.core.state.teach!.problem).toMatch(/hardly visible/)
 })
+it('keeps the open hand when the relaxed hand was shown just as open', () => {
+  const r = rig()
+  r.teacher.open()
+  const open = (shift: number) => synthHand({ pose: 'palm', x: 0.8 + shift })
+  for (let n = 0; n < TAUGHT.length * 2; n++) r.take((i) => (TAUGHT[n % TAUGHT.length] === 'other' ? open((i % 20) * 0.002) : show(TAUGHT[n % TAUGHT.length]!, (i % 20) * 0.002)))
+  const t = r.core.state.teach!
+  expect(t.kept).toBe(true)
+  expect(t.result!.find((x) => x.id === 'palm')!.after).toBe(1)
+  expect(handShape(open(0.01)).pose.palm).toBeGreaterThan(0.8)
+})
+
 it('leaves shapes alone that were never taught', () => {
   const p = synthHand({ pose: 'palm' })
   const before = handShape(p).pose

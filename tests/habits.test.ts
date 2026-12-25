@@ -23,7 +23,7 @@ function rig() {
   let saved: HabitSample[] = []
   const log: Trained[] = []
   const core = { settings: defaultSettings(), state: { teach: null, handTaught: false, habitsTaught: false, trained: [] }, now: () => t, changed: () => {} } as unknown as Core
-  const store = { hands: () => [], motions: () => [], habits: () => saved, saveHabits: (h: HabitSample[]) => (saved = h), addTraining: (r: Trained) => log.push(r) } as unknown as Store
+  const store = { hands: () => [], motions: () => [], habits: () => saved, saveHabits: (h: HabitSample[]) => (saved = h), saveHabitRounds: () => {}, addTraining: (r: Trained) => log.push(r) } as unknown as Store
   const teacher = new Teacher(core, store)
   const all = (look: (h: Habit, round: number) => ReturnType<typeof face> | null) => {
     teacher.open('habits')
@@ -54,6 +54,12 @@ describe('head habits', () => {
     }
     expect(read('lap', 0)).toBeGreaterThan(0.7)
     expect(read('tablet', 5000)).toBeLessThan(0.25)
+  })
+  it('does not mind work that looks like nothing it was shown', () => {
+    const r = rig()
+    const t = r.all((h, round) => (h === 'think' && round === 1 ? synthFace({ gaze: gazeFeatures(0.5, 0.5).map((v) => v + 3) }) : face(h)))
+    expect(t.result!.find((x) => x.id === 'think')!.after).toBe(1)
+    expect(t.kept).toBe(true)
   })
   it('keeps nothing when phone and work look the same, but writes the numbers down', () => {
     const r = rig()

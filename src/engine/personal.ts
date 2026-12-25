@@ -8,7 +8,7 @@ export type HandSample = { sign: Taught; x: number[] }
 
 const NEAR = 5
 /** How far two pictures of the same sign usually are apart, per coordinate, in hand sizes. */
-const SPREAD = 0.12
+const SPREAD = 0.14
 const DEPTH = 0.5
 
 /** Shape of a hand without its place, size and side. Depth helps where fingers cover each other. */

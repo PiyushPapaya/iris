@@ -22,6 +22,11 @@ const ENOUGH = 25
 const TARGET = 0.95
 export const OWN_LIMIT = 6
 /** The same limits the hand engine acts on. */
+/**
+ * A relaxed hand in front of the camera is often an open hand. Such an example would take the open hand away, and did:
+ * with it, the user's open hand was read right in 12 % of the pictures, without it in 92 %.
+ */
+const clear = (all: HandSample[]): HandSample[] => all.filter((s) => s.sign !== 'other' || netPose(Array.from({ length: 21 }, (_, i) => [s.x[i * 3]!, s.x[i * 3 + 1]!, 0]), 1).palm < 0.5)
 const LIMIT = (s: keyof Pose) => (s === 'index' || s === 'middle' || s === 'pinky' ? 0.6 : 0.8)
 
 export const said = (p: Pose): Taught => {
@@ -48,7 +53,7 @@ interface Taken { take: Take; frames: VisionFrame[]; cues: number[] }
 
 /** How often each sign is read right in the second round, before and after learning from the first. */
 export function compare(first: Shown[], second: Shown[]): TeachResult[] {
-  const own = new OwnHand(first)
+  const own = new OwnHand(clear(first))
   return TAUGHT.map((sign) => {
     const all = second.filter((s) => s.sign === sign)
     const share = (read: (s: Shown) => Pose) => (all.length ? all.filter((s) => said(read(s)) === sign).length / all.length : 0)
@@ -136,7 +141,7 @@ export class Teacher {
     this.core.state.trained = [...this.core.state.trained.filter((x) => x.kind !== r.kind), r]
   }
   private useHands(samples: HandSample[]): void {
-    setOwnHand(samples.length ? new OwnHand(samples) : null)
+    setOwnHand(samples.length ? new OwnHand(clear(samples)) : null)
     this.core.state.handTaught = samples.length > 0
   }
   private useMotions(all: Motion[]): void {
@@ -277,9 +282,10 @@ export class Teacher {
     const first = this.of('teach').flatMap(poses)
     const second = this.of('test').flatMap(poses)
     const book = new HabitBook(first)
+    this.store.saveHabitRounds([first, second])
     t.result = HABITS.map((h) => {
       const all = second.filter((s) => s.habit === h)
-      const right = all.filter((s) => { const p = book.phone(s.x); return p !== null && (isPhone(h) ? p >= HABIT_PHONE : p < HABIT_PHONE) }).length
+      const right = all.filter((s) => { const p = book.phone(s.x); return isPhone(h) ? p !== null && p >= HABIT_PHONE : p === null || p < HABIT_PHONE }).length
       return { id: h, name: HABIT_STEPS[h][0], before: null, after: all.length ? right / all.length : 0, wrong: 0 }
     })
     const of = (phone: boolean) => t.result!.filter((r) => isPhone(r.id as Habit) === phone).map((r) => r.after)
@@ -293,7 +299,8 @@ export class Teacher {
     const second = this.of('test').flatMap((d) => thin(shown(d)))
     t.result = compare(first, second)
     const sum = (k: 'before' | 'after') => t.result!.reduce((n, r) => n + r[k]!, 0)
-    t.kept = sum('after') > sum('before')
+    // Better on the whole is not enough: no sign may be lost for it.
+    t.kept = sum('after') > sum('before') && t.result.every((r) => r.id === 'other' || r.after > r.before! - 0.15)
     if (!t.kept) return
     const samples = [...first, ...second].map(({ sign, x }) => ({ sign, x: rounded(x) }))
     this.store.saveHands(samples)
@@ -344,7 +351,7 @@ export class Teacher {
     const all = [...this.store.motions().filter((m) => own.has(m.id) || m.id === 'others'), ...swipes]
     // Pinches in motion only help when the still signs were taught too; three signs alone would hide the others.
     const still = this.store.hands().length > 0
-    if (still) setOwnHand(new OwnHand(samples))
+    if (still) setOwnHand(new OwnHand(clear(samples)))
     this.useMotions(all)
     const after = await this.measure(ids)
     const total = (m: Awaited<ReturnType<Teacher['measure']>>) => [...m.values()].reduce((n, v) => n + v.share - v.wrong, 0)

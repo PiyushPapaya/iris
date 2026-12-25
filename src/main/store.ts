@@ -45,6 +45,8 @@ export class Store {
   saveHands = (h: HandSample[]): void => this.write('hands.json', h)
   habits = (): HabitSample[] => this.read<HabitSample[]>('habits.json', []).filter((s) => HABITS.includes(s.habit))
   saveHabits = (h: HabitSample[]): void => this.write('habits.json', h)
+  /** Both rounds of the last head training as numbers, also when nothing was kept. Without them nobody can say why. */
+  saveHabitRounds = (r: HabitSample[][]): void => this.write('habit-rounds.json', r)
   /** Results of every training, so that it can be seen what helped. Numbers only. */
   trainings = (): Trained[] => this.read('trainings.json', [])
   addTraining = (t: Trained): void => this.write('trainings.json', [...this.trainings(), t].slice(-60))
@@ -57,7 +59,7 @@ export class Store {
   addSpeechTest = (t: unknown): void => this.write('speech-tests.json', [...this.speechTests(), t].slice(-50))
   exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), habits: this.habits(), trainings: this.trainings(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
   deleteAll(): void {
-    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'habit-rounds.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
     rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
   }
 }

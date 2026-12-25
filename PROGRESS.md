@@ -95,17 +95,38 @@ Load on mains, Guard with camera and a phone in the picture: 4.8 % of the proces
 
 File itself 4.4 %, no processing 7.2 %, noise reduction 9.4 %, noise reduction and automatic volume (version 4) 11.7 %. Starting 0.6 s late 8.3 %, ending 0.3 s early 9.4 %. The user had 47.6 and 49.5 %. **Why it was that much is not known.** The next test stores what was written and how loud it was.
 
-### Needs Piyush, about ten minutes
+### After the first training by the user (25 December, 08:36 to 08:42)
 
-1. Training, Head and phone: 3 minutes, with phone and tablet.
-2. Training, Voice: 4 minutes. Wait for "Speak now". Add the words that went wrong.
-3. Training, Hand signs: 2 minutes, now with the little finger.
-4. A session with the tablet, Hardcore: phone in the lap for a minute, then drink from a bottle.
-5. When there is time: Training, Mouthed words.
+**Hand signs.** The training broke the open hand: right in every picture before, in none after. The relaxed hand had been shown nearly open and won. Such examples are now left out when Iris starts, so the stored examples need no new training. One round taught, the other measured, both ways:
+
+| | Stored examples as version 5 used them | Now |
+| --- | --- | --- |
+| Open hand | 12 % | 92 % |
+| Fist | 75 % | 84 % |
+| Two fingers | 93 % | 93 % |
+| Pointing | 54 % | 57 % |
+| Thumb and index | 77 % | 78 % |
+| Thumb and middle | 70 % | 78 % |
+| Thumb and little finger | 73 % | 79 % |
+
+Price: a resting hand of somebody else is taken for a pinch in 0.3 % instead of 0.1 % of single pictures. The two rounds differ a lot (thumb and index 95 and 58 %), so pointing and thumb with index need more varied examples.
+
+**Head and phone.** Both phone poses 100 %, but nothing was kept, because reading (39 %), thinking (30 %) and tablet (61 %) failed. The measure was wrong: "like nothing I was shown" counted as a mistake for work, although Guard does nothing then. Fixed. The examples of that run were not stored, so **it has to be done once more**. From now on both rounds are stored as numbers in `habit-rounds.json`.
+
+**Mouthed words.** 116 takes of 14 commands: 84 done right, 1 wrong, 31 rejected. Fourteen other ways to compare were tried, none was clearly better. Weakest: Play or pause and Minimize (half), Next tab. More takes, or other words for those.
+
+**Voice.** Not done yet with the new microphone settings.
+
+### Needs Piyush
+
+1. Restart Iris. It still runs the old code.
+2. Training, Head and phone once more, 3 minutes.
+3. Training, Voice, 4 minutes.
+4. A Hardcore session with the tablet: phone in the lap for a minute, then drink from a bottle.
 
 ### Next
 
-Milestone 7: read `trainings.json` and `speech-tests.json` in `%APPDATA%\Iris`, then change the weakest point.
+Read `habit-rounds.json`, `trainings.json` and `speech-tests.json` in `%APPDATA%\Iris`, then change the weakest point. For the hands: a training with more tilts for pointing and thumb with index, and a look at why the two rounds differ.
 
 ## Version 4
 
