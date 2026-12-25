@@ -1,6 +1,6 @@
 // The real program for about a minute: real windows, real screenshots, real screen model, a video file as the camera.
 // Runs in Nudge mode with its own windows off screen, and prints numbers only, never what is on your screen.
-// Usage: node scripts/real.mjs file.mjpeg
+// Usage: node scripts/real.mjs file.mjpeg [--no-judge] [--all]
 import { cpus } from 'node:os'
 import { open, wait } from './sim.mjs'
 
@@ -22,11 +22,18 @@ try {
   console.log('idle, camera', (await state()).camera, '-', await load(6000))
   await call('settings.set', { path: 'devices.cameraAllowed', value: true })
   const judge = !process.argv.includes('--no-judge')
+  const all = process.argv.includes('--all')
+  if (all) {
+    for (const f of ['gaze', 'lips']) await call('settings.set', { path: `features.${f}`, value: true })
+    // The practice screen runs the hand engine without touching mouse or keyboard.
+    await call('air.practice', true)
+  }
   // Guard settings are locked once the session runs.
   if (judge) await call('settings.set', { path: 'guard.screenChecks', value: true })
   await call('session.start', { goal: 'Check that the program works', minutes: 25, mode: 'nudge', places: ['laptop'] })
   await wait(8000)
-  console.log('Guard alone, camera', (await state()).camera, '-', await load(10_000))
+  const { camera, onBattery } = await state()
+  console.log(all ? 'Everything on, camera' : 'Guard alone, camera', camera, onBattery ? 'on battery' : 'on mains', '-', await load(10_000))
   if (judge) {
     const end = Date.now() + 70_000
     let s = await state()

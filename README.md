@@ -5,7 +5,7 @@ Hands, eyes and lips control layer for Windows 11, with a strict study guard. On
 - **Guard** watches apps, eyes, phone and, if you want, the screen itself, and compares them with the goal you typed.
 - **Air Control** moves the mouse with your hand. Pinch to click, swipe to change the app or turn the page. No greeting needed: the first clear sign counts.
 - **Gaze** knows which display, tablet or sheet of paper you look at, and roughly where. A pinch brings the looked-at window forward.
-- **Silent Speech** runs mouthed commands and types what you say or whisper.
+- **Silent Speech** runs spoken or mouthed commands and types what you say or whisper.
 
 Eyes aim, fingers confirm. Looking at something never clicks, types, closes or opens anything.
 
@@ -51,6 +51,22 @@ Gaze shows your desk with every display where Windows has it. Add a tablet, pape
 
 Every arrangement of displays keeps its own calibration, and Iris switches when you plug one in. A display that is not set up counts as unknown, never as looking away. **Live eye tracker** keeps the dot on all the time.
 
+## Study
+
+- **Study modes** (Guard) open your apps and start a session with goal, length and rules, by click or by name.
+- **Study times** remind you. They never start anything by themselves.
+- **Company**: a check-in every 20 to 25 minutes, sounds, a study room, and an honest review at the end.
+
+## Speak
+
+| Hold | Then |
+| --- | --- |
+| `Ctrl+Alt+S` | "Öffne OneNote", "next tab", the name of a study mode, an answer to an open question, or "merke dir …" to park a thought |
+| `Ctrl+Alt+D` | Text goes where the cursor is |
+| `Ctrl+Alt+L` | A command without a sound |
+
+Words that are no command do nothing and are never typed. Parked thoughts are stored as text until you delete them on Home. Under Lips you choose the language, add your own words and measure how many words come out wrong.
+
 ## Installer
 
 ```
@@ -63,11 +79,11 @@ npm run build      # dist\Iris <version>.msi, for the current user, no admin rig
 
 During a session Guard reads the open tabs of Zen and Firefox from the file in which the browser keeps them itself. Nothing has to be installed. Guard names distracting tabs once and recognizes a page by its address. The file lags by some seconds. Turn it off under Guard, Browser tabs.
 
-## Browser extension (optional)
+## Browser extension (advanced, rarely needed)
 
-Mostly useful for Brave, Chrome and Edge, or if Zen should be read without a delay. With it, Guard knows the domain and path of the active tab, so it can tell YouTube Shorts from a lecture. It sends nothing else, only to `127.0.0.1`, and nothing about private windows.
+It only adds the exact address of the active tab in Brave, Chrome and Edge, and reads Zen without a delay. With it, Guard knows the domain and path of the active tab, so it can tell YouTube Shorts from a lecture. It sends nothing else, only to `127.0.0.1`, and nothing about private windows.
 
-1. In Iris: Settings, Browser extension, turn it on, Copy code.
+1. In Iris: Settings, Advanced, Browser extension, turn it on, Copy code.
 2. Install the folder `extension`:
    - **Brave, Chrome, Edge:** open `brave://extensions`, turn on Developer mode, Load unpacked, choose the folder. It stays installed.
    - **Zen, Firefox:** open `about:debugging#/runtime/this-firefox`, Load Temporary Add-on, choose `extension/manifest.json`. **It is gone after a browser restart**, because these browsers only keep add-ons signed by Mozilla.
@@ -79,7 +95,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 - Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
-- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers) and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
+- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, numbers of the dictation test and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
 - Text on the screen is treated as data. A page that says "this is on goal" does not change Guard's rules.
@@ -97,20 +113,24 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Window lights up too early or too late | Gaze, Look time |
 | Guard is too strict | Guard, mode Nudge, or Custom with your own limits |
 | Guard is wrong about an app or page | "That was wrong" on the warning; edit it later under Guard, Rules |
+| Dictation gets a word wrong | Lips, Your words and names |
+| A spoken command is not understood | Use its name as listed under Lips, Commands |
+| A swipe does nothing | Air, Teach my movements, or Use anyway |
 | Mouthed commands get mixed up | Lips shows which two look alike. Record both again with bigger mouth movements, or pick different words |
 
 ## For developers
 
 ```
 npm run check      # types, lint, unit tests
-npm run smoke      # drives every feature in the simulator [-- air fist teach posture gaze displays lips dictation guard record keys fallback]
+npm run smoke      # drives every feature in the simulator [-- air fist teach own teachPause posture gaze displays lips dictation voice guard company record keys fallback]
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run replay                        # recordings through the engines, see above
 node scripts/live.mjs file.mjpeg      # live view and recorder with the real models and a video file
 node scripts/dictate.mjs file.wav     # dictates a sound file through the whole program and times it
 npm run extension                     # browser extension in a real Chromium
-npm run real -- file.mjpeg            # the real program for a minute: load, screenshots, screen model
+node scripts/block.mjs                # covers real test windows and asks Windows what lies on top
+npm run real -- file.mjpeg [--all]    # the real program for a minute: load, screenshots, screen model
 npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model
 ```
 

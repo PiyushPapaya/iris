@@ -48,6 +48,10 @@ describe('apps of the Start menu', () => {
   it('leaves out links, manuals and uninstallers', () => {
     expect(usable([{ Name: 'OneNote', AppID: 'Microsoft.Office.ONENOTE.EXE.15' }, { Name: 'Node.js website', AppID: 'https://nodejs.org/' }, { Name: '7-Zip Help', AppID: '{6D}\\7-zip.chm' }, { Name: 'Uninstall Node.js', AppID: 'x' }]).map((a) => a.name)).toEqual(['OneNote'])
   })
+  it('never starts an address, a file or a share, whatever an id says', () => {
+    expect(usable([{ Name: 'Game', AppID: 'steam://rungameid/1' }, { Name: 'File', AppID: 'file:///C:/x.exe' }, { Name: 'Share', AppID: '\\\\host\\x.exe' }])).toEqual([])
+    for (const id of ['file:///C:/x.exe', 'steam://run/1']) expect(launchTarget(id)).toMatch(/^shell:AppsFolder\\/)
+  })
   it('starts the id Windows gave, and finds a window that is already open', () => {
     expect(launchTarget('Microsoft.Office.ONENOTE.EXE.15')).toBe('shell:AppsFolder\\Microsoft.Office.ONENOTE.EXE.15')
     const windows = [{ process: 'zen.exe' }, { process: 'onenote.exe' }]
@@ -111,6 +115,24 @@ describe('speaking a command', () => {
     speech.cancel()
     later(2000)
     expect(done).not.toHaveBeenCalled()
+  })
+  it('never types a command that was spoken while the last one was still understood', async () => {
+    let first!: (t: string[]) => void
+    asr.mockImplementationOnce(() => new Promise((r) => (first = r))).mockResolvedValue(['Öffne Obsidian.'])
+    const tone = Float32Array.from({ length: 32_000 }, (_, i) => Math.sin(i / 5) * 0.2)
+    speech.startCommand()
+    speech.onChunk(tone)
+    speech.stopDictation()
+    const old = speech.onAudioEnd(null)
+    speech.startCommand()
+    first(['next tab'])
+    await old
+    speech.onChunk(tone)
+    speech.stopDictation()
+    await speech.onAudioEnd(null)
+    later(2000)
+    expect(act.log).toEqual([])
+    expect(done.mock.calls.map(([u]) => (u as { id: string }).id)).toEqual(['Obsidian'])
   })
   it('does nothing without a match, and never types the words', async () => {
     await say('Der Strom fließt durch den Widerstand.')

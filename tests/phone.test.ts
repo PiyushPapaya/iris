@@ -11,6 +11,13 @@ const quiet: PhoneContext = { eyes: null, idleMs: 60_000, screenStillMs: 0, pape
 
 describe('the phone score', () => {
   const v = (s: Partial<PhoneSigns>, c: Partial<PhoneContext> = {}) => phoneScore({ ...none, ...s }, { ...quiet, ...c })
+  it('is sure of a seen phone under a bent head, even if the hand around it was not found', () => {
+    expect(v({ phone: true, inHand: false, headDown: true })).toBeGreaterThanOrEqual(SURE_PHONE)
+    // With the eyes on the work, or the head up, it just lies there.
+    for (const eyes of ['laptop', 'tablet', 'paper'] as const) expect(v({ phone: true, inHand: false, headDown: true }, { eyes })).toBeLessThan(SURE_PHONE)
+    expect(v({ phone: true, inHand: false, headDown: false })).toBeLessThan(SURE_PHONE)
+    expect(v({ phone: true, inHand: false, headDown: true }, { paper: true })).toBeLessThan(SURE_PHONE)
+  })
   it('is sure of a phone in the hand, also with paper', () => {
     expect(v({ phone: true, inHand: true })).toBeGreaterThanOrEqual(SURE_PHONE)
     expect(v({ phone: true, inHand: true }, { paper: true, eyes: 'paper' })).toBeGreaterThanOrEqual(SURE_PHONE)

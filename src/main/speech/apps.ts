@@ -18,8 +18,9 @@ export function installedApps(): Promise<InstalledApp[]> {
 }
 /** Links, manuals and uninstallers are in the Start menu too, but nobody means them. */
 export const usable = (all: { Name: string; AppID: string }[]): InstalledApp[] =>
-  all.filter((a) => a.Name && a.AppID && !/^(https?|ms-windows-store):/i.test(a.AppID) && !/\.(chm|pdf|html?|txt|url)$/i.test(a.AppID) && !/uninstall|deinstall/i.test(a.Name)).map((a) => ({ name: a.Name, id: a.AppID }))
-export const launchTarget = (id: string): string => (/^\w+:\/\//.test(id) ? id : `shell:AppsFolder\\${id}`)
+  all.filter((a) => a.Name && a.AppID && !/^(\w[\w-]+:|\\\\)/.test(a.AppID) && !/\.(chm|pdf|html?|txt|url)$/i.test(a.AppID) && !/uninstall|deinstall/i.test(a.Name)).map((a) => ({ name: a.Name, id: a.AppID }))
+/** Only ever an entry of the Start menu, never a file or an address. */
+export const launchTarget = (id: string): string => `shell:AppsFolder\\${id}`
 
 /** The window of an app that is already open. */
 export function openWindow<W extends { process: string }>(windows: W[], a: InstalledApp): W | undefined {

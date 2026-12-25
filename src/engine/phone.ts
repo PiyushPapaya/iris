@@ -98,7 +98,9 @@ export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
   if (c.eyes === 'phone') v += 1
   const elsewhere = c.eyes === 'laptop' || c.eyes === 'tablet' || c.eyes === 'paper'
   // A phone that lies there while the eyes are on the work is no distraction.
-  if (s.phone && s.inHand !== true && (elsewhere || s.inHand === false)) v -= 0.6
+  // Under a bent head no hand found means little: the one around a phone is often missed.
+  const bent = s.headDown && !c.paper && !elsewhere
+  if (s.phone && s.inHand !== true && (elsewhere || s.inHand === false)) v -= bent ? 0.4 : 0.6
   if (s.thumb) v += 0.3
   // Writing bends the head as well.
   if (!c.paper && c.eyes !== 'tablet') {

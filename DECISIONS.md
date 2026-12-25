@@ -41,6 +41,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - An open distracting tab is mentioned once and never punished. Only tabs used in the last 30 minutes count.
 - A bent head counts from the user's own usual position, learned while typing or using the mouse. It is ignored in sessions with paper, because writing looks the same.
 
+- A phone the detector sees under a bent head counts even if no hand was found around it. The hand model often misses a hand that holds something.
+- Of the ideas for own features only "Where to go on" was built: one line when a session ends, shown before the next one, because starting is the hard part. It can be turned off.
+- Rules of a study mode live only in its session.
+
 ## Camera
 
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
@@ -89,6 +93,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 ## Silent speech
 
 - Dictation uses Parakeet TDT 0.6b v3 (CC BY 4.0) on the processor, in its own process that stays loaded while Silent Speech is on. Whisper ran on the graphics chip next to the screen model, was unloaded after five minutes and only began once the key was let go.
+- Canary 1B v2 (CC BY 4.0) is used when the language is fixed, because it is told the language and made half as many mistakes in noise. Parakeet stays for "Automatic" and while Canary is not installed. Only one of them is loaded.
+- Own words are put in by a tested function that compares letters and German sounds, not by a language model.
+- A spoken command is read once as German and once as English, and compared with a fixed list: open answers, commands, study modes, Start menu. The spoken text itself is never run, opened or typed. An app starts by the id Windows lists, never by a path or address.
+- If two things fit equally well, nothing happens. The action is shown for 0.7 s and Escape calls it off.
 - Speech is cut at pauses after at least six seconds and written down while the person is still speaking. Shorter pieces cost accuracy.
 - The microphone opens only while the key is held. The sound engine is prepared before, so the first word is not lost to it.
 - A plain "um" is only removed when a pause follows it, because it is a German word.

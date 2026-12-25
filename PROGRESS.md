@@ -43,28 +43,67 @@ About 0.35 s pass between the key press and the open microphone (test device).
 
 Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone results per second, 32, 16 and 35 ms each.
 
-## Version 4, started
+## Version 4
 
-Follows `PROMPT-v4.md`. **Checked by unit tests and the simulator only. Not tried on the user yet.**
+Follows `PROMPT-v4.md`. All six milestones are built. **Nothing here was tried with the user's own hand, eyes, voice or phone yet.** Numbers from other people's pictures and voices are named as such.
 
-| Part | State |
-| --- | --- |
-| Fist opens the quick wheel | Built. `smoke fist` |
-| Teach my hand | Built. `smoke teach`. No real hand was taught yet |
-| Head down as a sign of doomscrolling | Built. `smoke posture`. The limits come from the calibration of the user's displays and tablet, not from phone use |
-| Open tabs without an extension | Built. The reader found 146 tabs in the real Zen profile in 56 ms. Not tried in a real session yet |
-| Start pages of TikTok, Reddit and Instagram | Unit tests. Before, TikTok and Reddit counted as neutral |
+| Milestone | State | How it is known |
+| --- | --- | --- |
+| 1 One current activity, blocking | Done | Unit tests; `scripts/block.mjs` on real windows: normal, maximized, borderless full screen, second display, Chrome, Zen, two side by side |
+| 2 Phone and doomscrolling | Done, weights set by hand | Unit tests, simulator, detector measured on COCO pictures, one still picture of a man with a phone through the real program |
+| 3 Company, study room, study times, review | Done | Unit tests, simulator, sentences of the real local model |
+| 4 Teach signs, movements and own gestures | Done, no real hand taught yet | Unit tests, simulator, IPN Hand videos |
+| 5 Fixed language, own words, reading test | Done | 40 real German speakers (FLEURS), computer voices |
+| 6 Spoken commands, study modes, parked thoughts | Done | Unit tests, simulator, computer voices through the real model |
+
+### Phone detector (COCO val2017, score above 0.5)
+
+The whole picture finds 22 % of the phones. With a hand in the picture 21 %, and 46 % when the area around the hand is looked at closely, 2 % wrong. The other signs (bent head, thumb, eyes) have to do the rest, and Iris asks when unsure.
+
+### Local model (Qwen3.5 2B)
+
+Titles it was tuned on 34 of 38, titles kept aside 23 of 24, no distraction called work there, 3.3 to 4.1 s. Check-in sentences: 8 of 8 usable, 1.8 to 3.3 s.
+
+### Swipes
+
+On other people's videos: left 48, right 49, up 52, down 44 of 52, 0.7 wrong per minute. Below the target, so all four are **off until the user has taught them** (Air, Teach my movements) and they reach 95 %. "Use anyway" turns one on without that. Other hand models were not compared: that only makes sense if the ring finger is still wrong after teaching.
+
+### Dictation, words written wrong
+
+| | Parakeet v3 | Canary 1B v2 |
+| --- | --- | --- |
+| Real speakers, quiet | 5.8 % | 5.0 % |
+| Real speakers, three people talking behind | 19.0 % | 8.9 % |
+| Computer voices, 20 electrical engineering sentences | 6.1 % | 6.6 % |
+| Same, with people talking behind | 6.4 % | 7.3 % |
+| Time for one second of speech | 30 ms | 99 ms |
+
+In noise Parakeet switches to English in the middle. Canary cannot, so it is used for a fixed language. 25 own words changed nothing by mistake in 3064 words of other text.
+
+### Spoken commands
+
+17 commands by two computer voices, with the 149 real entries of the Start menu: 29 of 34 understood, 5 times nothing happened, never a wrong one. 8 of 8 sentences that are no command did nothing. "Leiser" was missed by both voices; "Lautstärke runter" is the way around.
+
+### Load on mains, 8 threads, share of the whole processor
+
+Idle 0.3 %, Guard with camera and a phone in the picture 6.6 %, everything on 8.9 %. Without a screen check running. **Not measured on battery.** Memory of the speech model: about 1.9 GB for Canary, 1.4 GB for Parakeet.
+
+### Known limits
+
+- A game in exclusive full screen cannot be covered. It is minimized instead (unit test only).
+- The computer voices say some words wrongly themselves, so the errors on the 20 sentences are a rough number.
 
 ### Needs Piyush
 
-1. Air, Teach my hand: about two minutes. Note the numbers before and after for ring finger and fist.
-2. A session without Paper: type for a minute, then hold the phone in the lap for 30 seconds.
-3. The same session with a TikTok tab open in Zen: is it named, and is it covered when it is in front?
-4. Gaze, set up the tablet again. Its error was 12.4 cm.
+1. Air, Teach my hand: 2 minutes. Then Teach my movements for the swipes you want.
+2. Lips, Measure, Quiet room: 4 minutes. Add the words it got wrong under Your words and names.
+3. Say "Öffne OneNote", "nächster Tab" and "merke dir Widerstände bestellen" with `Ctrl+Alt+S`.
+4. A session without Paper: type for a minute, then hold the phone in the lap for 30 seconds. Then open TikTok in Zen.
+5. When there is time: Measure in a noisy room, gaze on the tablet again (its error was 12.4 cm), and on battery `npm run real -- file.mjpeg --all`.
 
 ### Next
 
-Milestone 1 of `PROMPT-v4.md`: one current activity from all signals, and blocking tried on real windows.
+Nothing is half built. Go on with the numbers from the list above: weights in `src/engine/phone.ts`, swipes in the Air page, own words in the Lips page.
 
 ## Version 1
 

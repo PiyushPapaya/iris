@@ -298,8 +298,10 @@ export class SpeechController {
     if (this.spoken < RATE * 0.3) return this.show('result', 'Too short. Hold the keys while you speak', 3000)
     if (this.heard < SILENT) return this.show('result', 'The microphone is silent. Check it in Settings', 4000)
     if (this.command) {
-      const texts = await this.hear(join(this.command), ['de', 'en'])
+      const sound = join(this.command)
+      // Cleared before waiting: by then the next recording may have begun, and it must stay what it is.
       this.command = null
+      const texts = await this.hear(sound, ['de', 'en'])
       if (dropped()) return
       return texts ? this.understood(texts) : this.show('result', 'The speech model stopped. Try again', 3000)
     }

@@ -290,7 +290,12 @@ function main(): void {
     const m = settings.company.modes.find((x) => x.id === id)
     if (!m || state.recorder || guard.engine.running) return core.hint(m ? 'End this session first' : 'This study mode is gone')
     if (!settings.features.guard) return core.hint('Turn on Guard first')
-    for (const a of m.apps) openApp(a)
+    // A stored id only counts if Windows still lists it.
+    void readApps().then((all) => m.apps.forEach((a) => {
+      const app = all.find((x) => x.id === a.id)
+      if (app) openApp(app)
+      else core.hint(`${a.name} is not installed any more`)
+    }))
     guard.start({ goal: m.goal, minutes: m.minutes, mode: m.mode, places: m.places }, modeRules(m.work, subjectOf(m.goal)))
     syncAll()
   }
