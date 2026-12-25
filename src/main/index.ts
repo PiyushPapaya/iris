@@ -216,11 +216,13 @@ function main(): void {
     const session = guard.engine.checking && f.guard
     const airOn = !state.paused && !state.suspended && (f.air || state.air.practice)
     const gazeOn = f.gaze && !state.paused && !state.suspended
+    // The hand and the phone get a closer look only when something hints at a phone, because both cost power.
+    const maybePhone = session && core.idleMs() > 3000 && (core.live.phoneLike || core.live.headDown === true || core.live.zone === 'none' || core.live.zone === 'phone')
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
       face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
-      hands: airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : 0,
-      phone: session || vision.viewing ? 1.5 : 0
+      hands: airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : maybePhone ? 10 : 0,
+      phone: maybePhone ? 4 : session || vision.viewing ? 1.5 : 0
     }
   }, () => micOn || (settings.features.lips && installed(SPEECH_MODEL)), (on) => {
     if (!on) takes.close()

@@ -26,7 +26,8 @@ export const visionFrame = z.object({
     blink: num, browRaise: num, jawOpen: num
   }).nullable().optional(),
   hands: z.array(z.object({ score: num, right: z.boolean(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
-  phone: z.object({ visible: z.boolean(), confidence: num }).optional()
+  /** `inHand` is missing when no hand was looked for. */
+  phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional()
 })
 /** `undefined` means "model did not run on this frame"; `null` or [] means "ran and found nothing". */
 export type VisionFrame = z.infer<typeof visionFrame>

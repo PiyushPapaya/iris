@@ -127,9 +127,8 @@ export interface Live {
   mouth: number
   level: number
   face: boolean | null
-  phone: boolean | null
-  /** Bent far below the usual working position. */
-  headDown: boolean | null
+  /** Signs of a phone, see engine/phone.ts. */
+  phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean
   fps: number
   latency: number
   light: number

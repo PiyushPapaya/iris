@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 3
+export const SETTINGS_VERSION = 4
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -142,7 +142,7 @@ export const settingsSchema = z.object({
       strikeLimit: z.number().int().min(0).max(20).default(2)
     }).prefault({}),
     thresholds: z.object({
-      phone: secs(4),
+      phone: secs(2),
       headDown: secs(20),
       offZone: secs(15),
       away: secs(30),
@@ -232,6 +232,12 @@ const steps: Record<number, (s: Json) => Json> = {
     const guard = isObject(s['guard']) ? s['guard'] : {}
     const rules = guard['rules']
     return Array.isArray(rules) ? { ...s, guard: { ...guard, rules: [...(rules as unknown[]), ...YOUTUBE_START] } } : s
+  },
+  // 3: several signs together made the phone surer, so it takes less time.
+  3: (s) => {
+    const guard = isObject(s['guard']) ? s['guard'] : {}
+    const t = isObject(guard['thresholds']) ? guard['thresholds'] : {}
+    return t['phone'] === 4 ? { ...s, guard: { ...guard, thresholds: { ...t, phone: 2 } } } : s
   }
 }
 

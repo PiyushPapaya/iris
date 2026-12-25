@@ -5,8 +5,6 @@ const DOWN_WITH_PHONE = 0.25
 const START = -0.1
 /** Place of the head pitch in the gaze features. */
 export const PITCH = 9
-/** Weaker than a detection, but a hint next to a bent head. */
-export const PHONE_LIKE = 0.25
 const KEEP = 60
 const LEARN_MS = 1000
 

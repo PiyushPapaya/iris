@@ -58,11 +58,11 @@ describe('states', () => {
     run(1)
     expect(view().question?.kind).toBe('tabs')
   })
-  it('needs four seconds of phone and fifteen of looking away', () => {
+  it('needs two seconds of phone and fifteen of looking away', () => {
     start('adaptive')
-    run(4, { phone: true, idleMs: 60_000 })
+    run(2, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().state).not.toBe('DRIFTING')
-    run(1, { phone: true, idleMs: 60_000 })
+    run(1, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().reason?.text).toBe('Phone in hand')
     start('adaptive')
     run(15, { eyes: 'none', idleMs: 60_000 })
@@ -174,14 +174,14 @@ describe('modes and strikes', () => {
   })
   it('hardcore gives camera drift one five second nudge', () => {
     start('hardcore')
-    run(5, { phone: true, idleMs: 60_000 })
+    run(5, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().step).toBe('nudge')
-    run(5, { phone: true, idleMs: 60_000 })
+    run(5, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view()).toMatchObject({ step: 'block', block: { hwnd: null } })
   })
   it('keeps the camera cover until the button is pressed', () => {
     start('hardcore')
-    run(12, { phone: true, idleMs: 60_000 })
+    run(12, { phone: true, eyes: null, idleMs: 60_000 })
     run(30)
     expect(view().step).toBe('block')
     expect(g.backToWork(now)).toBeTruthy()

@@ -2,7 +2,7 @@ import { buildSurface, GazeModel, type Surface } from '../engine/gaze'
 import { AirEngine, type AirConfig, type AirEvent } from '../engine/hand'
 import { LipRecognizer, type LipTemplate } from '../engine/lips'
 import { DOT_MS } from '../engine/script'
-import { PHONE_LIKE, PITCH, Posture } from '../engine/posture'
+import { PhoneSense } from '../engine/phone'
 import { synthHand } from '../engine/synth'
 import { GuardEngine, type Facts, type GuardConfig } from '../main/guard/engine'
 import type { Recording } from '../shared/recording'
@@ -171,28 +171,18 @@ function eyes(i: ReplayInput, by: Map<string, Recording>): Row[] {
 function runGuard(frames: Frame[], from: number, to: number, cfg: GuardConfig): number | null {
   const guard = new GuardEngine(cfg)
   guard.start({ goal: 'Replay', minutes: 60, mode: 'nudge', places: ['laptop'] }, from)
-  let phone: boolean | null = null
   let face: boolean | null = null
-  let headDown: boolean | null = null
-  let phoneLike = 0
-  const posture = new Posture()
+  const sense = new PhoneSense()
   let k = 0
   for (let t = from + 1000; t <= to; t += 1000) {
     let idleMs = 60_000
     for (; k < frames.length && frames[k]!.t <= t; k++) {
       const f = frames[k]!
-      if (f.phone) {
-        phone = f.phone.visible
-        phoneLike = f.phone.confidence
-      }
-      if (f.face !== undefined) {
-        face = f.face !== null
-        headDown = f.face && f.face.confidence > 0.5 ? posture.down(f.face.gaze[PITCH]!, phoneLike > PHONE_LIKE) : null
-        if (f.face && f.idle < 500) posture.learn(f.face.gaze[PITCH]!, f.t)
-      }
+      if (f.face !== undefined) face = f.face !== null
+      sense.frame(f, f.t, f.idle < 500)
       idleMs = f.idle
     }
-    const facts: Facts = { front: null, beside: [], sensitive: null, offGoal: null, onGoal: true, eyes: null, face, phone, headDown, tabs: [], camera: 'ok', idleMs, screenStillMs: null }
+    const facts: Facts = { front: null, beside: [], sensitive: null, offGoal: null, onGoal: true, eyes: null, face, ...sense.signs(t), tabs: [], camera: 'ok', idleMs, screenStillMs: null }
     guard.tick(t, facts)
     if (guard.view(t)?.reason?.text.toLowerCase().includes('phone')) return t
   }

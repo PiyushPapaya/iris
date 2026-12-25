@@ -1,0 +1,111 @@
+import type { VisionFrame } from '../shared/signals'
+import { handSize, ownHands } from './hand'
+import { PITCH, Posture } from './posture'
+
+/** Weaker than a detection, but a hint next to other signs. */
+export const PHONE_LIKE = 0.25
+/** The detector looks a few times per second and blinks. Its best look counts for this long. */
+const LOOK_MS = 1500
+/** A face that vanishes right after it was bent down is still bent down, not away. */
+const BEFORE_MS = 1500
+const BENT_MS = 180_000
+const THUMB_MS = 2000
+
+export interface PhoneSigns {
+  /** The detector is sure. */
+  phone: boolean | null
+  /** Something that might be a phone. */
+  phoneLike: boolean
+  /** The phone overlaps a hand. Null when no hand was looked for. */
+  inHand: boolean | null
+  headDown: boolean | null
+  /** The hand rests while the thumb moves. */
+  thumb: boolean
+}
+
+/** Turns camera frames into signs of a phone. It keeps the last few seconds and nothing else. */
+export class PhoneSense {
+  private readonly posture = new Posture()
+  private looks: { t: number; score: number; inHand: boolean | null }[] = []
+  private hand: { t: number; x: number; y: number; tx: number; ty: number }[] = []
+  private down: boolean | null = null
+  private bentAt: number | null = null
+  private goneAt: number | null = null
+
+  /** `typing` proves that the person looks at a display, so the head is held as usual. */
+  frame(f: VisionFrame, now: number, typing: boolean): void {
+    if (f.phone) this.looks.push({ t: now, score: f.phone.confidence, inHand: f.phone.inHand ?? null })
+    this.looks = this.looks.filter((l) => now - l.t <= LOOK_MS)
+    if (f.hands !== undefined) this.thumbs(f, now)
+    if (f.face === undefined) return
+    const pitch = f.face && f.face.confidence > 0.5 ? f.face.gaze[PITCH]! : null
+    if (pitch !== null) {
+      if (typing) this.posture.learn(pitch, now)
+      this.down = this.posture.down(pitch, this.best(now) > PHONE_LIKE)
+      this.goneAt = null
+      if (this.down) this.bentAt = now
+    } else if (f.face === null) {
+      this.goneAt ??= now
+      this.down = this.bentAt !== null && this.goneAt - this.bentAt < BEFORE_MS && now - this.goneAt < BENT_MS ? true : null
+    } else this.down = null
+  }
+
+  signs(now: number): PhoneSigns {
+    const best = this.best(now)
+    const near = this.looks.map((l) => l.inHand).filter((x) => x !== null)
+    return {
+      phone: this.looks.length === 0 ? null : best >= 0.5, phoneLike: best > PHONE_LIKE,
+      inHand: near.length === 0 ? null : near.some((x) => x), headDown: this.down, thumb: this.thumbMoves(now)
+    }
+  }
+  private best(now: number): number {
+    return Math.max(0, ...this.looks.filter((l) => now - l.t <= LOOK_MS).map((l) => l.score))
+  }
+
+  private thumbs(f: VisionFrame, now: number): void {
+    const own = ownHands(f)
+    // Two hands on a phone: the one whose thumb is higher in the picture is as good as the other.
+    const p = own[0]
+    if (p) {
+      const s = handSize(p)
+      this.hand.push({ t: now, x: p[9]![0] / s, y: p[9]![1] / s, tx: (p[4]![0] - p[5]![0]) / s, ty: (p[4]![1] - p[5]![1]) / s })
+    }
+    this.hand = this.hand.filter((h) => now - h.t <= THUMB_MS)
+  }
+
+  /** The way the thumb goes compared with the way the hand goes, over two seconds, in hand sizes. */
+  private thumbMoves(now: number): boolean {
+    const h = this.hand
+    if (h.length < 8 || now - h[0]!.t < THUMB_MS * 0.7 || now - h.at(-1)!.t > 500) return false
+    const span = (v: number[]) => Math.max(...v) - Math.min(...v)
+    const still = Math.max(span(h.map((p) => p.x)), span(h.map((p) => p.y))) < 0.25
+    return still && Math.max(span(h.map((p) => p.tx)), span(h.map((p) => p.ty))) > 0.3
+  }
+}
+
+export interface PhoneContext { eyes: string | null; idleMs: number; screenStillMs: number | null; paper: boolean }
+/** From here on Iris is sure, and from the lower value on it may ask. */
+export const SURE_PHONE = 1
+export const MAYBE_PHONE = 0.5
+
+/**
+ * Adds the signs up. No sign but a phone in the hand is enough alone, and typing beats them all.
+ * The weights are set by hand: only the detector was measured, on pictures of other people.
+ */
+export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
+  if (c.idleMs <= 3000) return 0
+  let v = s.phone ? 1 : s.phoneLike ? 0.4 : 0
+  if (c.eyes === 'phone') v += 1
+  const elsewhere = c.eyes === 'laptop' || c.eyes === 'tablet' || c.eyes === 'paper'
+  // A phone that lies there while the eyes are on the work is no distraction.
+  if (s.phone && s.inHand !== true && (elsewhere || s.inHand === false)) v -= 0.6
+  if (s.thumb) v += 0.3
+  // Writing bends the head as well.
+  if (!c.paper && c.eyes !== 'tablet') {
+    if (s.headDown) v += 0.5
+    if (c.eyes === 'none') v += 0.2
+  }
+  if (v > 0 && (c.screenStillMs ?? 0) > 10_000) v += 0.1
+  if (elsewhere && !s.phone) v -= 0.3
+  return Math.max(0, Math.round(v * 100) / 100)
+}

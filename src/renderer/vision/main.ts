@@ -115,18 +115,21 @@ function boxes(r: ObjectDetectorResult, frame: VideoFrame, part = { x: 0, y: 0, 
 
 const crop = new OffscreenCanvas(320, 320)
 const cutter = crop.getContext('2d')!
-/** Cuts out an enlarged square around a hand given in mirrored height units. */
+/** Cuts out an enlarged square around a hand given in mirrored height units. Three hand sizes found the most phones, see scripts/train/phones.mjs. */
 function cut(frame: VideoFrame, hand: number[][]): { x: number; y: number; k: number } {
   const W = frame.displayWidth
   const H = frame.displayHeight
   const xs = hand.map((p) => W - p[0]! * H)
   const ys = hand.map((p) => p[1]! * H)
-  const side = Math.min(H, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 2.2)
+  const side = Math.min(H, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 3)
   const x = Math.max(0, Math.min(W - side, (Math.min(...xs) + Math.max(...xs) - side) / 2))
   const y = Math.max(0, Math.min(H - side, (Math.min(...ys) + Math.max(...ys) - side) / 2))
   cutter.drawImage(frame, x, y, side, side, 0, 0, 320, 320)
   return { x, y, k: side / 320 }
 }
+
+/** A hand holds what it touches. Boxes are in mirrored height units like the hands. */
+const touches = ([x, y, w, h]: Box, hand: number[][]) => hand.some((p) => p[0]! > x - w * 0.15 && p[0]! < x + w * 1.15 && p[1]! > y - h * 0.15 && p[1]! < y + h * 1.15)
 
 const short = (v: number) => Math.round(v * 1e5) / 1e5
 
@@ -138,6 +141,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   let lum = { mean: 0.5, spread: 0.2, colour: 0.1 }
   let lastHands: number[][][] = []
   let turn = 0
+  let phoneTurn = 0
   let extraAt = 0
   let flatSince: number | null = null
   let stamp = 0
@@ -232,11 +236,16 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         last.phone = t0
         any = true
         const from = performance.now()
-        raw.phones = boxes(p.detectForVideo(frame, stamp), frame)
+        // A phone is small in the whole picture, so every second look goes closely at a hand.
+        const hand = ++phoneTurn % 2 === 0 ? lastHands[(phoneTurn / 2) % Math.max(1, lastHands.length)] : undefined
+        const part = hand && cut(frame, hand)
+        const found = boxes(p.detectForVideo(part ? crop : frame, stamp), frame, part || undefined)
+        // Recordings keep the two apart.
+        if (!part) raw.phones = found
         ms.phone = performance.now() - from
         ran('phone', ms.phone)
-        const score = raw.phones[0]?.[4] ?? 0
-        out.phone = { visible: score >= 0.5, confidence: score }
+        const score = found[0]?.[4] ?? 0
+        out.phone = { visible: score >= 0.5, confidence: score, ...(h && found[0] ? { inHand: lastHands.some((x) => touches(found[0]!, x)) } : {}) }
       }
       if (rates.extra && t0 - extraAt >= EXTRA_MS) {
         extraAt = t0

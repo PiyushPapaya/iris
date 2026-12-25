@@ -1,4 +1,5 @@
 import { EXIT_PHRASE } from '../../shared/app'
+import { MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
 import type { Zone } from '../../shared/signals'
 import type { Activity, GuardState, GuardStep, MinuteDot, Question, SessionRecord, SessionView, Strike } from '../../shared/state'
@@ -10,7 +11,7 @@ export type GuardConfig = Pick<Settings['guard'], 'custom' | 'thresholds'>
 export type Beside = Classified & { watched?: boolean }
 
 /** Everything the guard knows this second. `null` always means "cannot tell", and is never held against the user. */
-export interface Facts {
+export interface Facts extends Pick<PhoneSigns, 'phone' | 'headDown'>, Partial<Omit<PhoneSigns, 'phone' | 'headDown'>> {
   front: Classified | null
   /** Distracting windows visible next to the front window. */
   beside: Beside[]
@@ -20,9 +21,6 @@ export interface Facts {
   onGoal: boolean
   eyes: Zone | null
   face: boolean | null
-  phone: boolean | null
-  /** The head is bent far below the displays. */
-  headDown: boolean | null
   /** Distracting sites among the tabs used lately. */
   tabs: string[]
   camera: 'ok' | 'blocked' | 'unknown'
@@ -67,6 +65,9 @@ export const MAX_ALLOWANCES = 3
 export const EXIT_HOLD_MS = 10_000
 const GLANCE_MS = 3000
 const QUESTION_MS = 60_000
+/** Unsure signs of a phone need this long before Iris asks, and a "no" keeps them quiet for a while. */
+const MAYBE_MS = 8000
+const NO_PHONE_MS = 15 * 60_000
 
 interface Running extends Omit<SessionStart, 'minutes'> {
   planned: number
@@ -94,7 +95,7 @@ export class GuardEngine {
   private cfg: GuardConfig
   /** How long each camera signal has been true, for the live view. */
   private ran: Record<'phone' | 'posture' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, posture: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
-  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold() }
+  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold(), maybe: new Hold() }
   private episode: { key: string; since: number; struck: string | null } | null = null
   private block: { why: Evidence; since: number; unlockAt: number; goneSince: number | null } | null = null
   private repeats = new Map<string, { at: number; count: number }>()
@@ -108,6 +109,8 @@ export class GuardEngine {
   /** Answers that last for the session: page or app key to "part of the goal or not". */
   private answers = new Map<string, boolean>()
   private muted = new Map<string, number>()
+  /** The user said it is the phone. True until the signs are gone. */
+  private admitted = false
   private awaySince: number | null = null
   private minute: { start: number; sums: Record<MinuteDot['s'], number>; reason: string } | null = null
   private exitHeldAt: number | null = null
@@ -228,19 +231,23 @@ export class GuardEngine {
   private judge(now: number, f: Facts): { state: GuardState; why: Evidence | null; text?: string } {
     const t = this.cfg.thresholds
     const h = this.holds
+    const paper = this.s!.places.includes('paper')
+    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
+    if (score < MAYBE_PHONE) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),
-      face: h.face.update(f.camera === 'ok' && f.face === false, now),
+      face: h.face.update(f.camera === 'ok' && f.face === false && f.headDown !== true, now),
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
-      phone: h.phone.update(f.camera === 'ok' && (f.phone === true || f.eyes === 'phone') && f.idleMs > 3000, now),
+      phone: h.phone.update(score >= SURE_PHONE || this.admitted, now),
       // Writing on paper bends the head as well. A tablet of this session is known by its calibration.
-      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !this.s!.places.includes('paper') && f.eyes !== 'tablet', now),
+      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && f.eyes !== 'tablet', now),
       eyes: h.eyes.update(f.camera === 'ok' && f.eyes === 'none' && f.idleMs > 5000, now),
       idle: h.idle.update(f.camera === 'ok' && (f.eyes === 'none' || f.eyes === 'phone') && f.idleMs > 1000 && (f.screenStillMs ?? 0) > 1000, now),
       sensitive: h.sensitive.update(f.sensitive !== null, now)
     }
 
     this.ran = ms
+    if (h.maybe.update(score >= MAYBE_PHONE && score < SURE_PHONE, now) >= MAYBE_MS && (this.muted.get('phone') ?? 0) <= now) this.ask({ kind: 'phone', key: 'phone', text: 'Are you on your phone?', options: ['Yes', 'No'], lasts: 20_000 })
 
     if (ms.camera >= t.cameraRestore * 1000) return { state: 'AWAY', why: null, text: 'Camera covered' }
     if (ms.face >= t.away * 1000 && f.idleMs > 5000) return { state: 'AWAY', why: null, text: 'Away' }
@@ -254,7 +261,7 @@ export class GuardEngine {
       f.offGoal ? { source: 'screen', key: f.offGoal.target.key, label: f.offGoal.target.label, text: `Off goal: ${f.offGoal.target.label}`, target: f.offGoal.target } : null,
       f.sensitive === 'private' && ms.sensitive >= t.privateWindow * 1000 ? { source: 'private', key: 'private', label: 'Private window', text: 'Private window', target: f.front } : null,
       f.sensitive === 'excluded' && ms.sensitive >= t.excludedApp * 1000 ? { source: 'private', key: 'excluded', label: f.front?.label ?? 'Private app', text: `${f.front?.label ?? 'Private app'} open`, target: f.front } : null,
-      ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: f.phone ? 'Phone in hand' : 'Eyes on your phone', target: null } : null,
+      ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: f.phone ? 'Phone in hand' : f.eyes === 'phone' ? 'Eyes on your phone' : 'On your phone', target: null } : null,
       ms.posture >= t.headDown * 1000 ? { source: 'posture', key: 'posture', label: 'Head down', text: `Head down for ${Math.round(ms.posture / 1000)} s, phone?`, target: null } : null,
       ms.idle >= t.fakeStudy * 1000 ? { source: 'idle', key: 'idle', label: 'No activity', text: 'Nothing has moved for a while', target: null } : null,
       ms.eyes >= t.offZone * 1000 ? { source: 'eyes', key: 'eyes', label: 'Looking away', text: 'Eyes off your work', target: null } : null
@@ -440,6 +447,12 @@ export class GuardEngine {
     if (q.kind === 'away') {
       const m = this.s?.minutes.filter((d) => d.s === 'a').at(-1)
       if (m) m.reason = choice
+      return { question: q, onGoal: null }
+    }
+    if (q.kind === 'phone') {
+      this.asked.delete('phonephone')
+      this.admitted = choice === 'Yes'
+      if (!this.admitted) for (const k of ['phone', 'posture']) this.muted.set(k, now + NO_PHONE_MS)
       return { question: q, onGoal: null }
     }
     if (q.kind === 'tabs') return { question: q, onGoal: null }
