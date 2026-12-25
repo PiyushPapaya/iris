@@ -3,9 +3,10 @@ import { join } from 'node:path'
 import { GAZE_FEATURES, type GazeProfile } from '../engine/gaze'
 import type { LipTemplate } from '../engine/lips'
 import type { Motion } from '../engine/motion'
-import type { HandSample } from '../engine/personal'
 import { migrateSettings, type Settings } from '../shared/settings'
-import type { SessionRecord, Thought } from '../shared/state'
+import { HABITS, type HabitSample } from '../engine/habits'
+import { TAUGHT, type HandSample } from '../engine/personal'
+import type { SessionRecord, Thought, Trained } from '../shared/state'
 
 /** Plain JSON files. The only things Iris ever writes: settings, calibration, templates and session numbers. */
 export class Store {
@@ -39,8 +40,14 @@ export class Store {
   saveGaze = (p: GazeProfile[]): void => this.write('gaze.json', p)
   lips = (): LipTemplate[] => this.read('lips.json', [])
   saveLips = (t: LipTemplate[]): void => this.write('lips.json', t)
-  hands = (): HandSample[] => this.read('hands.json', [])
+  /** A sign that is not taught any more is left out. */
+  hands = (): HandSample[] => this.read<HandSample[]>('hands.json', []).filter((h) => TAUGHT.includes(h.sign))
   saveHands = (h: HandSample[]): void => this.write('hands.json', h)
+  habits = (): HabitSample[] => this.read<HabitSample[]>('habits.json', []).filter((s) => HABITS.includes(s.habit))
+  saveHabits = (h: HabitSample[]): void => this.write('habits.json', h)
+  /** Results of every training, so that it can be seen what helped. Numbers only. */
+  trainings = (): Trained[] => this.read('trainings.json', [])
+  addTraining = (t: Trained): void => this.write('trainings.json', [...this.trainings(), t].slice(-60))
   motions = (): Motion[] => this.read('motions.json', [])
   saveMotions = (m: Motion[]): void => this.write('motions.json', m)
   thoughts = (): Thought[] => this.read('thoughts.json', [])
@@ -48,9 +55,9 @@ export class Store {
   /** Numbers of the dictation test, newest last. */
   speechTests = (): unknown[] => this.read('speech-tests.json', [])
   addSpeechTest = (t: unknown): void => this.write('speech-tests.json', [...this.speechTests(), t].slice(-50))
-  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
+  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), habits: this.habits(), trainings: this.trainings(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
   deleteAll(): void {
-    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
     rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
   }
 }

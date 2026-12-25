@@ -48,9 +48,9 @@ export interface AirConfig {
   mapping: Record<GestureId, GestureAction>
 }
 
-type Finger = 'index' | 'middle' | 'ring'
+type Finger = 'index' | 'middle' | 'pinky'
 type Holder = Finger | 'fist'
-const FINGERS: Finger[] = ['index', 'middle', 'ring']
+const FINGERS: Finger[] = ['index', 'middle', 'pinky']
 
 export interface HandShape {
   size: number
@@ -76,7 +76,7 @@ export function handShape(p: HandPoints): HandShape {
   const at = (i: number) => p[i] as P3
   const size = handSize(p)
   const ext = (tip: number, pip: number) => dist(at(tip), at(0)) > dist(at(pip), at(0)) * 1.12
-  const pinch = { index: dist(at(4), at(8)) / size, middle: dist(at(4), at(12)) / size, ring: dist(at(4), at(16)) / size }
+  const pinch = { index: dist(at(4), at(8)) / size, middle: dist(at(4), at(12)) / size, pinky: dist(at(4), at(20)) / size }
   const { pose, trust } = poseOf(p, size)
   // A covered fingertip is often placed wrong. The user's own examples then know better than the distance.
   if (trust > 0.5) for (const f of FINGERS) {
@@ -110,7 +110,7 @@ export function ownHands(frame: VisionFrame): HandPoints[] {
   })
 }
 
-const GESTURE_OF: Record<Finger, GestureId> = { index: 'pinch', middle: 'middlePinch', ring: 'ringPinch' }
+const GESTURE_OF: Record<Finger, GestureId> = { index: 'pinch', middle: 'middlePinch', pinky: 'pinkyPinch' }
 const BUTTONS: Partial<Record<GestureAction, Button>> = { click: 'left', rightClick: 'right', middleClick: 'middle' }
 
 export interface AirState {
@@ -140,7 +140,7 @@ export class AirEngine {
   private motions = new MotionDetector()
   private speed = 0
   private shownAt = 0
-  private apart: Record<Finger, number> = { index: -1e9, middle: -1e9, ring: -1e9 }
+  private apart: Record<Finger, number> = { index: -1e9, middle: -1e9, pinky: -1e9 }
   private wheelIndex: number | null = null
   private fist: { since: number; seen: number; from: Point } | null = null
   /** The last time this hand was clearly no fist. */
@@ -186,7 +186,7 @@ export class AirEngine {
     this.openAt = -1e9
     this.swipes.reset()
     this.motions.reset()
-    this.apart = { index: -1e9, middle: -1e9, ring: -1e9 }
+    this.apart = { index: -1e9, middle: -1e9, pinky: -1e9 }
     this.fx.reset()
     this.fy.reset()
   }

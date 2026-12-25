@@ -31,6 +31,27 @@ export function wordErrors(want: string, got: string): { errors: number; words: 
   return { errors: edits(a, b), words: a.length }
 }
 
+/** Names and technical words that came out as something else, for the user to choose from. */
+export function misheard(want: string, got: string): OwnWord[] {
+  const a = want.split(/\s+/).map((w) => w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''))
+  const b = got.split(/\s+/).map((w) => w.replace(/^[^\p{L}\d]+|[^\p{L}\d]+$/gu, ''))
+  // The cheapest way to turn one into the other says which words belong together.
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_x, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  const cost = (i: number, j: number) => { const [x, y] = [plain(a[i - 1]!), plain(b[j - 1]!)]; return x === y ? 0 : 0.5 + edits(x, y) / Math.max(x.length, y.length, 1) }
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost(i, j))
+  const out: OwnWord[] = []
+  for (let i = a.length, j = b.length; i > 0 && j > 0;) {
+    const c = cost(i, j)
+    if (d[i]![j] === d[i - 1]![j - 1]! + c) {
+      if (c > 0 && a[i - 1]!.length >= 5 && /^\p{Lu}/u.test(a[i - 1]!) && b[j - 1]!.length >= 4) out.unshift({ word: a[i - 1]!, heard: b[j - 1]! })
+      i--
+      j--
+    } else if (d[i]![j] === d[i - 1]![j]! + 1) i--
+    else j--
+  }
+  return out
+}
+
 export interface OwnWord { word: string; heard: string }
 /** Shorter words look too much like others to be guessed. */
 const SHORTEST = 5

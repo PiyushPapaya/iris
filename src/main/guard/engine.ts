@@ -1,5 +1,5 @@
 import { EXIT_PHRASE } from '../../shared/app'
-import { MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
+import { HABIT_PHONE, HABIT_WORK, MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
 import type { Zone } from '../../shared/signals'
 import type { Activity, GuardState, GuardStep, MinuteDot, Question, SessionFacts, SessionRecord, SessionView, Strike } from '../../shared/state'
@@ -61,6 +61,7 @@ class Hold {
 
 const RANK: Record<GuardMode, number> = { nudge: 0, custom: 1, escalate: 1, adaptive: 2, hardcore: 3 }
 export const canSwitch = (from: GuardMode, to: GuardMode) => to !== 'custom' && RANK[to] > RANK[from]
+const LAP = 'lap'
 export const LOCKS = [10, 30, 60]
 export const BREAK_MS = 5 * 60_000
 export const MAX_ALLOWANCES = 3
@@ -70,6 +71,10 @@ const QUESTION_MS = 60_000
 /** Unsure signs of a phone need this long before Iris asks, and a "no" keeps them quiet for a while. */
 const MAYBE_MS = 8000
 const NO_PHONE_MS = 15 * 60_000
+/** Looking down at a tablet without touching the laptop. Nobody can see what is down there, so Iris asks, sooner when it is strict. */
+const DOWN_MS = 60_000
+const DOWN_STRICT_MS = 25_000
+const SURE_TABLET_MS = 10 * 60_000
 
 interface Running extends Omit<SessionStart, 'minutes'> {
   planned: number
@@ -98,7 +103,7 @@ export class GuardEngine {
   private cfg: GuardConfig
   /** How long each camera signal has been true, for the live view. */
   private ran: Record<'phone' | 'posture' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, posture: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
-  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold(), maybe: new Hold() }
+  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold(), maybe: new Hold(), lap: new Hold(4000), up: new Hold() }
   private episode: { key: string; since: number; struck: string | null } | null = null
   private block: { why: Evidence; since: number; unlockAt: number; goneSince: number | null } | null = null
   private repeats = new Map<string, { at: number; count: number }>()
@@ -114,6 +119,8 @@ export class GuardEngine {
   private muted = new Map<string, number>()
   /** The user said it is the phone. True until the signs are gone. */
   private admitted = false
+  /** Iris asked what is down there and got no answer. */
+  private silent = false
   private awaySince: number | null = null
   private minute: { start: number; sums: Record<MinuteDot['s'], number>; reason: string } | null = null
   private exitHeldAt: number | null = null
@@ -196,7 +203,14 @@ export class GuardEngine {
       return
     }
     if (this.notice && now >= this.notice.until) this.notice = null
-    if (this.question && now >= this.question.until) this.question = null
+    if (this.question && now >= this.question.until) {
+      // Who does not hear it is busy with something else. A pen would have been put down for it.
+      if (this.question.key === LAP) {
+        this.silent = !this.why
+        this.asked.delete(`phone${LAP}`)
+      }
+      this.question = null
+    }
 
     if (s.phase === 'break') {
       this.state = 'BREAK'
@@ -240,21 +254,29 @@ export class GuardEngine {
     const t = this.cfg.thresholds
     const h = this.holds
     const paper = this.s!.places.includes('paper')
-    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
-    if (score < MAYBE_PHONE) this.admitted = false
+    const tablet = this.s!.places.includes('tablet')
+    const habit = f.habit ?? null
+    // A tablet that is not part of this session is no work.
+    if (f.eyes === 'tablet' && !tablet) f = { ...f, eyes: 'none' }
+    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
+    if (score < MAYBE_PHONE && f.eyes !== 'tablet' && f.headDown !== true) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),
       face: h.face.update(f.camera === 'ok' && f.face === false && f.headDown !== true, now),
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
       phone: h.phone.update(score >= SURE_PHONE || this.admitted, now),
       // Writing on paper bends the head as well. A tablet of this session is known by its calibration.
-      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && f.eyes !== 'tablet', now),
+      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && !(habit !== null && habit <= HABIT_WORK) && (f.eyes !== 'tablet' || (habit !== null && habit >= HABIT_PHONE)), now),
       eyes: h.eyes.update(f.camera === 'ok' && f.eyes === 'none' && f.idleMs > 5000, now),
       idle: h.idle.update(f.camera === 'ok' && (f.eyes === 'none' || f.eyes === 'phone') && f.idleMs > 1000 && (f.screenStillMs ?? 0) > 1000, now),
       sensitive: h.sensitive.update(f.sensitive !== null, now)
     }
 
     this.ran = ms
+    const strict = this.effectiveMode() === 'hardcore' || this.s!.mode === 'adaptive'
+    const below = tablet && !paper && f.camera === 'ok' && f.idleMs > 3000 && (f.eyes === 'tablet' || f.headDown === true) && !(habit !== null && habit <= HABIT_WORK)
+    if (h.up.update(!below, now) >= 2000 || f.idleMs < 1000) this.silent = false
+    if (h.lap.update(below, now) >= (strict ? DOWN_STRICT_MS : DOWN_MS) && below && !this.silent && !this.why && (this.muted.get(LAP) ?? 0) <= now) this.ask({ kind: 'phone', key: LAP, text: 'Tablet or phone?', options: ['Tablet', 'Phone'], lasts: 15_000 })
     if (h.maybe.update(score >= MAYBE_PHONE && score < SURE_PHONE, now) >= MAYBE_MS && (this.muted.get('phone') ?? 0) <= now) this.ask({ kind: 'phone', key: 'phone', text: 'Are you on your phone?', options: ['Yes', 'No'], lasts: 20_000 })
 
     if (ms.camera >= t.cameraRestore * 1000) return { state: 'AWAY', why: null, text: 'Camera covered' }
@@ -270,6 +292,7 @@ export class GuardEngine {
       f.sensitive === 'private' && ms.sensitive >= t.privateWindow * 1000 ? { source: 'private', key: 'private', label: 'Private window', text: 'Private window', target: f.front } : null,
       f.sensitive === 'excluded' && ms.sensitive >= t.excludedApp * 1000 ? { source: 'private', key: 'excluded', label: f.front?.label ?? 'Private app', text: `${f.front?.label ?? 'Private app'} open`, target: f.front } : null,
       ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: f.phone ? 'Phone in hand' : f.eyes === 'phone' ? 'Eyes on your phone' : 'On your phone', target: null } : null,
+      this.silent ? { source: 'phone', key: 'phone', label: 'Phone', text: 'Looking down, no answer', target: null } : null,
       ms.posture >= t.headDown * 1000 ? { source: 'posture', key: 'posture', label: 'Head down', text: `Head down for ${Math.round(ms.posture / 1000)} s, phone?`, target: null } : null,
       ms.idle >= t.fakeStudy * 1000 ? { source: 'idle', key: 'idle', label: 'No activity', text: 'Nothing has moved for a while', target: null } : null,
       ms.eyes >= t.offZone * 1000 ? { source: 'eyes', key: 'eyes', label: 'Looking away', text: 'Eyes off your work', target: null } : null
@@ -463,8 +486,13 @@ export class GuardEngine {
     }
     if (q.kind === 'phone') {
       this.asked.delete('phonephone')
-      this.admitted = choice === 'Yes'
-      if (!this.admitted) for (const k of ['phone', 'posture']) this.muted.set(k, now + NO_PHONE_MS)
+      this.asked.delete(`phone${LAP}`)
+      this.silent = false
+      this.admitted = choice === 'Yes' || choice === 'Phone'
+      this.muted.set(LAP, now + SURE_TABLET_MS)
+      // "Tablet" says what lies there, not that no phone will follow. A phone that is seen still counts.
+      if (choice === 'Tablet') this.muted.set('posture', now + SURE_TABLET_MS)
+      else if (!this.admitted) for (const k of ['phone', 'posture']) this.muted.set(k, now + NO_PHONE_MS)
       return { question: q, onGoal: null }
     }
     if (q.kind === 'checkin' && choice === 'Stuck') this.s!.stuck++

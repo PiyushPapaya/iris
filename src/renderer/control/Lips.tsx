@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { misheard } from '../../engine/words'
 import type { LipCommand } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
 import { Segment, Select, Setting, Switch } from '../ui/controls'
@@ -90,7 +91,7 @@ function Words() {
 }
 
 /** The user reads, all models listen to the same sound. */
-function SpeechTest() {
+export function SpeechTest() {
   const t = useUi().speechTest!
   const on = t.phase === 'recording'
   const level = useLive((l) => Math.round(l.level * 20) / 20)
@@ -101,6 +102,8 @@ function SpeechTest() {
     window.addEventListener('blur', stop)
     return () => { window.removeEventListener('blur', stop); stop() }
   }, [])
+  const own = useUi().settings.dictation.words
+  const pairs = [...new Map(t.wrong.flatMap((w) => misheard(w.want, w.got)).map((p) => [p.word + p.heard, p])).values()].filter((p) => !own.some((w) => w.word === p.word && w.heard.split(', ').includes(p.heard))).slice(0, 15)
   const pct = (n: number, of: number) => `${((100 * n) / of).toFixed(1)} %`
   if (t.phase === 'done' || t.phase === 'working') return (
     <>
@@ -108,6 +111,9 @@ function SpeechTest() {
       {t.results.map((r) => <Setting key={r.id} name={r.label} about={`${Math.round(r.ms / r.seconds)} ms for one second of speech${r.corrected < r.errors ? `. ${pct(r.corrected, r.words)} with your words` : ''}`}><span>{pct(r.errors, r.words)}</span></Setting>)}
       {t.phase === 'done' && <>
         {t.wrong.length > 0 && <section><h2>What went wrong</h2>{t.wrong.map((w, i) => <div key={i} style={{ padding: '10px 0', borderBottom: '1px solid var(--hair)' }}>{w.got}<small style={{ display: 'block' }}>{w.want} ({w.model})</small></div>)}</section>}
+        {pairs.length > 0 && <section><h2>Words to learn</h2><p className="dim">Add a word only if you never mean what was written instead.</p>
+          {pairs.map((p) => <Setting key={p.word + p.heard} name={p.word} about={`Written instead: ${p.heard}`}><button className="btn" onClick={() => { const old = own.find((w) => w.word === p.word); set('dictation.words', [...own.filter((w) => w !== old), { word: p.word, heard: [old?.heard, p.heard].filter(Boolean).join(', ') }]) }}>Add</button></Setting>)}
+        </section>}
         <div className="row" style={{ marginTop: 24 }}><button className="btn tall main" onClick={close}>Done</button></div>
       </>}
     </>
@@ -115,7 +121,7 @@ function SpeechTest() {
   return (
     <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
       <h1 style={{ maxWidth: 620, fontSize: 28, lineHeight: '38px', minHeight: 114 }} lang="de">{t.sentence}</h1>
-      <p className="dim" style={{ marginTop: 16 }} role="status">{t.problem ?? 'Hold the button or Space, read it as you usually speak, let go.'}</p>
+      <p className="dim" style={{ marginTop: 16 }} role="status">{t.problem ?? (on ? (t.open ? 'Speak now.' : 'Opening the microphone.') : 'Hold the button or Space, wait for "Speak now", read it as you usually speak, let go.')}</p>
       <div className="level" role="meter" aria-label="Microphone level" aria-valuenow={level} aria-valuemin={0} aria-valuemax={1} style={{ marginTop: 16 }}><i style={{ transform: `scaleX(${on ? level : 0})` }} /></div>
       <div className="row" style={{ marginTop: 16 }}>
         <button className="btn tall" onClick={close}>Close</button>

@@ -1,3 +1,4 @@
+import { habitBook, HabitSense } from './habits'
 import type { VisionFrame } from '../shared/signals'
 import { handSize, ownHands } from './hand'
 import { PITCH, Posture } from './posture'
@@ -11,6 +12,10 @@ const BEFORE_MS = 1500
 const BENT_MS = 180_000
 const THUMB_MS = 2000
 
+/** From here on the user's own habits speak for or against the phone. */
+export const HABIT_PHONE = 0.7
+export const HABIT_WORK = 0.25
+
 export interface PhoneSigns {
   /** The detector is sure. */
   phone: boolean | null
@@ -21,11 +26,14 @@ export interface PhoneSigns {
   headDown: boolean | null
   /** The hand rests while the thumb moves. */
   thumb: boolean
+  /** How much the pose is like the user's own phone use, 0 to 1. Null if nothing was taught or nothing fits. */
+  habit: number | null
 }
 
 /** Turns camera frames into signs of a phone. It keeps the last few seconds and nothing else. */
 export class PhoneSense {
   private readonly posture = new Posture()
+  readonly habits = new HabitSense()
   private looks: { t: number; score: number; inHand: boolean | null }[] = []
   private hand: { t: number; x: number; y: number; tx: number; ty: number }[] = []
   private down: boolean | null = null
@@ -38,6 +46,7 @@ export class PhoneSense {
     this.looks = this.looks.filter((l) => now - l.t <= LOOK_MS)
     if (f.hands !== undefined) this.thumbs(f, now)
     if (f.face === undefined) return
+    this.habits.add(f.face && f.face.confidence > 0.5 ? f.face.gaze : null, now, habitBook())
     const pitch = f.face && f.face.confidence > 0.5 ? f.face.gaze[PITCH]! : null
     if (pitch !== null) {
       if (typing) this.posture.learn(pitch, now)
@@ -55,7 +64,7 @@ export class PhoneSense {
     const near = this.looks.map((l) => l.inHand).filter((x) => x !== null)
     return {
       phone: this.looks.length === 0 ? null : best >= 0.5, phoneLike: best > PHONE_LIKE,
-      inHand: near.length === 0 ? null : near.some((x) => x), headDown: this.down, thumb: this.thumbMoves(now)
+      inHand: near.length === 0 ? null : near.some((x) => x), headDown: this.down, thumb: this.thumbMoves(now), habit: this.habits.phone(now)
     }
   }
   private best(now: number): number {
@@ -96,14 +105,18 @@ export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
   if (c.idleMs <= 3000) return 0
   let v = s.phone ? 1 : s.phoneLike ? 0.4 : 0
   if (c.eyes === 'phone') v += 1
-  const elsewhere = c.eyes === 'laptop' || c.eyes === 'tablet' || c.eyes === 'paper'
+  // A phone in the lap lies where the tablet would. What the user taught knows better than the calibration.
+  const phone = s.habit !== null && s.habit >= HABIT_PHONE && !c.paper
+  const work = s.habit !== null && s.habit <= HABIT_WORK
+  if (phone) v += 1
+  const elsewhere = !phone && (c.eyes === 'laptop' || c.eyes === 'tablet' || c.eyes === 'paper')
   // A phone that lies there while the eyes are on the work is no distraction.
   // Under a bent head no hand found means little: the one around a phone is often missed.
   const bent = s.headDown && !c.paper && !elsewhere
   if (s.phone && s.inHand !== true && (elsewhere || s.inHand === false)) v -= bent ? 0.4 : 0.6
   if (s.thumb) v += 0.3
   // Writing bends the head as well.
-  if (!c.paper && c.eyes !== 'tablet') {
+  if (!c.paper && !work && (phone || c.eyes !== 'tablet')) {
     if (s.headDown) v += 0.5
     if (c.eyes === 'none') v += 0.2
   }

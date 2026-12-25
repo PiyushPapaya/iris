@@ -44,8 +44,8 @@ function softmax(x: Float32Array): number[] {
   return e.map((v) => v / sum)
 }
 
-export type Pose = Record<'palm' | 'fist' | 'two' | 'point' | 'index' | 'middle' | 'ring', number>
-/** How much a hand looks like each known shape, 0 to 1. `index`, `middle` and `ring` are that finger touching the thumb. The rest is "something else". */
+export type Pose = Record<'palm' | 'fist' | 'two' | 'point' | 'index' | 'middle' | 'pinky', number>
+/** How much a hand looks like each known shape, 0 to 1. `index`, `middle` and `pinky` are that finger touching the thumb. The rest is "something else". */
 export function netPose(p: HandPoints, size: number): Pose {
   const cx = (p[5]![0] + p[9]![0]) / 2
   const cy = (p[5]![1] + p[9]![1]) / 2
@@ -54,7 +54,7 @@ export function netPose(p: HandPoints, size: number): Pose {
   const x = Float32Array.from(p.flatMap((q) => [((q[0] - cx) / size) * side, (q[1] - cy) / size]))
   const [w1, b1, w2, b2, w3, b3] = POSE as [Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]
   const o = softmax(linear(linear(linear(x, w1, b1, true), w2, b2, true), w3, b3, false))
-  return { palm: o[1]!, fist: o[2]!, two: o[3]!, point: o[4]!, index: o[5]!, middle: o[6]!, ring: o[7]! }
+  return { palm: o[1]!, fist: o[2]!, two: o[3]!, point: o[4]!, index: o[5]!, middle: o[6]!, pinky: o[7]! }
 }
 
 let own: OwnHand | null = null

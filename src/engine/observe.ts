@@ -5,7 +5,7 @@ import { handShape, ownHands, PINCH_RELEASE, PINCH_START, type AirEvent, type Ha
 import type { Pose, Swipe } from './nets'
 
 /** Says in words what the hand engine saw and how sure it was. It only watches. */
-const SIGNS: Record<keyof Pose, string> = { palm: 'Open hand', two: 'Two fingers', point: 'Pointing', fist: 'Fist', index: 'Thumb and index finger', middle: 'Thumb and middle finger', ring: 'Thumb and ring finger' }
+const SIGNS: Record<keyof Pose, string> = { palm: 'Open hand', two: 'Two fingers', point: 'Pointing', fist: 'Fist', index: 'Thumb and index finger', middle: 'Thumb and middle finger', pinky: 'Thumb and little finger' }
 const pct = (v: number) => `${Math.round(v * 100)} %`
 /** The engine acts from here on, see hand.ts. */
 const SURE = { sign: 0.8, pinch: 0.6, swipe: 0.85 }
@@ -70,11 +70,11 @@ export class Observer {
   private shape(s: HandShape, now: number, air: AirView, score: number): void {
     const ids = Object.keys(SIGNS) as (keyof Pose)[]
     const best = ids.reduce((a, b) => (s.pose[b] > s.pose[a] ? b : a))
-    const pinch = best === 'index' || best === 'middle' || best === 'ring' ? best : null
+    const pinch = best === 'index' || best === 'middle' || best === 'pinky' ? best : null
     const need = pinch ? SURE.pinch : SURE.sign
     this.gesture = {
       name: !air.engaged && !s.raised ? 'Hand too low' : air.frozen ? 'Fist, cursor frozen' : s.pose[best] > need ? SIGNS[best] : 'No clear sign', score,
-      checks: ids.map((id) => ({ id, v: s.pose[id] })).sort((a, b) => b.v - a.v).slice(0, 3).map(({ id, v }) => ({ text: `${SIGNS[id]} ${pct(v)}`, ok: v > (id === 'index' || id === 'middle' || id === 'ring' ? SURE.pinch : SURE.sign) }))
+      checks: ids.map((id) => ({ id, v: s.pose[id] })).sort((a, b) => b.v - a.v).slice(0, 3).map(({ id, v }) => ({ text: `${SIGNS[id]} ${pct(v)}`, ok: v > (id === 'index' || id === 'middle' || id === 'pinky' ? SURE.pinch : SURE.sign) }))
         .concat(air.swipe ? [{ text: `${GESTURE_NAMES[air.swipe.id][0]} ${pct(air.swipe.score)}`, ok: air.swipe.score > SURE.swipe }] : [])
     }
 

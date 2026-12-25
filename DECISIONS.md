@@ -45,6 +45,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Of the ideas for own features only "Where to go on" was built: one line when a session ends, shown before the next one, because starting is the hard part. It can be turned off.
 - Rules of a study mode live only in its session.
 
+- Looking down at the tablet is asked about, not judged: 25 s in Adaptive and Hardcore, 60 s in the other modes. No answer in 15 s counts as the phone, because the question comes with a sound. With sounds off it is only seen in the pill.
+- The user's head habits are compared with examples (seven nearest), not with a trained network. 60 to 180 examples are too few for one, and a pose unlike all of them gets no answer. They count as a full sign from 0.7 on and as work below 0.25.
+- "Tablet" as an answer quiets the question and "head down" for ten minutes, never a phone that is seen.
+
 ## Camera
 
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
@@ -61,6 +65,8 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 
 - A fist opens the quick wheel, because that is what the user tried. It only counts when an open hand closed and stayed closed for a moment.
 - The user's own examples correct the network instead of replacing it. Shapes unlike every example are left to the network. The second round of examples measures the first; if it is not better, nothing is kept.
+
+- Little finger instead of ring finger: its tip is at the edge of the hand and seldom covered. The quick wheel and old settings moved over.
 
 ## Gaze
 
@@ -100,3 +106,6 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Speech is cut at pauses after at least six seconds and written down while the person is still speaking. Shorter pieces cost accuracy.
 - The microphone opens only while the key is held. The sound engine is prepared before, so the first word is not lost to it.
 - A plain "um" is only removed when a pause follows it, because it is a German word.
+- The microphone is opened without noise reduction and automatic volume. On ten real German speakers they raised the wrong words from 7.2 to 11.7 %. It stays open 0.3 s longer than the keys.
+- The pill says "listening" only when the first sound has arrived.
+- The dictation test stores what was written instead of its own fixed sentences. They are not the user's words.

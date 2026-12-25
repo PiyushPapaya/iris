@@ -43,6 +43,49 @@ About 0.35 s pass between the key press and the open microphone (test device).
 
 Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone results per second, 32, 16 and 35 ms each.
 
+## Version 5
+
+Follows `PROMPT-v5.md`, after the user tried version 4. Milestones 1 to 4 are built. **Milestone 5 needs the user's trainings first.**
+
+| Part | State | How it is known |
+| --- | --- | --- |
+| Tablet or phone, no answer counts | Done | Unit tests, `smoke displays` |
+| Tablet that is not in the session | Done | Unit test |
+| Head and phone training, answers teach | Done, **never tried with a real phone in a lap** | Unit tests, `smoke lap` |
+| Training page, results always stored | Done | `smoke lap`, photo of the page |
+| Little finger, thumb and index trained again | Done | Pictures of other people, below |
+| Microphone without processing, longer end, "Speak now" | Done | Ten real speakers, one recording through the whole program |
+| Words to learn after the test | Done | Unit test of the word matching |
+
+The user's own calibration (20 looks at the tablet, 144 at two displays): the head comparison put 19 of 20 and 144 of 144 right, one had no answer. Same sitting, so it is an upper limit, and it says nothing about the lap yet.
+
+### Hand shapes on people it was not trained on
+
+| | Before the second training | Now |
+| --- | --- | --- |
+| Thumb and index | 97.5 % | 98.2 % |
+| Thumb and index, tips badly placed | 94.6 % | 96.5 % |
+| Thumb and little finger | 98.8 % | 99.0 % |
+| Same, tips badly placed | 96.6 % | 98.0 % |
+| Resting hand taken for a pinch, single pictures | 0.01 % | 0.05 % |
+
+Pinches are partly made-up hands, see `scripts/train/README.md`.
+
+### Microphone, wrong words, ten real German speakers, Canary
+
+File itself 4.4 %, no processing 7.2 %, noise reduction 9.4 %, noise reduction and automatic volume (version 4) 11.7 %. Starting 0.6 s late 8.3 %, ending 0.3 s early 9.4 %. The user had 47.6 and 49.5 %. **Why it was that much is not known.** The next test stores what was written and how loud it was.
+
+### Needs Piyush, about ten minutes
+
+1. Training, Head and phone: 3 minutes, with phone and tablet.
+2. Training, Voice: 4 minutes. Wait for "Speak now". Add the words that went wrong.
+3. Training, Hand signs: 2 minutes, now with the little finger.
+4. A session with the tablet, Hardcore: phone in the lap for a minute.
+
+### Next
+
+Milestone 5: read `trainings.json` and `speech-tests.json` in `%APPDATA%\Iris`, then change the weakest point.
+
 ## Version 4
 
 Follows `PROMPT-v4.md`. All six milestones are built. **Nothing here was tried with the user's own hand, eyes, voice or phone yet.** Numbers from other people's pictures and voices are named as such.
@@ -94,7 +137,7 @@ Idle 0.3 %, Guard with camera and a phone in the picture 6.6 %, everything on 8.
 - `smoke posture` failed once in five full runs ("forgiven when the head comes up") and never in 18 runs of that part alone or under load. The cause is not known. The check now prints the state when it fails.
 - The computer voices say some words wrongly themselves, so the errors on the 20 sentences are a rough number.
 
-### Needs Piyush
+### Needed Piyush (replaced by the list of version 5)
 
 1. Air, Teach my hand: 2 minutes. Then Teach my movements for the swipes you want.
 2. Lips, Measure, Quiet room: 4 minutes. Add the words it got wrong under Your words and names.
@@ -102,7 +145,7 @@ Idle 0.3 %, Guard with camera and a phone in the picture 6.6 %, everything on 8.
 4. A session without Paper: type for a minute, then hold the phone in the lap for 30 seconds. Then open TikTok in Zen.
 5. When there is time: Measure in a noisy room, gaze on the tablet again (its error was 12.4 cm), and on battery `npm run real -- file.mjpeg --all`.
 
-### Next
+### Next at that time
 
 Nothing is half built. Go on with the numbers from the list above: weights in `src/engine/phone.ts`, swipes in the Air page, own words in the Lips page.
 

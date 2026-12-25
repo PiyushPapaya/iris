@@ -2,7 +2,7 @@ import type { HandPoints } from '../shared/signals'
 import type { Pose } from './nets'
 
 /** Signs in the order they are taught. `other` is a hand that means nothing. */
-export const TAUGHT = ['other', 'palm', 'fist', 'two', 'point', 'index', 'middle', 'ring'] as const
+export const TAUGHT = ['other', 'palm', 'fist', 'two', 'point', 'index', 'middle', 'pinky'] as const
 export type Taught = (typeof TAUGHT)[number]
 export type HandSample = { sign: Taught; x: number[] }
 
@@ -36,7 +36,7 @@ export class OwnHand {
       best.sort((a, b) => a.d - b.d)
       best.length = Math.min(best.length, NEAR)
     }
-    const pose: Pose = { palm: 0, fist: 0, two: 0, point: 0, index: 0, middle: 0, ring: 0 }
+    const pose: Pose = { palm: 0, fist: 0, two: 0, point: 0, index: 0, middle: 0, pinky: 0 }
     for (const b of best) if (b.sign !== 'other') pose[b.sign] += 1 / best.length
     const d = Math.sqrt(best.reduce((n, b) => n + b.d, 0) / best.length / x.length)
     return { pose, trust: Math.exp(-((d / SPREAD) ** 2)) }

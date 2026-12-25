@@ -31,7 +31,7 @@ function hands(): Step[] {
     palm('near', 'close to the camera'), palm('usual', 'where you usually sit'), palm('far', 'leaning back'),
     ten('click', 'Click', 'Point with your index finger, then touch it briefly with your thumb.', 1900, [['pinch', 'Click']]),
     ten('right-click', 'Right click', 'Touch thumb and middle finger briefly.', 1900, [['middlePinch', 'Right click']]),
-    ten('wheel', 'Quick wheel', 'Touch thumb and ring finger briefly.', 1900, [['ringPinch', 'Thumb and ring finger']]),
+    ten('wheel', 'Quick wheel', 'Touch thumb and little finger briefly.', 1900, [['pinkyPinch', 'Thumb and little finger']]),
     ten('fist', 'Fist', 'Close your hand, then open it again.', 1900, [['fist', 'Fist']], 'gesture'),
     ten('scroll', 'Scroll', 'Hold up index and middle finger, the way that feels natural, and move them.', 2300, [['scroll', 'Scroll up'], ['scroll', 'Scroll down']], 'gesture'),
     ten('swipe-left', 'Swipe left', 'Move your open hand quickly to the left, then bring it back slowly.', 2100, [['swipeLeft', 'Left']]),

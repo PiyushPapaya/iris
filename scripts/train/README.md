@@ -18,4 +18,4 @@ python …/templates.py       # average hands
 python …/export.py          # writes nets.json
 ```
 
-People are split, so nobody is in both training and test. Middle and ring finger pinches are not in any of these data sets. They were made by moving the closed thumb and finger of the real "ok" sign onto other real hands.
+People are split, so nobody is in both training and test. Middle and little finger pinches are not in any of these data sets. They were made by moving the closed thumb and finger of the real "ok" sign onto other real hands.

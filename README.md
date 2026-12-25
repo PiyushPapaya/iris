@@ -57,6 +57,12 @@ Every arrangement of displays keeps its own calibration, and Iris switches when 
 - **Study times** remind you. They never start anything by themselves.
 - **Company**: a check-in every 20 to 25 minutes, sounds, a study room, and an honest review at the end.
 
+## Train
+
+Under Training, Iris learns your head, hands and voice. **Head and phone** takes three minutes and matters most for Guard: a phone in your lap lies where a tablet would, and only your own examples tell them apart. One round teaches, a second one measures, and it is only kept if it helps.
+
+With the tablet in a session and nothing taught, Guard asks "Tablet or phone?" when you look down for long. No answer counts as the phone. What you answer is learned too.
+
 ## Speak
 
 | Hold | Then |
@@ -95,7 +101,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 - Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
-- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, numbers of the dictation test and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
+- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, what you taught about your head (numbers), results of every training, the dictation test with what was written instead of its 20 fixed sentences, and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
 - Text on the screen is treated as data. A page that says "this is on goal" does not change Guard's rules.
@@ -106,14 +112,14 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Feels wrong | Change first |
 | --- | --- |
 | Cursor too fast, too slow or shaky | Air, Cursor speed |
-| Ring finger or fist are not recognized | Air, Teach my hand |
-| Guard blames your phone when you only look down | Guard, Time limits, Head down; or choose Paper for the session |
+| A sign is not recognized | Training, Hand signs |
+| Guard blames your phone when you only look down, or misses it in your lap | Training, Head and phone; or choose Paper for the session |
 | Hand control starts by accident | Air, Wait for an open palm |
 | Wrong window lights up | Gaze, Touch-up; then calibrate again in the light you work in |
 | Window lights up too early or too late | Gaze, Look time |
 | Guard is too strict | Guard, mode Nudge, or Custom with your own limits |
 | Guard is wrong about an app or page | "That was wrong" on the warning; edit it later under Guard, Rules |
-| Dictation gets a word wrong | Lips, Your words and names |
+| Dictation gets a word wrong | Training, Voice, then add the word; or Lips, Your words and names |
 | A spoken command is not understood | Use its name as listed under Lips, Commands |
 | A swipe does nothing | Air, Teach my movements, or Use anyway |
 | Mouthed commands get mixed up | Lips shows which two look alike. Record both again with bigger mouth movements, or pick different words |
@@ -122,7 +128,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 ```
 npm run check      # types, lint, unit tests
-npm run smoke      # drives every feature in the simulator [-- air fist teach own teachPause posture gaze displays lips dictation voice guard company record keys fallback]
+npm run smoke      # drives every feature in the simulator [-- air fist teach own teachPause posture lap gaze displays lips dictation voice guard company record keys fallback]
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run replay                        # recordings through the engines, see above

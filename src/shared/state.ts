@@ -83,10 +83,15 @@ export interface SpeechTestView {
   step: number; total: number; sentence: string
   phase: 'ready' | 'recording' | 'working' | 'done'
   problem: string | null
+  /** The microphone is open. */
+  open: boolean
+  /** The loudest moment of each sentence, on average. */
+  loud: number
   /** `corrected` counts what is still wrong after the user's own words were put in. */
   results: { id: string; label: string; errors: number; corrected: number; words: number; ms: number; seconds: number }[]
   wrong: { model: string; want: string; got: string }[]
 }
+export interface Trained { kind: LessonId | 'speech'; at: number; score: number; kept: boolean; results: { name: string; before: number | null; after: number; wrong: number }[] }
 export interface TeachView {
   step: number; total: number
   lesson: LessonId; title: string; how: string
@@ -115,6 +120,10 @@ export interface UiState {
   air: { engaged: boolean; frozen: boolean; practice: boolean; lastGesture: { id: GestureId; at: number } | null }
   teach: TeachView | null
   handTaught: boolean
+  /** Iris knows how the head is held at work and on the phone. */
+  habitsTaught: boolean
+  /** The last result of every training. */
+  trained: Trained[]
   speechTest: SpeechTestView | null
   /** Thoughts the user parked, newest first. Stored until they are deleted. */
   thoughts: Thought[]
@@ -153,7 +162,7 @@ export interface Live {
   level: number
   face: boolean | null
   /** Signs of a phone, see engine/phone.ts. */
-  phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean
+  phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; habit: number | null
   fps: number
   latency: number
   light: number

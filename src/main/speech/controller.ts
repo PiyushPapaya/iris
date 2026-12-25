@@ -13,7 +13,9 @@ import { cleanUp } from './text'
 export const TAKES = 8
 const CANCEL_MS = 700
 /** Quieter than this is a muted microphone, not a whisper. */
-const SILENT = 0.004
+const SILENT = 0.0015
+/** The microphone stays open a little longer than the keys. Longer than this means that its end got lost. */
+const ENDING_MS = 1500
 const LONGEST_COMMAND = RATE * 12
 
 export interface Recorder { start(): void; stop(): void }
@@ -228,12 +230,15 @@ export class SpeechController {
     else if (!this.recording) this.asr.stop()
   }
 
+  private letGo = -1e9
   /** Speaks a command instead of a text. */
   startCommand(): void {
     this.pending = null
     this.startDictation(true)
   }
   startDictation(command = false): void {
+    // The last one is still ending. Its end must not be taken for the end of this one.
+    if (this.core.now() - this.letGo < ENDING_MS) return
     if (!this.core.settings.features.lips || this.core.state.paused || this.recording) return
     if (!this.modelReady()) return this.show('result', 'Download the speech model first', 2500)
     this.asr.start()
@@ -244,12 +249,12 @@ export class SpeechController {
     this.command = command ? [] : null
     this.heard = 0
     this.spoken = 0
-    this.show('dictating')
     this.mic.start()
   }
   stopDictation(): void {
     if (!this.recording) return
     this.recording = false
+    this.letGo = this.core.now()
     this.show('transcribing')
     this.mic.stop()
   }
@@ -257,6 +262,8 @@ export class SpeechController {
   /** Sound arrives while the key is held. Whatever ends in a pause is written down at once. */
   onChunk(pcm: Float32Array): void {
     if (this.current !== this.dictation) return
+    // Seen only once the microphone is open, so nobody speaks too early.
+    if (this.recording && this.core.state.lips.phase !== 'dictating') this.show('dictating')
     for (const v of pcm) this.heard = Math.max(this.heard, Math.abs(v))
     this.spoken += pcm.length
     if (this.command) {
@@ -294,6 +301,7 @@ export class SpeechController {
     if (dropped()) return
     const from = Date.now()
     this.recording = false
+    this.letGo = -1e9
     if (error) return this.show('result', error, 4000)
     if (this.spoken < RATE * 0.3) return this.show('result', 'Too short. Hold the keys while you speak', 3000)
     if (this.heard < SILENT) return this.show('result', 'The microphone is silent. Check it in Settings', 4000)

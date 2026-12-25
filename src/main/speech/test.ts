@@ -24,7 +24,7 @@ export class SpeechTest {
   open(room: SpeechTestView['room']): void {
     this.round++
     this.takes = []
-    this.core.state.speechTest = { room, step: 0, total: SENTENCES.length, sentence: SENTENCES[0]!, phase: 'ready', problem: null, results: [], wrong: [] }
+    this.core.state.speechTest = { room, step: 0, total: SENTENCES.length, sentence: SENTENCES[0]!, phase: 'ready', problem: null, results: [], wrong: [], open: false, loud: 0 }
     this.core.changed()
   }
   close(): void {
@@ -40,7 +40,7 @@ export class SpeechTest {
     if (!t || t.phase !== (on ? 'ready' : 'recording')) return
     if (on) {
       this.parts = []
-      Object.assign(t, { phase: 'recording', problem: null })
+      Object.assign(t, { phase: 'recording', problem: null, open: false })
       this.mic.start()
     } else this.mic.stop()
     this.core.changed()
@@ -57,6 +57,10 @@ export class SpeechTest {
   onChunk(pcm: Float32Array): void {
     if (this.core.state.speechTest?.phase !== 'recording') return
     this.parts.push(pcm)
+    if (!this.core.state.speechTest.open) {
+      this.core.state.speechTest.open = true
+      this.core.changed()
+    }
     // The window may be gone while the button was held.
     if (this.parts.reduce((n, p) => n + p.length, 0) > LONGEST) this.record(false)
   }
@@ -67,8 +71,9 @@ export class SpeechTest {
     const pcm = join(this.parts)
     const peak = pcm.reduce((p, v) => Math.max(p, Math.abs(v)), 0)
     t.phase = 'ready'
-    if (error || pcm.length < RATE || peak < 0.004) t.problem = error ?? (pcm.length < RATE ? 'Too short. Hold the button until you have read it' : 'The microphone is silent')
+    if (error || pcm.length < RATE || peak < 0.0015) t.problem = error ?? (pcm.length < RATE ? 'Too short. Hold the button until you have read it' : 'The microphone is silent')
     else {
+      t.loud += peak / t.total
       this.takes.push(pcm.map((v) => v * Math.min(30, 0.7 / peak)))
       t.step++
       if (t.step < t.total) t.sentence = SENTENCES[t.step]!

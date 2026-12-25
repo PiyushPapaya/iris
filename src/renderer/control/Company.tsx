@@ -26,7 +26,7 @@ export function Company() {
       <h2>Company</h2>
       <Setting name="Ask how it is going" about="About every 20 to 25 minutes, when your hands rest. One sentence from what Guard measured."><Switch label="Check-ins" on={c.checkIns} onChange={(v) => set('company.checkIns', v)} /></Setting>
       <Setting name="Where to go on" about="Asks for one line when a session ends and shows it before the next one, so starting is easier."><Switch label="Where to go on" on={c.askNext} onChange={(v) => set('company.askNext', v)} /></Setting>
-      <Setting name="Sounds" about="Soft with a message, clearer when the screen dims, and once more with a cover. With a phone in your hand it repeats. Never when Iris is unsure.">
+      <Setting name="Sounds" about="Soft with a message, clearer when the screen dims, and once more with a cover. With a phone in your hand it repeats. When Iris is not sure, it asks with one soft sound.">
         <button className="btn" onClick={() => (['nudge', 'dim', 'block'] as const).forEach((n, i) => setTimeout(() => cue(n, c.volume), i * 1300))}>Preview</button>
         <Switch label="Sounds" on={c.sounds} onChange={(v) => set('company.sounds', v)} />
       </Setting>

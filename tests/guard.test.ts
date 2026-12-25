@@ -72,7 +72,7 @@ describe('states', () => {
   })
   it('takes a head bent down for long as a phone, but not while typing or with paper', () => {
     const lap = { headDown: true, eyes: null, idleMs: 60_000 }
-    const go = (places: ('laptop' | 'paper')[], f: Partial<Facts>, s: number) => {
+    const go = (places: ('laptop' | 'paper' | 'tablet')[], f: Partial<Facts>, s: number) => {
       g.start({ goal: 'x', minutes: 50, mode: 'adaptive', places }, now)
       run(s, f)
       return view().reason?.text
@@ -81,7 +81,69 @@ describe('states', () => {
     expect(go(['laptop'], lap, 21)).toMatch(/^Head down for 20 s/)
     expect(go(['laptop'], { ...lap, idleMs: 500 }, 120)).toBeUndefined()
     expect(go(['laptop', 'paper'], lap, 120)).toBeUndefined()
-    expect(go(['laptop'], { ...lap, eyes: 'tablet' }, 120)).toBeUndefined()
+    // Without a tablet in this session there is nothing down there to work on.
+    expect(go(['laptop'], { ...lap, eyes: 'tablet' }, 21)).toMatch(/^Head down for 2/)
+  })
+  describe('looking down where the tablet lies', () => {
+    const down = { headDown: true, eyes: 'tablet', idleMs: 60_000 } as const
+    const go = (mode: GuardMode) => g.start({ goal: 'x', minutes: 50, mode, places: ['laptop', 'tablet'] }, now)
+    it('asks, and takes no answer for a phone', () => {
+      go('hardcore')
+      run(24, down)
+      expect(view().question).toBeNull()
+      run(2, down)
+      expect(view().question?.text).toBe('Tablet or phone?')
+      run(16, down)
+      expect(view()).toMatchObject({ state: 'DRIFTING', reason: { text: 'Looking down, no answer' } })
+      run(30, down)
+      expect(view().strikes).toBeGreaterThan(0)
+    })
+    it('waits longer in a gentle mode', () => {
+      go('nudge')
+      run(55, down)
+      expect(view().question).toBeNull()
+      run(7, down)
+      expect(view().question?.text).toBe('Tablet or phone?')
+    })
+    it('believes the tablet for ten minutes, but still sees a phone', () => {
+      go('hardcore')
+      run(26, down)
+      g.answer('Tablet', now)
+      run(300, down)
+      expect(view().question).toBeNull()
+      expect(view().state).toBe('FOCUSED')
+      run(8, { ...down, eyes: 'phone', phone: true, inHand: true })
+      expect(view().reason?.phone).toBe(true)
+    })
+    it('counts an admitted phone until the head comes up', () => {
+      go('escalate')
+      run(61, down)
+      g.answer('Phone', now)
+      run(8, down)
+      expect(view()).toMatchObject({ reason: { phone: true } })
+      run(5)
+      expect(view().state).toBe('FOCUSED')
+    })
+    it('asks again the next time', () => {
+      go('hardcore')
+      run(45, down)
+      run(10)
+      expect(view().state).toBe('FOCUSED')
+      run(27, down)
+      expect(view().question?.text).toBe('Tablet or phone?')
+    })
+    it('lets the taught habits decide', () => {
+      go('hardcore')
+      run(120, { ...down, habit: 0.05 })
+      expect(view()).toMatchObject({ state: 'FOCUSED', question: null })
+      run(8, { ...down, habit: 0.95 })
+      expect(view()).toMatchObject({ reason: { phone: true } })
+    })
+    it('leaves someone alone who uses the laptop', () => {
+      go('hardcore')
+      run(120, { ...down, idleMs: 500 })
+      expect(view()).toMatchObject({ state: 'FOCUSED', question: null })
+    })
   })
   it('mentions an open distracting tab once and never punishes it', () => {
     start('hardcore')

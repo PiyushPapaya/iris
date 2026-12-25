@@ -41,7 +41,7 @@ async function review(scale) {
         await call('session.closeReport'); await wait(400)
       },
       control: async () => {
-        for (const name of ['Home', 'Guard', 'Air', 'Gaze', 'Lips', 'Settings']) { await control.click(`nav button:has-text("${name}")`); await wait(500); await shot(control, `cc-${name.toLowerCase()}`) }
+        for (const name of ['Home', 'Guard', 'Air', 'Gaze', 'Lips', 'Training', 'Settings']) { await control.click(`nav button:has-text("${name}")`); await wait(500); await shot(control, `cc-${name.toLowerCase()}`) }
         await control.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Open').click()); await wait(400); await shot(control, 'cc-sees')
       },
       practice: async () => { await control.click('nav button:has-text("Air")'); await control.click('button:has-text("Open")'); await wait(700); await shot(control, 'cc-practice'); await control.click('button:has-text("Close")') },
@@ -60,7 +60,7 @@ async function review(scale) {
         await control.click('nav button:has-text("Gaze")'); await wait(500); await shot(control, 'cc-gaze-desk')
       },
       live: async () => { await call('view.open'); const v = await page('vision'); await v.locator('.lv canvas').waitFor(); await sim({ hand: 'palm' }); await wait(900); await shot(v, 'live'); await v.click('text=Record examples'); await wait(500); await shot(v, 'live-recorder'); await sim({ hand: 'none' }) },
-      wheel: async () => { await sim({ hand: 'palm' }); await wait(800); await sim({ hand: 'point' }); await wait(300); await sim({ pinch: 'ring' }); await wait(400); await sim({ handX: 0.86 }); await wait(400); await shot(await page('overlay'), 'overlay-wheel', { x: 0, y: 0, width: 1200, height: 700 }); await sim({ hand: 'none', pinch: 'none' }); await wait(500) },
+      wheel: async () => { await sim({ hand: 'palm' }); await wait(800); await sim({ hand: 'point' }); await wait(300); await sim({ pinch: 'pinky' }); await wait(400); await sim({ handX: 0.86 }); await wait(400); await shot(await page('overlay'), 'overlay-wheel', { x: 0, y: 0, width: 1200, height: 700 }); await sim({ hand: 'none', pinch: 'none' }); await wait(500) },
       setup: async () => { await control.click('nav button:has-text("Settings")'); await control.locator('.set', { hasText: 'Camera, calibration' }).locator('button').click(); for (let i = 0; i < 6; i++) { await wait(500); await shot(control, `setup-${i}`); if (i < 5) await control.locator('button.tall:has-text("Continue"), button.tall:has-text("Skip")').first().click() } }
     }
     for (const [name, step] of Object.entries(steps)) {

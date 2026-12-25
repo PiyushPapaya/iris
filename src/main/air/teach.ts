@@ -1,29 +1,48 @@
 import { handSize, ownHands } from '../../engine/hand'
-import { lesson, signName, type LessonId, type Take } from '../../engine/lesson'
+import { HabitBook, HABITS, HabitSense, isPhone, setHabits, type Habit, type HabitSample } from '../../engine/habits'
+import { HABIT_STEPS, lesson, signName, type LessonId, type Take } from '../../engine/lesson'
 import { cut, MotionBook, motionBook, seen, setMotions, type Motion } from '../../engine/motion'
+import { HABIT_PHONE } from '../../engine/phone'
 import { netPose, ownHand, setOwnHand, type Pose } from '../../engine/nets'
 import { OwnHand, shapeOf, TAUGHT, type HandSample, type Taught } from '../../engine/personal'
 import { runAir } from '../../replay/air'
 import { GESTURE_NAMES } from '../../shared/labels'
 import { defaultSettings, type GestureId, type LipCommand } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
-import type { TeachResult } from '../../shared/state'
+import type { TeachResult, Trained } from '../../shared/state'
 import type { Core } from '../core'
 import type { Store } from '../store'
 
 const WAIT_MS = 1200
+/** The phone has to get into the lap first. */
+const SETTLE_MS = 3000
 const PER_TAKE = 60
 const ENOUGH = 25
 /** `PROMPT-v4.md` asks for 95 % on tries kept aside. */
 const TARGET = 0.95
 export const OWN_LIMIT = 6
 /** The same limits the hand engine acts on. */
-const LIMIT = (s: keyof Pose) => (s === 'index' || s === 'middle' || s === 'ring' ? 0.6 : 0.8)
+const LIMIT = (s: keyof Pose) => (s === 'index' || s === 'middle' || s === 'pinky' ? 0.6 : 0.8)
 
 export const said = (p: Pose): Taught => {
   const top = (Object.keys(p) as (keyof Pose)[]).reduce((a, b) => (p[b] > p[a] ? b : a))
   return p[top] > LIMIT(top) ? top : 'other'
 }
+/** One pose every third of a second, as Guard sees them. */
+const poses = (d: Taken): HabitSample[] => {
+  const s = new HabitSense()
+  let next = 0
+  return d.frames.flatMap((f) => {
+    s.add(f.face && f.face.confidence > 0.5 ? f.face.gaze : null, f.t, null)
+    const x = f.t >= next ? s.pose(f.t) : null
+    if (!x) return []
+    next = f.t + 330
+    return [{ habit: d.take.id as Habit, x: rounded(x) }]
+  })
+}
+/** The most examples that are kept. Newer ones, also from answers, push out older ones of the same kind. */
+const KEEP_POSES = 90
+
 interface Shown { sign: Taught; x: number[]; net: Pose }
 interface Taken { take: Take; frames: VisionFrame[]; cues: number[] }
 
@@ -90,6 +109,31 @@ export class Teacher {
   constructor(private readonly core: Core, private readonly store: Store, private readonly save: () => void = () => {}, private readonly cue: () => void = () => {}) {
     this.useHands(store.hands())
     this.useMotions(store.motions())
+    this.useHabits(store.habits())
+  }
+  private useHabits(all: HabitSample[]): void {
+    setHabits(all.length ? new HabitBook(all) : null)
+    this.core.state.habitsTaught = all.length > 0
+  }
+  private keepHabits(all: HabitSample[]): void {
+    const kept = HABITS.flatMap((h) => all.filter((s) => s.habit === h).slice(-KEEP_POSES))
+    this.store.saveHabits(kept)
+    this.useHabits(kept)
+  }
+  /** Learns from an answer: this is how the head was held. */
+  addHabits(habit: Habit, all: number[][]): void {
+    if (all.length > 0) this.keepHabits([...this.store.habits(), ...all.map((x) => ({ habit, x: rounded(x) }))])
+  }
+  forgetHabits(): void {
+    this.keepHabits([])
+    this.core.changed()
+  }
+  /** Kept whatever comes out, so the next step can start from real numbers. */
+  private log(t: NonNullable<Core['state']['teach']>): void {
+    if (!t.result?.length) return
+    const r: Trained = { kind: t.lesson, at: this.core.now(), kept: t.kept, score: t.result.reduce((n, x) => n + x.after, 0) / t.result.length, results: t.result.map(({ name, before, after, wrong }) => ({ name, before, after, wrong })) }
+    this.store.addTraining(r)
+    this.core.state.trained = [...this.core.state.trained.filter((x) => x.kind !== r.kind), r]
   }
   private useHands(samples: HandSample[]): void {
     setOwnHand(samples.length ? new OwnHand(samples) : null)
@@ -152,10 +196,18 @@ export class Teacher {
     const t = this.core.state.teach
     if (!t || t.phase !== 'recording' || !this.take) return
     const { take, frames, cues } = this.take
-    const ran = this.core.now() - this.from - WAIT_MS
+    const ran = this.core.now() - this.from - (t.lesson === 'habits' ? SETTLE_MS : WAIT_MS)
     if (ran < 0) return
     t.progress = Math.min(1, ran / take.ms)
-    if (f.hands !== undefined) {
+    if (t.lesson === 'habits') {
+      // Who looks into the lap sees no bar. A sound says when it starts and when it is over.
+      if (frames.length === 0 && t.cue === 0) {
+        t.cue = 1
+        this.cue()
+      }
+      if (f.face !== undefined) frames.push(f)
+      if (ran >= take.ms) this.cue()
+    } else if (f.hands !== undefined) {
       if (cues.length < take.cues && ran >= (take.ms / take.cues) * cues.length) {
         cues.push(f.t)
         t.cue = cues.length
@@ -172,6 +224,20 @@ export class Teacher {
     t.phase = 'ready'
     t.progress = 0
     const { take, cues } = taken
+    if (t.lesson === 'habits') {
+      if (poses(taken).length < 10) {
+        t.problem = 'Your face was hardly visible. Look at the display first, press Space, then do it'
+        return
+      }
+      this.done.push(taken)
+      t.step++
+      if (t.step < t.total) return this.show()
+      this.habits(t)
+      this.log(t)
+      t.phase = 'done'
+      this.done = []
+      return
+    }
     const hands = taken.frames.filter((f) => raised(f)).length
     // A movement that could not be found is not an example. A test must stay as it was, good or bad.
     if (take.use !== 'others' && (hands < ENOUGH || (take.use === 'teach' && cues.length > 0 && motions(taken).length < cues.length - 1))) {
@@ -183,6 +249,7 @@ export class Teacher {
     if (t.step < t.total) return this.show()
     if (t.lesson === 'signs') {
       this.signs(t)
+      this.log(t)
       t.phase = 'done'
       this.done = []
       return
@@ -197,12 +264,29 @@ export class Teacher {
       }
       if (round !== this.round) return
       t.kept = kept
+      this.log(t)
       t.phase = 'done'
       this.done = []
       this.core.changed()
     })
   }
   private of = (use: Take['use']) => this.done.filter((d) => d.take.use === use)
+
+  /** Only one question counts: phone or no phone. The second round answers it for the first. */
+  private habits(t: NonNullable<Core['state']['teach']>): void {
+    const first = this.of('teach').flatMap(poses)
+    const second = this.of('test').flatMap(poses)
+    const book = new HabitBook(first)
+    t.result = HABITS.map((h) => {
+      const all = second.filter((s) => s.habit === h)
+      const right = all.filter((s) => { const p = book.phone(s.x); return p !== null && (isPhone(h) ? p >= HABIT_PHONE : p < HABIT_PHONE) }).length
+      return { id: h, name: HABIT_STEPS[h][0], before: null, after: all.length ? right / all.length : 0, wrong: 0 }
+    })
+    const of = (phone: boolean) => t.result!.filter((r) => isPhone(r.id as Habit) === phone).map((r) => r.after)
+    // The lap matters most. Work that is taken for the phone would be worse than asking.
+    t.kept = t.result.find((r) => r.id === 'lap')!.after >= 0.7 && Math.min(...of(false)) >= 0.85
+    if (t.kept) this.keepHabits([...first, ...second])
+  }
 
   private signs(t: NonNullable<Core['state']['teach']>): void {
     const first = this.of('teach').flatMap((d) => thin(shown(d)))
@@ -242,7 +326,7 @@ export class Teacher {
           const mine = events.filter((e) => e.t >= from && e.t < to)
           if (mine.some((e) => e.what === id)) hits++
           // The wheel closes again without doing anything. A click cannot be taken back.
-          if (d.take.id === 'own' && mine.some((e) => ![id, 'engage', 'fist', 'ringPinch', 'scroll'].includes(e.what))) mixed++
+          if (d.take.id === 'own' && mine.some((e) => ![id, 'engage', 'fist', 'pinkyPinch', 'scroll'].includes(e.what))) mixed++
         })
       }
       out.set(id, { share: of ? hits / of : 0, wrong: mixed + free.filter((e) => e.what === id).length })

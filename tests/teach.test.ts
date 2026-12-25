@@ -1,3 +1,4 @@
+import type { HabitSample } from '../src/engine/habits'
 import { afterEach, expect, it } from 'vitest'
 import { AirEngine, handShape, handSize } from '../src/engine/hand'
 import { MotionBook, motionBook, MotionDetector, setMotions, type Motion } from '../src/engine/motion'
@@ -16,15 +17,15 @@ afterEach(() => {
   setMotions(null)
 })
 
-/** A ring pinch as a camera reports it when the ring fingertip is covered: the tip sits far from the thumb. */
+/** A pinch with the little finger as a camera reports it when the fingertip is covered: the tip sits far from the thumb. */
 const covered = (shift = 0): HandPoints => {
-  const p = synthHand({ pose: 'point', pinch: 'ring', x: 0.8 + shift })
+  const p = synthHand({ pose: 'point', pinch: 'pinky', x: 0.8 + shift })
   const s = handSize(p)
-  for (const i of [14, 15, 16]) p[i] = [p[i]![0] + 0.5 * s, p[i]![1] + 0.35 * s, 0]
+  for (const i of [18, 19, 20]) p[i] = [p[i]![0] + 0.5 * s, p[i]![1] + 0.35 * s, 0]
   return p
 }
 const show = (sign: Taught, shift: number): HandPoints =>
-  sign === 'ring' ? covered(shift) : sign === 'other' ? synthHand({ pose: 'palm', x: 0.8 + shift }).map(([x, y, z], i) => [i % 4 === 0 ? x + 0.03 : x, y + (i % 3) * 0.02, z])
+  sign === 'pinky' ? covered(shift) : sign === 'other' ? synthHand({ pose: 'palm', x: 0.8 + shift }).map(([x, y, z], i) => [i % 4 === 0 ? x + 0.03 : x, y + (i % 3) * 0.02, z])
   : synthHand(sign === 'index' || sign === 'middle' ? { pose: 'point', pinch: sign, x: 0.8 + shift } : { pose: sign, x: 0.8 + shift })
 
 function rig() {
@@ -32,8 +33,9 @@ function rig() {
   let saved: HandSample[] = []
   let moves: Motion[] = []
   const settings = defaultSettings()
-  const core = { settings, state: { teach: null, handTaught: false }, now: () => t, changed: () => {} } as unknown as Core
-  const teacher = new Teacher(core, { hands: () => saved, saveHands: (h: HandSample[]) => (saved = h), motions: () => moves, saveMotions: (m: Motion[]) => (moves = m) } as unknown as Store)
+  const core = { settings, state: { teach: null, handTaught: false, habitsTaught: false, trained: [] }, now: () => t, changed: () => {} } as unknown as Core
+  let poses: HabitSample[] = []
+  const teacher = new Teacher(core, { hands: () => saved, saveHands: (h: HandSample[]) => (saved = h), motions: () => moves, habits: () => poses, saveHabits: (h: HabitSample[]) => (poses = h), addTraining: () => {}, saveMotions: (m: Motion[]) => (moves = m) } as unknown as Store)
   const take = (points: (i: number) => HandPoints | null) => {
     teacher.record()
     for (let i = 0; i < 165 && core.state.teach?.phase === 'recording'; i++) {
@@ -57,13 +59,13 @@ function rig() {
 }
 
 it('learns a sign the network cannot read, and measures it on a second round', () => {
-  expect(said(netPose(covered(), handSize(covered())))).not.toBe('ring')
+  expect(said(netPose(covered(), handSize(covered())))).not.toBe('pinky')
   const r = rig()
   r.teacher.open()
   for (let n = 0; n < TAUGHT.length * 2; n++) r.take((i) => show(TAUGHT[n % TAUGHT.length]!, (i % 20) * 0.002))
   const t = r.core.state.teach!
   expect(t.phase).toBe('done')
-  expect(t.result!.find((x) => x.id === 'ring')).toMatchObject({ before: 0, after: 1 })
+  expect(t.result!.find((x) => x.id === 'pinky')).toMatchObject({ before: 0, after: 1 })
   expect(t.kept).toBe(true)
   expect(r.saved().length).toBeGreaterThan(TAUGHT.length * 100)
   // And the hand engine opens the wheel with it, although the fingertips never meet in the picture.
@@ -174,10 +176,10 @@ it('measures every gesture and switches off what misses its target', async () =>
         return synthHand({ pose: 'palm', x: 0.8 + w[0] * u * 0.45, y: 0.55 + w[1] * u * 0.4 })
       }
       const on = at > 400 && at < 800
-      if (id.id === 'index' || id.id === 'middle' || id.id === 'ring') return synthHand({ pose: 'point', pinch: id.id, x: 0.8 + Math.sin(at / 300) * 0.1 })
+      if (id.id === 'index' || id.id === 'middle' || id.id === 'pinky') return synthHand({ pose: 'point', pinch: id.id, x: 0.8 + Math.sin(at / 300) * 0.1 })
       if (id.id === 'scroll') return synthHand({ pose: on ? 'two' : 'palm' })
       if (id.id === 'others') return idle(0, at)
-      const pinch = ({ pinch: 'index', middlePinch: 'middle', ringPinch: 'ring' } as const)[id.id as 'pinch']
+      const pinch = ({ pinch: 'index', middlePinch: 'middle', pinkyPinch: 'pinky' } as const)[id.id as 'pinch']
       return synthHand(pinch && on ? { pose: 'point', pinch } : { pose: 'point' })
     })
   }
@@ -187,7 +189,7 @@ it('measures every gesture and switches off what misses its target', async () =>
   expect(t.phase).toBe('done')
   const of = (id: string) => t.result!.find((x) => x.id === id)
   expect(of('pinch')).toMatchObject({ after: 1, wrong: 0 })
-  expect(of('ringPinch')).toMatchObject({ after: 1 })
+  expect(of('pinkyPinch')).toMatchObject({ after: 1 })
   expect(of('fist')).toMatchObject({ after: 0 })
   expect(r.core.settings.air.unsure).toContain('fist')
   expect(r.core.settings.air.unsure).not.toContain('pinch')

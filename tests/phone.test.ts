@@ -6,7 +6,7 @@ import { GuardEngine, type Facts } from '../src/main/guard/engine'
 import type { VisionFrame } from '../src/shared/signals'
 import { defaultSettings, type Place } from '../src/shared/settings'
 
-const none: PhoneSigns = { phone: false, phoneLike: false, inHand: null, headDown: false, thumb: false }
+const none: PhoneSigns = { phone: false, phoneLike: false, inHand: null, headDown: false, thumb: false, habit: null }
 const quiet: PhoneContext = { eyes: null, idleMs: 60_000, screenStillMs: 0, paper: false }
 
 describe('the phone score', () => {

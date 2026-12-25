@@ -11,6 +11,7 @@ import { displayId } from '../gaze/controller'
 import { displayAt } from '../win32/coords'
 import { isProtected } from '../win32/windows'
 import { GuardEngine, videoKey, type Facts, type SessionStart } from './engine'
+import type { Habit } from '../../engine/habits'
 import { ANSWERS, checkSentence, COMPANION, companionPrompt, fixedSentence, isMoment, parseTitle, REPLIES, TITLE, titlePrompt } from './companion'
 import { describe, type Hints } from './activity'
 import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
@@ -44,6 +45,10 @@ export class GuardController {
   /** Bumped when a session starts or ends, so late verdicts are dropped. */
   private epoch = 0
   report: SessionRecord | null = null
+
+  /** Told when Iris asks about the phone, and what the answer was. Null means that nothing can be learned from it. */
+  phoneAsked: { asked(): void; answered(h: Habit | null): void } = { asked: () => {}, answered: () => {} }
+  private askedAt: string | null = null
 
   constructor(
     private readonly core: Core,
@@ -90,6 +95,9 @@ export class GuardController {
 
   publish(): void {
     const v = this.engine.view(this.core.now(), this.activity)
+    const asked = v?.question?.kind === 'phone' ? v.question.text : null
+    if (asked !== null && asked !== this.askedAt) this.phoneAsked.asked()
+    this.askedAt = asked
     this.core.state.session = v && { ...v, back: this.lastWork?.label ?? null }
     this.core.state.report = this.report
     this.core.changed()
@@ -137,7 +145,7 @@ export class GuardController {
         onGoal: corrected || unjudged || this.assessor.onGoal(front),
         eyes: trust && live.face !== null && core.state.gaze.calibrated ? live.zone : null,
         face: trust ? live.face : null,
-        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb,
+        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, habit: trust ? live.habit : null,
         headDown: trust ? live.headDown : null,
         tabs: core.settings.guard.readTabs ? this.tabs.distracting(this.rules, this.engine.subject, now) : [],
         camera: blocked ? 'blocked' : trust ? 'ok' : 'unknown',
@@ -333,6 +341,8 @@ export class GuardController {
 
   answer(choice: string): void {
     const r = this.engine.answer(choice, this.core.now())
+    // An answer about the phone is an example of how the head was held when Iris asked.
+    if (r?.question.kind === 'phone') this.phoneAsked.answered(choice === 'Yes' || choice === 'Phone' ? 'lap' : choice === 'Tablet' ? 'tablet' : null)
     const w = this.core.front
     if (r?.question.kind === 'checkin' && !(choice === 'Need a break' && this.engine.takeBreak())) this.core.hint(REPLIES[choice]!)
     if (r?.question.kind === 'tabs' && choice === 'Put it away') this.putAway()

@@ -10,10 +10,10 @@ def mean(a):
 out={}
 for n,g in dict(palm='palm',fist='fist',two='two_up',point='one').items():
     a=x[y==g]
-    if n=='point':a=a[(gap(a,8)>.6)&(gap(a,12)>.52)&(gap(a,16)>.52)]
+    if n=='point':a=a[(gap(a,8)>.6)&(gap(a,12)>.52)&(gap(a,20)>.52)]
     if n=='two':a=a[gap(a,8)>.6]
     print(n,len(a));out[n]=mean(a)
 out['index']=mean(x[y=='ok'])
-for f,n in((1,'middle'),(2,'ring')):out[n]=mean(synth(x,y,4000,f))
-for n,a in out.items():print(n,[round(float(np.linalg.norm(a[4]-a[t])),2) for t in(8,12,16)])
+for f,n in((1,'middle'),(2,'pinky')):out[n]=mean(synth(x,y,4000,f))
+for n,a in out.items():print(n,[round(float(np.linalg.norm(a[4]-a[t])),2) for t in(8,12,20)])
 json.dump({n:[[round(float(v),3) for v in q] for q in a] for n,a in out.items()},open(HERE+'/../../src/engine/hands.json','w'),separators=(',',':'))

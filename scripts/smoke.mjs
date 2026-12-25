@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|gaze|displays|lips|dictation|voice|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|lap|gaze|displays|lips|dictation|voice|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -104,7 +104,7 @@ const parts = {
     await t.control.locator('h1', { hasText: 'Relaxed hand' }).waitFor()
     ok('hand control rests while teaching', await until(async () => !(await t.state()).air.engaged))
     if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'teach.png') })
-    const signs = ['none', 'palm', 'fist', 'two', 'point', 'index', 'middle', 'ring']
+    const signs = ['none', 'palm', 'fist', 'two', 'point', 'index', 'middle', 'pinky']
     await t.sim({ hand: 'none' })
     await t.control.keyboard.press('Space')
     ok('a missing hand is noticed', await until(async () => (await t.state()).teach?.problem, 9000))
@@ -183,6 +183,40 @@ const parts = {
     await t.sim({ gazeY: 0.5, idle: false })
     ok('and forgiven when the head comes up', await until(async () => (await session()).state === 'FOCUSED'), [await session(), (await t.state()).air])
   },
+  async lap(t) {
+    // The lap lies further down than the tablet, and the simulated tablet is far to the left.
+    const place = { screen: [0.5, 0.4], keys: [0.5, 1.1], tablet: [-0.8, 0.9], think: [0.9, -0.5], lap: [0.4, 2.2], aside: [1.7, 0.9] }
+    const look = (h, idle = true) => t.sim({ gazeX: place[h][0], gazeY: place[h][1], idle })
+    const session = async () => (await t.state()).session
+    const start = () => t.call('session.start', { goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'hardcore', places: ['laptop', 'tablet'] })
+    await start()
+    await until(async () => (await session())?.state === 'FOCUSED')
+    await look('lap')
+    await wait(800)
+    await t.run('skip:27')
+    ok('a tablet in the session is no excuse for looking into the lap', await until(async () => (await session()).reason?.text.startsWith('Head down')), await session())
+    await t.call('session.end', { phrase: 'I am choosing to stop' })
+    await t.control.click('nav button:has-text("Training")')
+    await look('screen', false)
+    await t.control.locator('.set', { hasText: 'Head and phone' }).locator('button:has-text("Start")').click()
+    const teach = async () => (await t.state()).teach
+    await until(async () => (await teach()) !== null)
+    const order = Object.keys(place)
+    for (let n = 0; n < 12; n++) {
+      if (!await until(async () => { const s = await teach(); return s.phase === 'ready' && s.step === n }, 20_000)) break
+      await look(order[n % 6])
+      await t.call('air.teach', 'record')
+      // The start and the end of each step are only time. In between there are enough faces to learn from.
+      await t.run('skip:3')
+      await wait(4500)
+      await t.run('skip:7')
+    }
+    await until(async () => (await teach()).phase === 'done', 20_000)
+    const done = await teach()
+    ok('the head training tells the lap from the tablet', done.kept === true, done)
+    await t.call('air.teach', 'close')
+    ok('and the page shows how well', await until(async () => /Last time \d+ % right/.test(await t.control.locator('.set', { hasText: 'Head and phone' }).innerText())))
+  },
   async displays(t) {
     const s = await t.state()
     ok('two displays are calibrated', s.gaze.surfaces.length === 2 && s.gaze.surfaces.every((x) => x.errorCm !== null), s.gaze)
@@ -219,6 +253,15 @@ const parts = {
     // The key closes the page it is pressed on.
     await (await t.page('calibration')).keyboard.press('Space').catch(() => {})
     ok('and it closes', await until(async () => (await t.state()).calibration === null))
+    // From here on the eyes are known to be on the tablet, but not what lies there.
+    const session = async () => (await t.state()).session
+    await t.call('session.start', { goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'hardcore', places: ['laptop', 'tablet'] })
+    await t.sim({ gazeX: -0.8, gazeY: 0.9, idle: true })
+    await wait(1500)
+    await t.run('skip:27')
+    ok('a long look at the tablet is asked about', await until(async () => (await session()).question?.text === 'Tablet or phone?'), await session())
+    await t.run('skip:16')
+    ok('no answer counts as a phone', await until(async () => (await session()).reason?.text === 'Looking down, no answer'), await session())
   },
   async dictation(t) {
     await t.set('features.lips', true)
@@ -318,7 +361,8 @@ const parts = {
     const soon = new Date(day.getTime() + 60_000)
     if (soon.getDate() === day.getDate()) {
       await t.set('company.times', [{ id: 'a', days: [soon.getDay()], time: soon.toTimeString().slice(0, 5), goal: 'Analysis 1, sheet 8', minutes: 50 }])
-      await t.run('skip:61')
+      // Just past it: the reminder only stays for a minute.
+      await t.run(`skip:${Math.ceil((soon.setSeconds(0, 0) - Date.now()) / 1000) + 2}`)
       const pill = await t.page('pill')
       ok('a study time reminds', await until(() => pill.evaluate(() => document.querySelector('.pill').dataset.view === 'remind')))
       ok('and starts nothing by itself', (await session()) === null)

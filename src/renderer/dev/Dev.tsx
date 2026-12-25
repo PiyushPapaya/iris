@@ -38,7 +38,7 @@ export function Dev() {
       </Group>
       <Group name="Air">
         <Line name="hand">{pick('hand', ['none', 'palm', 'point', 'two', 'fist'])}</Line>
-        <Line name="pinch">{pick('pinch', ['none', 'index', 'middle', 'ring'])}</Line>
+        <Line name="pinch">{pick('pinch', ['none', 'index', 'middle', 'pinky'])}</Line>
         {slide('handX', 0.2, 1.4)}{slide('handY', 0.2, 1)}
         <Buttons names={['click', 'doubleClick', 'drag', 'rightClick', 'scroll', 'swipe', 'wheel', 'zoom', 'dropHand']} />
       </Group>

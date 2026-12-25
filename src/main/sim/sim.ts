@@ -11,7 +11,7 @@ import type { DisplayMap } from '../win32/coords'
 /** Scripted signals for a machine without a usable camera. They enter where the real ones do. */
 export interface SimInput {
   hand: 'none' | HandPose['pose']
-  pinch: 'none' | 'index' | 'middle' | 'ring'
+  pinch: 'none' | 'index' | 'middle' | 'pinky'
   handX: number
   handY: number
   second: boolean
@@ -172,7 +172,7 @@ export class Simulator implements ScreenJudge {
       scroll: [...engage, [100, { hand: 'two' }], ...this.glide({ handY: 0.7 }, { handY: 0.45 }, 600), [900, point]],
       swipe: [...engage, [900, { hand: 'palm', handX: 1.2 }], ...this.glide({ handX: 1.2 }, { handX: 0.8 }, 260), [400, {}], [200, point]],
       swipeUp: [...engage, [900, { hand: 'palm', handY: 0.7 }], ...this.glide({ handY: 0.7 }, { handY: 0.35 }, 260), [400, {}], [200, point]],
-      wheel: [...engage, [200, { pinch: 'ring' }], ...this.glide({ handX: 0.8 }, { handX: 0.88 }, 500), [900, {}], [300, { pinch: 'none' }]],
+      wheel: [...engage, [200, { pinch: 'pinky' }], ...this.glide({ handX: 0.8 }, { handX: 0.88 }, 500), [900, {}], [300, { pinch: 'none' }]],
       zoom: [...engage, [200, { second: true, secondX: 1.1 }], [200, { pinch: 'index' }], ...this.glide({ secondX: 1.1 }, { secondX: 1.4 }, 700), [300, { pinch: 'none' }], [100, { second: false }]],
       dropHand: [...engage, [500, { pinch: 'index' }], [100, { hand: 'none', pinch: 'none' }]],
       lookAside: [...this.glide({ gazeX: 0.3 }, { gazeX: 0.78 }, 300), [1500, {}]],

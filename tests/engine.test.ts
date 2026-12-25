@@ -172,9 +172,9 @@ describe('air control', () => {
     expect(r.log).toEqual([])
     expect(r.air.state.frozen).toBe(true)
   })
-  it('opens the wheel with the ring finger and runs the chosen action', () => {
+  it('opens the wheel with the little finger and runs the chosen action', () => {
     const r = new Rig().engage()
-    r.hand({ pose: 'point' }, 3).hand({ pose: 'point', pinch: 'ring' }, 3).hand({ pose: 'point', pinch: 'ring' }, 10, (i) => ({ y: 0.6 - i * 0.01 })).hand({ pose: 'point', y: 0.5 }, 3)
+    r.hand({ pose: 'point' }, 3).hand({ pose: 'point', pinch: 'pinky' }, 3).hand({ pose: 'point', pinch: 'pinky' }, 10, (i) => ({ y: 0.6 - i * 0.01 })).hand({ pose: 'point', y: 0.5 }, 3)
     expect(r.types()).toEqual(['wheelOpen', 'wheelMove', 'wheelRun'])
     expect(r.log.find((e) => e.type === 'wheelRun')).toEqual({ type: 'wheelRun', index: 0 })
     expect(wheelIndex({ x: 1, y: 0.4 })).toBe(2)

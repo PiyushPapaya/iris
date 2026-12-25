@@ -8,7 +8,7 @@ import { pillKind } from '../shared/pill'
 import { migrateSettings, type Action, type Settings } from '../shared/settings'
 import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
-import type { BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
+import type { Trained, BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
 import { runAction, type IrisFn } from './actions'
 import { AirController } from './air/controller'
 import { OWN_LIMIT, Teacher } from './air/teach'
@@ -35,13 +35,15 @@ import { SpeechHost } from './speech/host'
 import { Store } from './store'
 import { Tabs } from './tabs/controller'
 import { pillBounds, WindowFactory } from './ui/windows'
-import { applyFrame, VisionController } from './vision/controller'
+import { applyFrame, sense, VisionController } from './vision/controller'
 import { realActuator, RecordingActuator, type Actuator } from './win32/actuator'
 import { rectToDip, type DisplayMap } from './win32/coords'
 import { watchPhysical } from './win32/physical'
 import { exclusiveFullscreen, frameOf, idleMs, isProtected, keyDown, listWindows, pixelsPerCm } from './win32/windows'
 
 const argv = process.argv
+/** Newer results stand further back in the list. */
+const lastOfEach = (all: Trained[]): Trained[] => [...new Map(all.map((t) => [t.kind, t])).values()]
 const SIM = argv.includes('--sim') || process.env['IRIS_SIM'] === '1'
 /** Lets design reviews take screenshots of Iris. Never on by default. */
 const CAPTURE_ALLOWED = argv.includes('--allow-capture') || process.env['IRIS_ALLOW_CAPTURE'] === '1'
@@ -101,7 +103,7 @@ function main(): void {
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
-    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, speechTest: null, thoughts: store.thoughts(),
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, habitsTaught: false, trained: lastOfEach(store.trainings()), speechTest: null, thoughts: store.thoughts(),
     gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
@@ -263,6 +265,13 @@ function main(): void {
     saveSettings()
     air.sync()
   }, () => sendTo(control, 'cue', { name: 'cue' }))
+  guard.phoneAsked = {
+    asked: () => sense.habits.mark(),
+    answered: (h) => {
+      const poses = sense.habits.take()
+      if (h) teacher.addHabits(h, poses)
+    }
+  }
   const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), densityOf, (d) => {
     if (d && calibration && !calibration.isDestroyed() && calibrationAt === d.id) return
     calibration?.destroy()
@@ -329,7 +338,14 @@ function main(): void {
     const host = new SpeechHost(() => speechModel(m.id))
     const language = settings.dictation.language === 'en' ? 'en' : 'de'
     return { id: m.id, label: m.label, asr: host, languages: [language] }
-  }), ({ room, results }) => store.addSpeechTest({ at: Date.now(), room, results }))
+  }), ({ room, results, wrong, loud }) => {
+    // The sentences are Iris's own, so what was written instead may be kept. It shows which words go wrong.
+    store.addSpeechTest({ at: Date.now(), room, loud, results, wrong })
+    const share = results.map((r) => 1 - r.corrected / r.words)
+    const r: Trained = { kind: 'speech', at: Date.now(), kept: true, score: Math.max(0, ...share), results: results.map((x, i) => ({ name: x.label, before: null, after: Math.max(0, share[i]!), wrong: 0 })) }
+    store.addTraining(r)
+    state.trained = [...state.trained.filter((x) => x.kind !== 'speech'), r]
+  })
   const speech: SpeechController = new SpeechController(core, store, speechHost, mic, () => installed(chosenSpeech()), (a) => run(a, gaze.lookedAt), {
     targets: () => voiceTargets(),
     run: (u) => {
@@ -836,7 +852,7 @@ function main(): void {
       syncAll()
     },
     'air.teach': (c) => {
-      const opens = c === 'signs' || c === 'motion'
+      const opens = c === 'signs' || c === 'motion' || c === 'habits'
       if (opens && state.recorder) return core.hint('Close the recorder first')
       if (state.paused && (opens || c === 'record')) return core.hint('Iris is paused')
       if (opens) teacher.open(c)

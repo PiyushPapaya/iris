@@ -18,7 +18,7 @@ export const GESTURE_NAMES: Record<GestureId, [name: string, how: string]> = {
   swipeUp: ['Swipe up', 'Move your open hand quickly up.'],
   swipeDown: ['Swipe down', 'Move your open hand quickly down.'],
   fist: ['Fist', 'Close your open hand and hold it, move it to an action, then open it.'],
-  ringPinch: ['Ring pinch', 'Hold thumb and ring finger together, then point at an action.'],
+  pinkyPinch: ['Little finger pinch', 'Hold thumb and little finger together, then point at an action.'],
   twoHandZoom: ['Two hands', 'Pinch with both hands and pull them apart.']
 }
 export const ACTION_NAMES: Record<GestureAction, string> = {

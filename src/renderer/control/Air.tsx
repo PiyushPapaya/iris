@@ -23,7 +23,7 @@ export function Air({ go: _ }: PageProps) {
       <header><h1>Air Control</h1><p>Move the cursor with your hand. Raise your hand and make a sign; Iris reacts at once. Lower it to stop. Your mouse always wins.</p></header>
       <Setting name="Air Control" about="Uses the camera while it is on."><Switch label="Air Control" on={s.settings.features.air} onChange={(v) => set('features.air', v)} /></Setting>
       <Setting name="Practice" about="Try every gesture. Nothing on your desktop reacts."><button className="btn" onClick={() => setPractice(true)}>Open</button></Setting>
-      <Setting name="Teach my hand" about={s.handTaught ? 'Iris knows your signs. Teach them again when the camera or the light has changed.' : 'Show each sign twice, about two minutes. Helps most when ring finger or fist are not recognized.'}>
+      <Setting name="Teach my hand" about={s.handTaught ? 'Iris knows your signs. Teach them again when the camera or the light has changed.' : 'Show each sign twice, about two minutes. Helps with every sign, most with pinches.'}>
         {s.handTaught && <button className="link" onClick={() => void call('air.teach', 'forget')}>Forget</button>}
         <button className="btn" onClick={() => void call('air.teach', 'signs')}>{s.handTaught ? 'Again' : 'Start'}</button>
       </Setting>
@@ -55,11 +55,12 @@ const pct = (v: number) => `${Math.round(v * 100)} %`
 const RESULT = {
   signs: ['Iris learned your hand', 'How often each sign was read right in your second round, before and now.', 'Nothing changed', 'Your examples did not read your hand better than before, so they were not kept.'],
   motion: ['Iris learned your movements', 'How often each gesture was read right, before and now. What stays below 95 % or fired for nothing is off.', 'Measured, but nothing learned', 'Your examples did not help, so they were not kept. What stays below 95 % or fired for nothing is off.'],
+  habits: ['Iris knows how you look at your phone', 'How often the second round was read right as phone or no phone. Guard uses it from now on.', 'Phone and work look too much alike', 'Nothing was kept. Guard asks instead when you look down for long. Move the tablet further to the side, or hold the phone as you really do, and try again.'],
   own: ['Iris knows your gesture', 'It was read right often enough and never fired for nothing.', 'Not clear enough', 'It was missed too often, or it fired when you did something else. Try one that looks less like other movements.']
 } as const
 
 /** The user shows signs or movements. One part teaches, the other one measures. */
-function Teach() {
+export function Teach() {
   const s = useUi()
   const t = s.teach!
   const recording = t.phase === 'recording'
@@ -92,7 +93,7 @@ function Teach() {
     <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
       <h1>{working ? 'Measuring' : t.title}</h1>
       <p className="dim" style={{ marginTop: 8, minHeight: 60, maxWidth: 440 }} role="status">
-        {working ? 'Iris runs everything you showed through the hand engine, without and with what it learned. A few seconds.' : s.camera !== 'on' ? 'Waiting for the camera.' : recording ? (t.cues === 0 ? t.lesson === 'signs' ? 'Hold the sign. Turn and move your hand slowly.' : t.how : t.cue === 0 ? 'Get ready.' : `Now, ${t.cue} of ${t.cues}`) : t.problem ?? `${t.how} Then press Space with your other hand.`}
+        {working ? 'Iris runs everything you showed through the hand engine, without and with what it learned. A few seconds.' : s.camera !== 'on' ? 'Waiting for the camera.' : recording ? (t.cues === 0 ? t.lesson === 'signs' ? 'Hold the sign. Turn and move your hand slowly.' : t.how : t.cue === 0 ? 'Get ready.' : `Now, ${t.cue} of ${t.cues}`) : t.problem ?? `${t.how} Then press Space${t.lesson === 'habits' ? ' and do it until the bar is full' : ' with your other hand'}.`}
       </p>
       <progress aria-label="Recorded" value={t.progress} style={{ width: 280, marginTop: 24 }} />
       <div className="row" style={{ marginTop: 24 }}>

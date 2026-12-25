@@ -7,8 +7,14 @@ const LOUD: Record<string, SoundName> = { nudge: 'nudge', dim: 'dim', block: 'bl
 export class SoundPlan {
   private step = 'none'
   private at = 0
+  private asked: string | null = null
 
   next(v: SessionView | null, now: number): SoundName | null {
+    // Who looks down does not see a question. It is asked with one soft sound.
+    const asked = v?.question?.kind === 'phone' ? v.question.text : null
+    const fresh = asked !== null && asked !== this.asked
+    this.asked = asked
+    if (fresh) return 'nudge'
     const step = v?.phase === 'running' && v.activity.sure >= 0.7 ? v.step : 'none'
     const before = this.step
     this.step = step

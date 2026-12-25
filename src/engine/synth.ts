@@ -5,7 +5,7 @@ import raw from './hands.json' with { type: 'json' }
 
 export interface HandPose {
   pose: 'palm' | 'point' | 'fist' | 'two'
-  pinch?: 'index' | 'middle' | 'ring'
+  pinch?: 'index' | 'middle' | 'pinky'
   /** Thumb to finger distance in hand sizes while pinching. */
   gap?: number
   /** Position of the knuckles, in units of the image height. */
@@ -23,7 +23,7 @@ export function synthHand(h: HandPose): HandPoints {
   const pts = HANDS[h.pinch ?? h.pose].map((p): [number, number] => [...p])
   if (h.pinch) {
     // The thumb closes the wanted gap or leaves it open.
-    const tip = pts[{ index: 8, middle: 12, ring: 16 }[h.pinch]]!
+    const tip = pts[{ index: 8, middle: 12, pinky: 20 }[h.pinch]]!
     const [x, y] = [pts[4]![0] - tip[0], pts[4]![1] - tip[1]]
     const k = (h.gap ?? 0.18) / Math.hypot(x, y)
     pts[4] = [tip[0] + x * k, tip[1] + y * k]

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 4
+export const SETTINGS_VERSION = 5
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -45,7 +45,7 @@ export type Action = z.infer<typeof actionSchema>
 export const commandSchema = z.object({ id: z.string(), label: z.string().min(1).max(40), action: actionSchema })
 export type LipCommand = z.infer<typeof commandSchema>
 
-export const GESTURES = ['pinch', 'middlePinch', 'scroll', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'fist', 'ringPinch', 'twoHandZoom'] as const
+export const GESTURES = ['pinch', 'middlePinch', 'scroll', 'swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown', 'fist', 'pinkyPinch', 'twoHandZoom'] as const
 export type GestureId = (typeof GESTURES)[number]
 export const GESTURE_ACTIONS = ['click', 'rightClick', 'middleClick', 'scroll', 'previousApp', 'nextApp', 'back', 'forward', 'pageUp', 'pageDown', 'taskView', 'showDesktop', 'freeze', 'wheel', 'zoom', 'none'] as const
 export type GestureAction = (typeof GESTURE_ACTIONS)[number]
@@ -60,7 +60,7 @@ export const ALLOWED_ACTIONS: Record<GestureId, readonly GestureAction[]> = {
   swipeUp: ['pageDown', 'pageUp', 'taskView', 'showDesktop', 'none'],
   swipeDown: ['pageUp', 'pageDown', 'taskView', 'showDesktop', 'none'],
   fist: ['wheel', 'freeze', 'none'],
-  ringPinch: ['wheel', 'click', 'rightClick', 'middleClick', 'none'],
+  pinkyPinch: ['wheel', 'click', 'rightClick', 'middleClick', 'none'],
   twoHandZoom: ['zoom', 'none']
 }
 
@@ -209,7 +209,7 @@ export const settingsSchema = z.object({
       swipeUp: z.enum(GESTURE_ACTIONS).default('pageDown'),
       swipeDown: z.enum(GESTURE_ACTIONS).default('pageUp'),
       fist: z.enum(GESTURE_ACTIONS).default('wheel'),
-      ringPinch: z.enum(GESTURE_ACTIONS).default('wheel'),
+      pinkyPinch: z.enum(GESTURE_ACTIONS).default('wheel'),
       twoHandZoom: z.enum(GESTURE_ACTIONS).default('zoom')
     }).prefault({}),
     wheel: z.array(commandSchema).length(6).default(DEFAULT_WHEEL),
@@ -273,6 +273,14 @@ const steps: Record<number, (s: Json) => Json> = {
     const guard = isObject(s['guard']) ? s['guard'] : {}
     const t = isObject(guard['thresholds']) ? guard['thresholds'] : {}
     return t['phone'] === 4 ? { ...s, guard: { ...guard, thresholds: { ...t, phone: 2 } } } : s
+  },
+  // 4: the camera cannot see the ring finger well enough. The little finger took its place.
+  4: (s) => {
+    const air = isObject(s['air']) ? s['air'] : {}
+    const mapping = isObject(air['mapping']) ? air['mapping'] : {}
+    const { ringPinch, ...rest } = mapping
+    const unsure = Array.isArray(air['unsure']) ? { unsure: air['unsure'].map((x) => (x === 'ringPinch' ? 'pinkyPinch' : (x as unknown))) } : {}
+    return { ...s, air: { ...air, ...unsure, mapping: ringPinch === undefined ? rest : { ...rest, pinkyPinch: ringPinch } } }
   }
 }
 
