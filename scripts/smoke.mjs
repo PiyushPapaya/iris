@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|posture|gaze|displays|lips|dictation|guard|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|teachPause|posture|gaze|displays|lips|dictation|guard|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -119,7 +119,10 @@ const parts = {
     if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'teach-done.png') })
     await t.control.click('text=Done')
     ok('and the page returns', await until(async () => (await t.state()).teach === null))
+  },
+  async teachPause(t) {
     await t.call('air.teach', 'open')
+    ok('teaching opens', (await t.state()).teach !== null)
     await t.call('pause.toggle')
     ok('pausing ends the teaching', (await t.state()).teach === null)
     await t.call('air.teach', 'open')
