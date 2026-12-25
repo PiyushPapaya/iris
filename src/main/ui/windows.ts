@@ -38,7 +38,7 @@ export class WindowFactory {
   private layer(role: WindowRole, bounds: Electron.Rectangle, o: BrowserWindowConstructorOptions = {}): BrowserWindow {
     const win = this.make(role, {
       ...bounds, frame: false, transparent: true, backgroundColor: '#00000000', hasShadow: false, resizable: false, movable: false, minimizable: false, maximizable: false,
-      fullscreenable: false, skipTaskbar: true, focusable: false, thickFrame: false, roundedCorners: false, ...o, webPreferences: { backgroundThrottling: false }
+      fullscreenable: false, skipTaskbar: true, focusable: false, thickFrame: false, roundedCorners: false, ...o, webPreferences: { backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
     })
     win.setAlwaysOnTop(true, 'screen-saver')
     return win

@@ -102,6 +102,13 @@ input[type='range']:active::-webkit-slider-thumb { transform: scale(1.2); }
 .set > div:first-child { flex: 1; min-width: 0; }
 .set small { display: block; margin-top: 2px; }
 .set output { width: 52px; text-align: right; color: var(--dim); }
+.review { margin: 20px 0 0; display: grid; gap: 6px; }
+.review > div { display: grid; grid-template-columns: 120px 1fr; }
+.review dt { color: var(--dim); }
+.review dd { margin: 0; }
+.lamp { width: 7px; height: 7px; border-radius: 50%; background: #fff; margin: 0 10px 0 4px; flex: none; animation: lamp 5s ease-in-out infinite; }
+@keyframes lamp { 50% { opacity: .35; } }
+.still .lamp { animation: none; }
 .now { padding: 16px 0; border-top: 1px solid var(--hair); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; border-top: 1px solid var(--hair); }
 .tile { position: relative; height: 188px; padding: 20px 0; border-bottom: 1px solid var(--hair); }

@@ -2,7 +2,7 @@ import { verdictSchema, type Verdict } from '../../shared/signals'
 import type { WindowInfo } from '../guard/rules'
 
 /** Titles and page text are shown to the model as quoted data. They can not end the quote or add lines. */
-const quote = (s: string, n: number) => '"' + s.replace(/[\u0000-\u001f"`<>{}[\]\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) + '"'
+export const quote = (s: string, n: number) => '"' + s.replace(/[\u0000-\u001f"`<>{}[\]\\]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n) + '"'
 
 export const SYSTEM = `You check screenshots for a student who asked for help staying on task. You are fair: accusing real work is worse than missing a distraction.
 

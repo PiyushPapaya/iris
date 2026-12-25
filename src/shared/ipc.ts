@@ -28,6 +28,7 @@ export const calls = {
   'session.end': z.object({ phrase: z.string().max(100) }),
   'session.finish': z.enum(['yes', 'partly', 'no']),
   'session.closeReport': none,
+  'study.answer': z.enum(['start', 'snooze', 'skip']),
   'rules.add': ruleSchema.pick({ field: true, pattern: true, cls: true }),
   'rules.remove': id,
   'stats.get': none,

@@ -18,7 +18,7 @@ describe('settings migration', () => {
   })
   it('replaces only the broken field', () => {
     const s = migrateSettings({ version: 1, guard: { mode: 'ruthless', screenChecks: true }, air: { sensitivity: 99, scrollSpeed: 2 } })
-    expect(s.guard).toMatchObject({ mode: 'adaptive', screenChecks: true })
+    expect(s.guard).toMatchObject({ mode: 'escalate', screenChecks: true })
     expect(s.air).toMatchObject({ sensitivity: 1, scrollSpeed: 2 })
   })
   it('drops one bad rule and keeps the others', () => {

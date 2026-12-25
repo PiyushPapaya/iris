@@ -16,6 +16,8 @@ import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
 import { focusedToday, GuardController } from './guard/controller'
+import { Schedule } from './guard/schedule'
+import { SoundPlan } from './guard/sounds'
 import { captureScreens } from './judge/capture'
 import { LocalJudge } from './judge/judge'
 import { ModelHost } from './models/host'
@@ -100,7 +102,7 @@ function main(): void {
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
-    session: null, report: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, recorder: null, hotkeyProblems: [], hint: null
+    session: null, report: null, reminder: null, today: { focused: focusedToday(store.sessions(), Date.now()) }, bridge: { connected: false }, recorder: null, hotkeyProblems: [], hint: null
   }
   const core: Core = {
     settings, state, live: emptyLive(), actuator, displays, windows: [], front: null, lastPhysical: 0, lastKey: 0,
@@ -455,9 +457,18 @@ function main(): void {
     if (vision.viewing) observer.frame(f, Date.now(), air.view)
   }
 
+  const sounds = new SoundPlan()
+  const schedule = new Schedule()
   const tickSecond = () => {
     if (!sim) tabs.tick(settings.guard.readTabs && guard.engine.checking, Date.now())
     guard.tick()
+    const sound = sounds.next(state.session, core.now())
+    if (sound && settings.company.sounds && !state.paused) sendTo(pill, 'cue', { name: sound, volume: settings.company.volume })
+    const due = schedule.tick(settings.company.times, core.now(), state.session !== null || !settings.features.guard)
+    if (due?.id !== state.reminder?.id) {
+      state.reminder = due
+      dirty = true
+    }
     if (state.session?.phase === 'asking') syncJudge()
   }
   const watch = (): Watch => {
@@ -677,6 +688,12 @@ function main(): void {
       syncAll()
     },
     'session.closeReport': () => guard.closeReport(),
+    'study.answer': (a) => {
+      const t = schedule.answer(a, core.now())
+      state.reminder = null
+      dirty = true
+      if (a === 'start' && t) handlers['session.start']({ goal: t.goal, minutes: t.minutes, mode: settings.guard.mode, places: settings.guard.presets[0]?.places ?? ['laptop'] }, pill.webContents)
+    },
     'rules.add': (r) => {
       const id = `u:${r.field}:${r.pattern.toLowerCase()}`
       settings.guard.rules = [...settings.guard.rules.filter((x) => x.id !== id), { ...r, pattern: r.pattern.toLowerCase(), id, source: 'user' }]

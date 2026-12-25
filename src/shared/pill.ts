@@ -7,7 +7,7 @@ export function pillKind(s: UiState): PillKind {
   const g = s.session
   // A cover says everything itself; the pill then stays the way out.
   if (g && ((g.step !== 'none' && g.step !== 'block') || g.notice || g.question)) return 'nudge'
-  if (s.hint) return 'nudge'
+  if (s.hint || (s.reminder && !g)) return 'nudge'
   if (s.lips.phase !== 'idle') return 'lips'
   if (!s.paused && s.air.engaged) return 'hand'
   if (g) return 'session'

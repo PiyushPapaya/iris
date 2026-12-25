@@ -5,6 +5,8 @@ import { stack } from '../src/main/judge/image'
 import { parseVerdict, SYSTEM, userPrompt } from '../src/main/judge/prompt'
 import { isBlankTab } from '../src/main/guard/rules'
 import { registerScheme, setupSession } from '../src/main/protocol'
+import { checkSentence, COMPANION, companionPrompt, parseTitle, TITLE, titlePrompt } from '../src/main/guard/companion'
+import { FACTS, HELD_TITLES, TITLES } from './texts'
 import { CASES, HELD, PAGES, TWO } from './pages'
 
 /** Measures one model on the sample screens. A "no" only counts when the confirming check agrees, like in the app. */
@@ -19,7 +21,8 @@ void app.whenReady().then(async () => {
   const stage = new BrowserWindow({ show: false, width: 1536, height: 960, useContentSize: true, webPreferences: { offscreen: true } })
   let painted = nativeImage.createEmpty()
   stage.webContents.on('paint', (_e, _r, img) => (painted = img))
-  for (const [name, p] of Object.entries(PAGES)) {
+  const texts = process.env['IRIS_BENCH_SET'] === 'text'
+  for (const [name, p] of texts ? [] : Object.entries(PAGES)) {
     await stage.loadURL('data:text/html;charset=utf-8;base64,' + Buffer.from(p.html).toString('base64'))
     stage.webContents.invalidate()
     await new Promise((r) => setTimeout(r, 200))
@@ -38,7 +41,7 @@ void app.whenReady().then(async () => {
   win.webContents.on('console-message', (e) => console.log('[model]', e.message.slice(0, 300)))
   let done: ((r: { ok: boolean; text: string; ms: number }) => void) | null = null
   const ready = new Promise<void>((ok, bad) => ipcMain.handle('call', (_e, name: string, a: { status?: string; detail?: string; ok: boolean; text: string; ms: number }) => {
-    if (name === 'model.status') return void (a.status === 'hello' ? win.webContents.send('model.load', { kind: 'judge', id }) : a.status === 'ready' ? ok() : bad(new Error(a.detail)))
+    if (name === 'model.status') return void (a.status === 'hello' ? win.webContents.send('model.load', id) : a.status === 'ready' ? ok() : bad(new Error(a.detail)))
     if (name === 'model.result') done?.(a)
   }))
   const t0 = Date.now()
@@ -52,6 +55,28 @@ void app.whenReady().then(async () => {
     const windows = [{ process: p.process, title: p.title, state: 'front' as const }, ...(c.also ?? []), ...(c.below ?? []).map((x) => ({ process: PAGES[x]!.process, title: PAGES[x]!.title, state: 'visible' as const }))]
     win.webContents.send('model.judge', { id: 1, system: SYSTEM, prompt: userPrompt(c.goal, windows, confirm, 1 + (c.below?.length ?? 0)), image: stack([c.page, ...(c.below ?? [])].map((x) => shots.get(x)!)) })
   })
+  if (texts) {
+    const say = (system: string, prompt: string) => new Promise<{ ok: boolean; text: string; ms: number }>((r) => {
+      done = r
+      win.webContents.send('model.judge', { id: 1, system, prompt })
+    })
+    await say(TITLE, titlePrompt('x', 'y'))
+    const count = { right: 0, 'work called no': 0, 'fun called yes': 0, unsure: 0 }
+    const times: number[] = []
+    for (const [goal, title, expect] of process.env['IRIS_BENCH_HELD'] ? HELD_TITLES : TITLES) {
+      const r = await say(TITLE, titlePrompt(goal, title))
+      const got = parseTitle(r.text)
+      times.push(r.ms)
+      count[got === expect ? 'right' : got === 'unsure' ? 'unsure' : got === 'no' ? 'work called no' : 'fun called yes']++
+      if (got !== expect) console.log(got, 'instead of', expect, '|', goal, '|', title, '|', r.text.slice(0, 120))
+    }
+    console.log('TITLES', times.length, JSON.stringify(count), 'median', Math.round(times.sort((a, b) => a - b)[times.length >> 1]!), 'ms, worst', Math.round(times.at(-1)!))
+    for (const f of FACTS) {
+      const r = await say(COMPANION, companionPrompt(f))
+      console.log(checkSentence(r.text, f) ? 'used    ' : 'refused ', `${Math.round(r.ms)} ms`, r.text.replace(/\s+/g, ' ').slice(0, 160))
+    }
+    return app.quit()
+  }
   const cases = ({ held: HELD, two: TWO }[process.env['IRIS_BENCH_SET'] ?? ''] ?? CASES).filter((c) => !only || only.includes(c.page))
   console.log('warm up', Math.round((await ask(cases[0]!, false)).ms))
   const rows = []

@@ -2,7 +2,7 @@ import { EXIT_PHRASE } from '../../shared/app'
 import { MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
 import type { Zone } from '../../shared/signals'
-import type { Activity, GuardState, GuardStep, MinuteDot, Question, SessionRecord, SessionView, Strike } from '../../shared/state'
+import type { Activity, GuardState, GuardStep, MinuteDot, Question, SessionFacts, SessionRecord, SessionView, Strike } from '../../shared/state'
 import { subjectOf, type Classified } from './rules'
 
 export type GuardConfig = Pick<Settings['guard'], 'custom' | 'thresholds'>
@@ -11,8 +11,10 @@ export type GuardConfig = Pick<Settings['guard'], 'custom' | 'thresholds'>
 export type Beside = Classified & { watched?: boolean }
 
 /** Everything the guard knows this second. `null` always means "cannot tell", and is never held against the user. */
+/** `askVideo`: rules and model cannot tell whether the video in front is for studying. */
 export interface Facts extends Pick<PhoneSigns, 'phone' | 'headDown'>, Partial<Omit<PhoneSigns, 'phone' | 'headDown'>> {
   front: Classified | null
+  askVideo?: boolean
   /** Distracting windows visible next to the front window. */
   beside: Beside[]
   sensitive: 'private' | 'excluded' | null
@@ -84,6 +86,7 @@ interface Running extends Omit<SessionStart, 'minutes'> {
   minutes: MinuteDot[]
   falseAlarms: number
   allowances: number
+  detours: number; stuck: number
 }
 
 export class GuardEngine {
@@ -143,13 +146,18 @@ export class GuardEngine {
     return this.answers.get(key)
   }
 
+  /** The page is part of the goal for this session. */
+  allow(key: string): void {
+    this.answers.set(key, true)
+  }
+
   start(o: SessionStart, now: number): void {
     const keep = this.cfg
     Object.assign(this, new GuardEngine(keep))
     this.last = now
     this.s = {
       goal: o.goal, mode: o.mode, places: o.places, planned: o.minutes, id: `s${now}`, startedAt: now, remaining: o.minutes * 60_000, phase: 'running', breakLeft: 0, breaksTaken: 0,
-      focused: 0, drift: 0, away: 0, unknown: 0, onBreak: 0, streak: 0, longest: 0, strikes: [], distractions: {}, minutes: [], falseAlarms: 0, allowances: 0
+      focused: 0, drift: 0, away: 0, unknown: 0, onBreak: 0, streak: 0, longest: 0, strikes: [], distractions: {}, minutes: [], falseAlarms: 0, allowances: 0, detours: 0, stuck: 0
     }
     this.minute = { start: now, sums: { f: 0, d: 0, a: 0, u: 0 }, reason: '' }
   }
@@ -301,7 +309,10 @@ export class GuardEngine {
     s.distractions[why.label] = (s.distractions[why.label] ?? 0) + gap
     this.count('d', gap, why.text, now)
     if (this.block) return
-    if (this.episode?.key !== why.key) this.episode = { key: why.key, since: now, struck: null }
+    if (this.episode?.key !== why.key) {
+      this.episode = { key: why.key, since: now, struck: null }
+      s.detours++
+    }
     const ep = this.episode
     const steps = this.steps(why)
     const ran = now - ep.since
@@ -383,6 +394,7 @@ export class GuardEngine {
     const why = this.block?.why ?? this.why
     if (!s || !why) return null
     s.falseAlarms++
+    s.detours = Math.max(0, s.detours - 1)
     const strike = s.strikes.find((x) => x.id === this.episode?.struck)
     if (strike) strike.wrong = true
     if (!isCamera(why.source) && s.allowances >= MAX_ALLOWANCES) {
@@ -428,7 +440,7 @@ export class GuardEngine {
 
   private askAboutVideo(f: Facts): void {
     const w = f.front
-    if (!w || w.cls !== 'neutral' || w.site !== 'youtube') return
+    if (!w || !f.askVideo) return
     this.ask({ kind: 'video', key: videoKey(w.title), text: 'Is this video for studying?', options: ['Yes', 'No'] })
   }
 
@@ -455,7 +467,8 @@ export class GuardEngine {
       if (!this.admitted) for (const k of ['phone', 'posture']) this.muted.set(k, now + NO_PHONE_MS)
       return { question: q, onGoal: null }
     }
-    if (q.kind === 'tabs') return { question: q, onGoal: null }
+    if (q.kind === 'checkin' && choice === 'Stuck') this.s!.stuck++
+    if (q.kind === 'tabs' || q.kind === 'checkin') return { question: q, onGoal: null }
     const yes = choice === 'Yes'
     if (q.kind === 'goal' && yes) {
       if (this.s!.allowances >= MAX_ALLOWANCES) {
@@ -554,7 +567,7 @@ export class GuardEngine {
       id: s.id, goal: s.goal, startedAt: s.startedAt, endedAt: now, plannedMin: s.planned, mode: s.mode, places: s.places,
       focused: sec(s.focused), drift: sec(s.drift), away: sec(s.away), unknown: sec(s.unknown), onBreak: sec(s.onBreak), longest: sec(s.longest),
       strikes: s.strikes, distractions: Object.fromEntries(Object.entries(s.distractions).map(([k, v]) => [k, sec(v)])),
-      minutes: s.minutes, falseAlarms: s.falseAlarms, finished, early: s.remaining > 0
+      minutes: s.minutes, falseAlarms: s.falseAlarms, detours: s.detours, stuck: s.stuck, finished, early: s.remaining > 0
     }
   }
 
@@ -582,6 +595,14 @@ export class GuardEngine {
     this.minute = null
   }
 
+  /** The only things a check-in may talk about. */
+  sessionFacts(now: number): SessionFacts {
+    const s = this.s!
+    const min = (ms: number) => Math.floor(ms / 60_000)
+    const top = Object.entries(s.distractions).sort((a, b) => b[1] - a[1])[0]
+    return { goal: s.goal, minutes: min(now - s.startedAt), focused: min(s.focused), longest: min(s.longest), detours: s.detours, pulled: top && top[1] >= 30_000 ? top[0] : null }
+  }
+
   /** Seconds each signal has lasted, and when it starts to count. */
   evidence(): { text: string; seconds: number; limit: number }[] {
     const t = this.cfg.thresholds
@@ -606,7 +627,7 @@ export class GuardEngine {
     return {
       goal: s.goal, mode: s.mode, effectiveMode: this.effectiveMode(), places: s.places, phase: s.phase,
       state: this.state, step,
-      reason: why ? { text: why.text, since: this.block?.since ?? this.episode?.since ?? now, camera: isCamera(why.source) } : null,
+      reason: why ? { text: why.text, since: this.block?.since ?? this.episode?.since ?? now, camera: isCamera(why.source), phone: why.source === 'phone' } : null, back: null,
       block: this.block ? { hwnd: this.block.why.target?.hwnd ?? null, unlockAt: this.block.unlockAt } : null,
       notice: this.notice?.text ?? camText ?? (this.state === 'AWAY' ? `${this.awayText}. Timer paused` : null),
       // While something drifts, the reason and the way back come first.

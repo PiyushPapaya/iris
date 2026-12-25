@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|teachPause|posture|gaze|displays|lips|dictation|guard|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|teachPause|posture|gaze|displays|lips|dictation|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -240,6 +240,28 @@ const parts = {
     ok('hardcore cannot be left with a click', (await t.call('session.end', { phrase: '' })) === false)
     await t.run('skip:4000')
     ok('the end asks how it went', (await session())?.phase === 'asking' || (await session())?.question !== null, await session())
+  },
+  async company(t) {
+    const session = async () => (await t.state()).session
+    const day = new Date()
+    // The clock of the test runs ahead, so the reminder is a minute away.
+    const soon = new Date(day.getTime() + 60_000)
+    if (soon.getDate() === day.getDate()) {
+      await t.set('company.times', [{ id: 'a', days: [soon.getDay()], time: soon.toTimeString().slice(0, 5), goal: 'Analysis 1, sheet 8', minutes: 50 }])
+      await t.run('skip:61')
+      const pill = await t.page('pill')
+      ok('a study time reminds', await until(() => pill.evaluate(() => document.querySelector('.pill').dataset.view === 'remind')))
+      ok('and starts nothing by itself', (await session()) === null)
+      await t.call('study.answer', 'start')
+    } else await t.call('session.start', { goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'escalate', places: ['laptop'] })
+    ok('one click starts it', await until(async () => (await session())?.goal === 'Analysis 1, sheet 8'))
+    await t.set('company.room', 'library')
+    ok('the study room can be switched on in a session', (await t.state()).settings.company.room === 'library')
+    await t.run('skip:1300')
+    ok('it asks how it is going', await until(async () => (await session()).question?.kind === 'checkin', 15_000), await session())
+    ok('the invented number of the model is not shown', (await session()).question.text.startsWith('2') && !(await session()).question.text.includes('999'), (await session()).question)
+    await t.call('session.answer', 'Need a break')
+    ok('and an answer does something', (await session()).phase === 'break')
   },
   async record(t) {
     await t.call('view.open')

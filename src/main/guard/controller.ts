@@ -10,7 +10,8 @@ import type { Tabs } from '../tabs/controller'
 import { displayId } from '../gaze/controller'
 import { displayAt } from '../win32/coords'
 import { isProtected } from '../win32/windows'
-import { GuardEngine, type Facts, type SessionStart } from './engine'
+import { GuardEngine, videoKey, type Facts, type SessionStart } from './engine'
+import { ANSWERS, checkSentence, COMPANION, companionPrompt, fixedSentence, isMoment, parseTitle, REPLIES, TITLE, titlePrompt } from './companion'
 import { describe, type Hints } from './activity'
 import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
 
@@ -19,6 +20,9 @@ export type Capture = (width: number) => Promise<{ shots: Shot[]; hash: Uint8Arr
 const STILL_EVERY = 10_000
 /** A video has the title of the start page while it loads. */
 const SETTLE_MS = 3000
+/** Then the fixed sentence has to do. */
+const WRITE_MS = 6000
+const FRESH_MS = 60_000
 
 /** Feeds the guard engine with facts and carries out what it decides. */
 export class GuardController {
@@ -27,12 +31,15 @@ export class GuardController {
   private readonly assessor = new Assessor()
   private lastHash: Uint8Array | null = null
   private lastPage = ''
-  private lastWork: number | null = null
+  private lastWork: { hwnd: number; label: string } | null = null
   private busy = false
   private tab: (TabInfo & { at: number }) | null = null
   private cameraSeen = false
   private activity: Activity | undefined
   private page = { id: '', since: 0 }
+  private checkIn = { last: 0, front: 0, switched: 0, writing: false, text: '', written: 0 }
+  /** What the model says about the titles of videos. */
+  private titles = new Map<string, 'yes' | 'no' | 'unsure' | 'asking'>()
   private still: { hash: Uint8Array; since: number; checked: number } | null = null
   /** Bumped when a session starts or ends, so late verdicts are dropped. */
   private epoch = 0
@@ -70,6 +77,8 @@ export class GuardController {
     this.cameraSeen = false
     this.report = null
     this.activity = undefined
+    this.checkIn = { last: now, front: 0, switched: now, writing: false, text: '', written: 0 }
+    this.titles.clear()
     const g = this.core.settings.guard
     const preset = { goal: o.goal, minutes: o.minutes, mode: o.mode, places: o.places }
     g.presets = [preset, ...g.presets.filter((p) => p.goal !== o.goal)].slice(0, 4)
@@ -78,7 +87,8 @@ export class GuardController {
   }
 
   publish(): void {
-    this.core.state.session = this.engine.view(this.core.now(), this.activity)
+    const v = this.engine.view(this.core.now(), this.activity)
+    this.core.state.session = v && { ...v, back: this.lastWork?.label ?? null }
     this.core.state.report = this.report
     this.core.changed()
   }
@@ -103,7 +113,7 @@ export class GuardController {
     if (front?.rule?.pattern.startsWith('=') && now - this.page.since < SETTLE_MS) front = { ...front, cls: 'neutral' }
     const excl = core.settings.guard.exclusions
     const beside = core.windows.filter((x) => x.state === 'visible' && x.visible >= 0.25 && x.hwnd !== w?.hwnd && !isProtected(x.process)).map((x) => { const c = this.classify(x); return { ...c, ...this.watched(x) } }).filter((c) => c.cls === 'distracting')
-    if (front && (front.cls === 'work' || this.assessor.onGoal(front))) this.lastWork = front.hwnd
+    if (front && (front.cls === 'work' || this.assessor.onGoal(front))) this.lastWork = { hwnd: front.hwnd, label: front.label }
 
     if (core.state.camera === 'on') this.cameraSeen = true
     const blocked = core.state.camera === 'covered' || (this.cameraSeen && (core.state.cameraReleased || core.state.camera === 'off'))
@@ -115,7 +125,7 @@ export class GuardController {
     return {
       front,
       facts: {
-        front, beside,
+        front, beside, askVideo: front ? this.askVideo(front) : false,
         sensitive: w ? (isPrivateWindow(w) ? 'private' : isExcluded(w, excl) ? 'excluded' : null) : null,
         offGoal: corrected ? null : this.assessor.offGoal(front),
         onGoal: corrected || unjudged || this.assessor.onGoal(front),
@@ -129,6 +139,25 @@ export class GuardController {
         screenStillMs: this.still ? now - this.still.since : null
       }
     }
+  }
+
+  /** The model reads the title first. Only when it does not say yes, the user is asked. */
+  private askVideo(c: Classified): boolean {
+    if (c.site !== 'youtube' || c.cls !== 'neutral') return false
+    const { judge } = this.slot
+    const seen = this.titles.get(c.title)
+    if (seen === undefined && this.core.settings.guard.screenChecks && judge.ready()) {
+      const epoch = this.epoch
+      this.titles.set(c.title, 'asking')
+      void judge.say(TITLE, titlePrompt(this.engine.goal, c.title)).catch(() => null).then((r) => {
+        if (epoch !== this.epoch) return
+        const v = r === null ? 'unsure' : parseTitle(r)
+        this.titles.set(c.title, v)
+        if (v === 'yes') this.engine.allow(videoKey(c.title))
+      })
+      return false
+    }
+    return seen !== 'asking' && seen !== 'yes'
   }
 
   /** Whether the eyes are on the display of a window. Empty when nobody can say. */
@@ -168,6 +197,7 @@ export class GuardController {
     // Nothing can lie above a game in exclusive full screen, so it is put away instead.
     if (this.core.state.suspended === 'fullscreen' && this.engine.blocked?.target) for (const x of this.blockedWindows()) this.core.actuator.minimize(x.hwnd)
     if (this.engine.checking) {
+      this.company(now, front)
       this.assessor.onFront(front)
       this.timer.onFront(front, now)
       if (this.canCheck(front) && this.timer.take(now, this.core.state.onBattery)) void this.check(front!)
@@ -177,6 +207,35 @@ export class GuardController {
     const after = this.engine.view(now)!.phase
     if (before !== 'asking' && after === 'asking') this.epoch++
     this.publish()
+  }
+
+  /** Asks now and then how it is going, at a moment that does not disturb. */
+  private company(now: number, front: Classified | null): void {
+    const c = this.checkIn
+    if (front && front.hwnd !== c.front) Object.assign(c, { front: front.hwnd, switched: now })
+    if (!this.core.settings.company.checkIns || c.writing) return
+    const v = this.engine.view(now)!
+    const calm = (v.state === 'FOCUSED' || v.state === 'UNKNOWN') && v.step === 'none' && !v.question && !v.notice && !this.core.state.air.engaged && this.core.state.lips.phase === 'idle'
+    if (!isMoment({ sinceMs: now - c.last, remainingMs: v.remaining, calm, sinceKeyMs: now - this.core.lastKey, sinceSwitchMs: now - c.switched })) return
+    // A sentence that had to wait for a pause may be out of date.
+    if (c.text && now - c.written < FRESH_MS) {
+      this.engine.ask({ kind: 'checkin', key: String(now), text: c.text, options: ANSWERS, lasts: 30_000 })
+      Object.assign(c, { last: now, text: '' })
+      return
+    }
+    c.writing = true
+    const epoch = this.epoch
+    void this.sentence().then((text) => {
+      if (epoch === this.epoch) Object.assign(c, { writing: false, text, written: this.core.now() })
+    })
+  }
+  private async sentence(): Promise<string> {
+    const facts = this.engine.sessionFacts(this.core.now())
+    const { judge } = this.slot
+    if (!judge.ready() || this.busy) return fixedSentence(facts)
+    const late = new Promise<null>((r) => setTimeout(() => r(null), WRITE_MS))
+    const text = await Promise.race([judge.say(COMPANION, companionPrompt(facts)).catch(() => null), late])
+    return (text && checkSentence(text, facts)) || fixedSentence(facts)
   }
 
   /** Every capture goes through here: consent, session running, nothing private on screen. */
@@ -253,7 +312,7 @@ export class GuardController {
     const why = this.engine.backToWork(this.core.now(), covered.map((w) => this.classify(w).key))
     if (!why) return
     for (const h of new Set([...(why.target ? [why.target.hwnd] : []), ...covered.map((w) => w.hwnd)])) this.core.actuator.minimize(h)
-    if (this.lastWork !== null && this.lastWork !== why.target?.hwnd) this.core.actuator.focus(this.lastWork)
+    if (this.lastWork !== null && this.lastWork.hwnd !== why.target?.hwnd) this.core.actuator.focus(this.lastWork.hwnd)
     this.publish()
   }
 
@@ -269,6 +328,7 @@ export class GuardController {
   answer(choice: string): void {
     const r = this.engine.answer(choice, this.core.now())
     const w = this.core.front
+    if (r?.question.kind === 'checkin' && !(choice === 'Need a break' && this.engine.takeBreak())) this.core.hint(REPLIES[choice]!)
     if (r?.question.kind === 'tabs' && choice === 'Put it away') this.putAway()
     if (r?.question.kind === 'goal' && r.onGoal !== null && w && r.question.key === `goal:${w.title}`) {
       const c = this.classify(w)

@@ -37,7 +37,7 @@ async function review(scale) {
         await sim({ app: 'sheet' }); await wait(1100); await run('skip:900'); await sim({ face: false, idle: true }); await wait(200); await run('skip:200'); await sim({ face: true, idle: false }); await wait(200); await run('skip:600')
         await sim({ app: 'steam' }); await wait(1100); await run('skip:90'); await sim({ app: 'sheet' }); await wait(200); await run('skip:700'); await wait(300)
         await call('session.end', { phrase: '' }); await pill.locator('text=Did you finish').waitFor(); await wait(700); await shot(pill, 'finish', strip(200))
-        await call('session.finish', 'partly'); await wait(900); await shot(pill, 'report', strip(400))
+        await call('session.finish', 'partly'); await wait(900); await shot(pill, 'report', strip(470))
         await call('session.closeReport'); await wait(400)
       },
       control: async () => {

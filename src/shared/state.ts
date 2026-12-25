@@ -1,6 +1,6 @@
 import type { Taught } from '../engine/personal'
 import type { RecorderView } from './recording'
-import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings } from './settings'
+import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings, StudyTime } from './settings'
 import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
 
 export type GuardState = 'FOCUSED' | 'DRIFTING' | 'SLACKING' | 'AWAY' | 'BREAK' | 'UNKNOWN'
@@ -10,6 +10,9 @@ export interface Strike { id: string; at: number; label: string; reason: string;
 /** One dot of the report: focused, drifting, away or unclear. */
 export interface MinuteDot { s: 'f' | 'd' | 'a' | 'u'; reason: string }
 export interface Question { kind: 'video' | 'goal' | 'away' | 'tabs' | 'phone' | 'checkin'; key: string; text: string; options: string[]; /** Milliseconds until it goes away unanswered. */ lasts?: number }
+export type SoundName = 'nudge' | 'dim' | 'block'
+/** What Guard measured so far. Minutes are whole minutes. */
+export interface SessionFacts { goal: string; minutes: number; focused: number; longest: number; detours: number; /** What took the most time. */ pulled: string | null }
 /** What Iris thinks is happening, how sure it is from 0 to 1, and why. */
 export interface Activity { text: string; fits: 'yes' | 'no' | 'unknown'; sure: number; reason: string }
 
@@ -22,6 +25,8 @@ export interface SessionRecord {
   minutes: MinuteDot[]
   falseAlarms: number
   finished: 'yes' | 'partly' | 'no' | null
+  /** Missing in sessions of older versions. */
+  detours?: number; stuck?: number
   early: boolean
 }
 
@@ -29,7 +34,9 @@ export interface SessionView {
   goal: string; mode: GuardMode; effectiveMode: GuardMode; places: Place[]
   phase: 'running' | 'break' | 'asking'
   state: GuardState; step: GuardStep
-  reason: { text: string; since: number; camera: boolean } | null
+  reason: { text: string; since: number; camera: boolean; phone: boolean } | null
+  /** The study window that "Back to work" returns to. */
+  back: string | null
   block: { hwnd: number | null; unlockAt: number } | null
   notice: string | null
   question: Question | null
@@ -106,6 +113,8 @@ export interface UiState {
   models: ModelView[]
   session: SessionView | null
   report: SessionRecord | null
+  /** A study time that is due. */
+  reminder: StudyTime | null
   today: { focused: number }
   bridge: { connected: boolean }
   /** Set while the recorder is open. All control is off then. */

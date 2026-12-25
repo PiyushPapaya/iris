@@ -1,21 +1,24 @@
 import { animate, motion, useMotionValue, useTransform } from 'motion/react'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { EXIT_PHRASE } from '../../shared/app'
+import { review } from '../../shared/review'
 import { modeName, MODES, PLACES } from '../../shared/labels'
 import { pillKind } from '../../shared/pill'
 import type { GuardMode, Place, Preset } from '../../shared/settings'
-import type { SessionRecord, UiState } from '../../shared/state'
+import type { SessionRecord, SoundName, UiState } from '../../shared/state'
 import { call, clock, set, span, useUi } from '../store'
 import { Segment, Select } from '../ui/controls'
 import { DotField } from '../ui/DotField'
 import { Glyph } from '../ui/Glyph'
+import { RoomSound } from '../ui/room'
+import { cue } from '../ui/sound'
 import { figure, STRIP, type Look } from './figures'
 import { Timeline } from './Timeline'
 
-type View = 'idle' | 'session' | 'checking' | 'gaze' | 'hand' | 'lips' | 'nudge' | 'ask' | 'hover' | 'start' | 'exit' | 'finish' | 'report'
+type View = 'idle' | 'session' | 'checking' | 'gaze' | 'hand' | 'lips' | 'nudge' | 'ask' | 'remind' | 'hover' | 'start' | 'exit' | 'finish' | 'report'
 const SIZE: Record<View, [w: number, h: number]> = {
-  idle: [120, 10], session: [260, 36], checking: [260, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [440, 56],
-  hover: [420, 220], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 356]
+  idle: [120, 10], session: [260, 36], checking: [260, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [560, 56], remind: [560, 56],
+  hover: [420, 220], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 452]
 }
 const PANELS: View[] = ['hover', 'start', 'exit', 'finish', 'report']
 
@@ -42,11 +45,12 @@ export function Pill() {
     : g?.phase === 'asking' ? 'finish'
     : s.report && !g ? 'report'
     : panel === 'exit' && g ? 'exit'
-    : kind === 'nudge' ? (g?.question ? 'ask' : 'nudge')
+    : kind === 'nudge' ? (g?.question && !s.hint ? 'ask' : s.reminder && !g && !s.hint ? 'remind' : 'nudge')
     : hover ? 'hover'
     : kind === 'session' && s.judge.checking ? 'checking'
     : kind
-  const [w, h] = SIZE[view]
+  // The goal needs room next to the reason.
+  const [w, h] = view === 'nudge' && g && g.step !== 'none' ? [560, 56] : SIZE[view]
   const hidden = s.suspended === 'fullscreen' && !g?.block
 
   const mw = useMotionValue(w)
@@ -102,6 +106,16 @@ export function Pill() {
     return () => window.removeEventListener('keydown', esc)
   }, [])
 
+  useEffect(() => window.iris.on('cue', (c: { name: SoundName; volume: number }) => cue(c.name, c.volume)), [])
+  // The room is quiet while Iris listens, during a break and when it is paused.
+  const room = useRef<RoomSound>(null)
+  const { room: wanted, roomVolume } = s.settings.company
+  const place = g?.phase === 'running' && !s.paused && s.lips.phase === 'idle' ? wanted : 'off'
+  useEffect(() => {
+    room.current ??= new RoomSound()
+    room.current.set(place, roomVolume)
+  }, [place, roomVolume])
+
   // Kind to OLED panels: rest dimmer, and move by a pixel now and then.
   useEffect(() => {
     setQuiet(false)
@@ -119,7 +133,7 @@ export function Pill() {
     const looks: Record<View, [Look, number, number, number?]> = {
       idle: ['idle', 0, 5], session: ['shield', left + 28, 18], checking: ['checking', left + 28, 18], gaze: ['eye', 0, 18], hand: [s.air.frozen ? 'frozen' : 'hand', 0, 19],
       lips: s.lips.phase === 'dictating' ? ['dictating', 0, 18] : s.lips.phase === 'transcribing' ? ['writing', left + 28, 18] : s.lips.phase === 'listening' && !s.lips.text ? ['wave', 0, 18] : ['lips', left + 34, 18],
-      nudge: [g ? 'alert' : 'plain', left + 28, 28], ask: ['shield', left + 30, 28],
+      nudge: [g ? 'alert' : 'plain', left + 28, 28], ask: ['shield', left + 30, 28], remind: ['shield', left + 30, 28],
       hover: g ? ['shield', left + 42, 40, 2.6] : ['eye', left + 41, 40, 2.2], start: ['shield', left + 42, 44, 2.6], exit: ['shield', left + 42, 38, 2.6], finish: ['shield', left + 42, 38, 2.6], report: ['shield', left + 42, 40, 2.6]
     }
     const [look, x, y, pitch] = looks[view]
@@ -138,9 +152,10 @@ export function Pill() {
           : view === 'exit' ? <Exit s={s} close={() => setPanel(null)} />
           : view === 'finish' ? <Finish />
           : view === 'report' && s.report ? <Report r={s.report} again={() => { void call('session.closeReport'); setPanel('start') }} />
+          : view === 'remind' && s.reminder ? <Remind s={s} />
           : view === 'nudge' || view === 'ask' ? <Nudge s={s} />
           : view === 'lips' ? <Lips s={s} />
-          : (view === 'session' || view === 'checking') && g ? <Session g={g} />
+          : (view === 'session' || view === 'checking') && g ? <Session g={g} room={wanted !== 'off'} />
           : null}
         </Face>
       </motion.div>
@@ -161,10 +176,11 @@ function Face({ size: [w, h], view, still, children }: { size: [number, number];
 type G = NonNullable<UiState['session']>
 const stateWord = (g: G) => (g.phase === 'break' ? 'Break' : g.state === 'AWAY' ? 'Away' : g.activity.text)
 
-function Session({ g }: { g: G }) {
+function Session({ g, room }: { g: G; room: boolean }) {
   return (
     <div className="row" style={{ height: 36, padding: '0 28px 0 52px' }}>
       <span className="grow dim cut" style={{ fontSize: 12 }}>{stateWord(g)}</span>
+      {room && g.phase === 'running' && <span className="lamp" title="Study room. Iris makes the sound, nobody is there." />}
       <span style={{ fontWeight: 500 }}>{clock(g.phase === 'break' ? g.breakLeft : g.remaining)}</span>
       <div className="progress"><i style={{ transform: `scaleX(${g.total ? 1 - g.remaining / g.total : 0})` }} /></div>
     </div>
@@ -186,10 +202,22 @@ function useSeconds(since: number | null): number {
   return since === null ? 0 : Math.max(0, Math.round((now - since) / 1000))
 }
 
+function Remind({ s }: { s: UiState }) {
+  const t = s.reminder!
+  return (
+    <div className="row" style={{ height: 56, padding: '0 32px 0 56px' }}>
+      <div className="grow" role="status" style={{ minWidth: 0 }}><div className="cut">{t.goal}</div><small>{t.time}, {t.minutes} min</small></div>
+      <button className="btn main" onClick={() => void call('study.answer', 'start')}>Start</button>
+      <button className="btn" onClick={() => void call('study.answer', 'snooze')}>In 10 min</button>
+      <button className="btn" onClick={() => void call('study.answer', 'skip')}>Skip today</button>
+    </div>
+  )
+}
+
 function Nudge({ s }: { s: UiState }) {
   const g = s.session
   const seconds = useSeconds(g?.reason?.since ?? null)
-  if (g?.question) return (
+  if (g?.question && !s.hint) return (
     <div className="row" style={{ height: 56, padding: '0 32px 0 56px' }}>
       <span className="grow" style={{ fontSize: 14, lineHeight: '18px' }}>{g.question.text}</span>
       {g.question.options.map((o, i) => <button key={o} className={i === 0 ? 'btn main' : 'btn'} onClick={() => void call('session.answer', o)}>{o}</button>)}
@@ -199,9 +227,9 @@ function Nudge({ s }: { s: UiState }) {
     <div className="row" style={{ height: 56, padding: '0 32px 0 52px' }}>
       <div className="grow" role="status">
         <div className="cut">{g.reason.text}{seconds > 0 && seconds < 600 ? `, ${seconds} seconds` : ''}</div>
-        <button className="link" onClick={() => void call('session.wrong')}>That was wrong</button>
+        <div className="row" style={{ gap: 12 }}><small className="cut">You wanted: {g.goal}</small><button className="link" style={{ flex: 'none' }} onClick={() => void call('session.wrong')}>That was wrong</button></div>
       </div>
-      <button className="btn main" onClick={() => void call('session.backToWork')}>Back to work</button>
+      <button className="btn main cut" style={{ maxWidth: 170 }} onClick={() => void call('session.backToWork')}>Back to {g.back ?? 'work'}</button>
     </div>
   )
   return <div className="cut" role="status" style={{ height: 56, lineHeight: '56px', padding: g ? '0 32px 0 52px' : '0 32px', textAlign: g ? 'left' : 'center' }}>{g?.notice ?? s.hint}</div>
@@ -348,6 +376,7 @@ function Finish() {
 
 function Report({ r, again }: { r: SessionRecord; again: () => void }) {
   const strikes = r.strikes.filter((x) => !x.wrong).length
+  const say = review(r)
   const numbers: [string, string][] = [[span(r.focused), 'Focused'], [span(r.longest), 'Longest streak'], [String(strikes), strikes === 1 ? 'Strike' : 'Strikes']]
   return (
     <div style={{ padding: '20px 24px 24px', height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -359,7 +388,10 @@ function Report({ r, again }: { r: SessionRecord; again: () => void }) {
       <div className="row" style={{ gap: 40, marginTop: 'auto' }}>
         {numbers.map(([n, label]) => <div key={label}><div className="big" style={{ fontSize: 34, lineHeight: '40px', whiteSpace: 'nowrap' }}>{n}</div><small>{label}</small></div>)}
       </div>
-      <div className="row" style={{ marginTop: 28, justifyContent: 'flex-end' }}>
+      <dl className="review">
+        {[['Went well', say.well], ['Pulled you away', say.pulled], ['Next time', say.tip]].map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
+      </dl>
+      <div className="row" style={{ marginTop: 'auto', justifyContent: 'flex-end' }}>
         <button className="btn" onClick={() => void call('session.closeReport')}>Close</button>
         <button className="btn main" onClick={again}>Next session</button>
       </div>

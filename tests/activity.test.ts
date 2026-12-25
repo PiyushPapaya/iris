@@ -43,17 +43,20 @@ describe('guard controller', () => {
   let core: Core
   let act: RecordingActuator
   let guard: GuardController
+  let ready = false
+  let said = ''
   const open = (...w: WindowInfo[]) => { core.windows = w; core.front = w.find((x) => x.state === 'front') ?? null }
   const run = (s: number) => { for (let i = 0; i < s; i++) { t += 1000; guard.tick() } }
   beforeEach(() => {
     t = 1_000_000
+    ready = false
     act = new RecordingActuator({ x: 0, y: 0 })
     core = {
       settings: defaultSettings(), live: emptyLive(), actuator: act, windows: [], front: null, displays: [display(1, 0), display(2, 1000)], lastPhysical: 0, lastKey: 0,
       now: () => t, idleMs: () => 0, changed: () => {}, hint: vi.fn(),
-      state: { camera: 'off', cameraReleased: false, onBattery: false, suspended: null, air: {}, judge: { log: [] }, session: null, report: null, gaze: { calibrated: false, surfaces: [] } } as never
+      state: { camera: 'off', cameraReleased: false, onBattery: false, suspended: null, air: {}, lips: { phase: 'idle' }, judge: { log: [] }, session: null, report: null, gaze: { calibrated: false, surfaces: [] } } as never
     }
-    const judge = { ready: () => false, judge: () => Promise.resolve(null) }
+    const judge = { ready: () => ready, judge: () => Promise.resolve(null), say: () => Promise.resolve(said) }
     guard = new GuardController(core, { sessions: () => [] } as never, { judge }, () => Promise.resolve({ shots: [], hash: new Uint8Array() }), () => {}, () => {}, new Tabs([]))
     guard.start({ goal: 'Maths', minutes: 50, mode: 'hardcore', places: ['laptop'] })
   })
@@ -65,6 +68,36 @@ describe('guard controller', () => {
     expect(act.log.filter((l) => l.startsWith('minimize'))).toEqual(['minimize 1', 'minimize 2', 'minimize 3'])
     run(1)
     expect(guard.engine.view(t)!.step).toBe('none')
+  })
+  it('asks how it is going after a while, once, and never while typing', async () => {
+    open(win(1, 'Kurs | Moodle', 0, { state: 'front' }))
+    const question = () => guard.engine.view(t)!.question
+    run(20 * 60)
+    for (let i = 0; i < 400; i++) { core.lastKey = t; run(1); await Promise.resolve() }
+    expect(question()).toBeNull()
+    run(6)
+    await new Promise((r) => setTimeout(r))
+    run(1)
+    expect(question()).toMatchObject({ kind: 'checkin', text: '26 minutes on Maths, no detour. How is it going?' })
+    guard.answer('Stuck')
+    expect(core.hint).toHaveBeenCalledWith(expect.stringContaining('unclear'))
+    run(600)
+    expect(question()).toBeNull()
+  })
+  it('lets the model read the title of a video, and asks when it does not fit', async () => {
+    core.settings.guard.screenChecks = true
+    ready = true
+    const watch = async (title: string, answer: string) => {
+      said = `{"answer": "${answer}"}`
+      open(win(1, `${title} - YouTube — Zen Browser`, 0, { state: 'front' }))
+      run(1)
+      await new Promise((r) => setTimeout(r))
+      run(1)
+      return guard.engine.view(t)!.question?.kind
+    }
+    expect(await watch('Series, Lecture 12', 'yes')).toBeUndefined()
+    expect(await watch('100 days in Minecraft', 'no')).toBe('video')
+    expect(guard.engine.view(t)!.strikes).toBe(0)
   })
   it('puts a game away that no cover can reach', () => {
     open(win(7, 'Steam', 0, { process: 'steam.exe', state: 'front' }))

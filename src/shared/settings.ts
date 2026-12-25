@@ -115,6 +115,12 @@ export type DeviceKind = z.infer<typeof deviceKind>
 export const deviceSchema = z.object({ id: z.string().min(1).max(40), kind: deviceKind, name: z.string().trim().min(1).max(40), x: z.number().min(-20_000).max(20_000), y: z.number().min(-20_000).max(20_000) })
 export type Device = z.infer<typeof deviceSchema>
 
+/** Days as in Date.getDay: 0 is Sunday. */
+export const studyTime = z.object({ id: z.string().min(1).max(40), days: z.array(z.number().int().min(0).max(6)).min(1).max(7), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), goal: z.string().trim().min(1).max(200), minutes: z.number().int().min(1).max(480) })
+export type StudyTime = z.infer<typeof studyTime>
+export const ROOMS = ['off', 'library', 'cafe', 'rain'] as const
+export type Room = (typeof ROOMS)[number]
+
 export const settingsSchema = z.object({
   version: z.literal(SETTINGS_VERSION).default(SETTINGS_VERSION),
   features: z.object({ guard: z.boolean().default(true), air: z.boolean().default(false), gaze: z.boolean().default(false), lips: z.boolean().default(false) }).prefault({}),
@@ -134,7 +140,7 @@ export const settingsSchema = z.object({
     dictate: z.string().min(3).default('Ctrl+Alt+D')
   }).prefault({}),
   guard: z.object({
-    mode: modeSchema.default('adaptive'),
+    mode: modeSchema.default('escalate'),
     custom: z.object({
       nudge: z.boolean().default(true),
       dimAfter: secs(10).nullable(),
@@ -166,6 +172,15 @@ export const settingsSchema = z.object({
     exclusions: z.array(z.string().min(1).max(120)).default(['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe', 'signal.exe']),
     rules: z.array(ruleSchema).default(DEFAULT_RULES),
     presets: z.array(presetSchema).max(6).default([])
+  }).prefault({}),
+  /** Kept apart from Guard, because sounds and company may change in the middle of a session. */
+  company: z.object({
+    checkIns: z.boolean().default(true),
+    sounds: z.boolean().default(true),
+    volume: z.number().min(0).max(1).default(0.5),
+    room: z.enum(ROOMS).default('off'),
+    roomVolume: z.number().min(0).max(1).default(0.3),
+    times: z.array(studyTime).max(20).default([])
   }).prefault({}),
   air: z.object({
     sensitivity: z.number().min(0.2).max(3).default(1),

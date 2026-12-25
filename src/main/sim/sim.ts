@@ -73,6 +73,8 @@ export class Simulator implements ScreenJudge {
     const v = this.input.verdict
     return { verdict: { activity: 'Simulated screen', onGoal: v, confidence: v === 'unsure' ? 0.3 : 0.9, reason: v === 'yes' ? 'Fits the goal' : v === 'no' ? 'Different subject' : 'Hard to tell' }, ms: 600 }
   }
+  /** Fixed answers: a lecture fits, and the check-in invents a number, which must never be shown. */
+  say = async (_system: string, prompt: string): Promise<string> => (prompt.includes('VIDEO TITLE') ? `{"answer": "${prompt.includes('Lecture') ? 'yes' : 'no'}"}` : '999 minutes without a detour. How is it going?')
   capture = async (): Promise<{ shots: Shot[]; hash: Uint8Array }> => ({
     shots: [{ data: new Uint8Array(64).fill(120), width: 4, height: 4 }],
     hash: Uint8Array.from({ length: 256 }, (_, i) => (this.input.idle ? 0 : (i * 7 + this.hwndOf(this.input.app) * 13 + Math.floor(Date.now() / 1000)) % 3 === 0 ? 1 : 0))
