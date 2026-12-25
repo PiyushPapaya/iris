@@ -8,7 +8,7 @@ const settings = defaultSettings()
 const win = (process: string, title = '', hwnd = 1): Classified => classify({ hwnd, process, path: '', title }, settings.guard.rules, '')
 const PDF = win('sumatrapdf.exe', 'Sheet 8.pdf', 1)
 const INSTA = win('zen.exe', 'Instagram — Zen Browser', 2)
-const base: Facts = { front: PDF, beside: [], sensitive: null, offGoal: null, onGoal: false, eyes: 'laptop', face: true, phone: false, camera: 'ok', idleMs: 0, screenStillMs: 0 }
+const base: Facts = { front: PDF, beside: [], sensitive: null, offGoal: null, onGoal: false, eyes: 'laptop', face: true, phone: false, headDown: false, tabs: [], camera: 'ok', idleMs: 0, screenStillMs: 0 }
 
 let g: GuardEngine
 let now: number
@@ -53,6 +53,26 @@ describe('states', () => {
     expect(view().state).toBe('UNKNOWN')
     run(1, { eyes: 'none', idleMs: 60_000 })
     expect(view().state).toBe('DRIFTING')
+  })
+  it('takes a head bent down for long as a phone, but not while typing or with paper', () => {
+    const lap = { headDown: true, eyes: null, idleMs: 60_000 }
+    const go = (places: ('laptop' | 'paper')[], f: Partial<Facts>, s: number) => {
+      g.start({ goal: 'x', minutes: 50, mode: 'adaptive', places }, now)
+      run(s, f)
+      return view().reason?.text
+    }
+    expect(go(['laptop'], lap, 20)).toBeUndefined()
+    expect(go(['laptop'], lap, 21)).toMatch(/^Head down for 20 s/)
+    expect(go(['laptop'], { ...lap, idleMs: 500 }, 120)).toBeUndefined()
+    expect(go(['laptop', 'paper'], lap, 120)).toBeUndefined()
+    expect(go(['laptop'], { ...lap, eyes: 'tablet' }, 120)).toBeUndefined()
+  })
+  it('mentions an open distracting tab once and never punishes it', () => {
+    start('hardcore')
+    run(1, { tabs: ['TikTok'] })
+    expect(view().notice).toBe('Still open: TikTok. Close it?')
+    run(60, { tabs: ['TikTok'] })
+    expect(view()).toMatchObject({ notice: null, strikes: 0, state: 'FOCUSED' })
   })
   it('accepts eyes on paper when paper was selected', () => {
     start('adaptive')

@@ -11,6 +11,7 @@ import type { VisionFrame } from '../shared/signals'
 import type { BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
 import { runAction, type IrisFn } from './actions'
 import { AirController } from './air/controller'
+import { Teacher } from './air/teach'
 import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
@@ -27,6 +28,7 @@ import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
 import { SpeechHost } from './speech/host'
 import { Store } from './store'
+import { Tabs } from './tabs/controller'
 import { pillBounds, WindowFactory } from './ui/windows'
 import { applyFrame, VisionController } from './vision/controller'
 import { realActuator, RecordingActuator, type Actuator } from './win32/actuator'
@@ -94,7 +96,7 @@ function main(): void {
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
-    air: { engaged: false, frozen: false, practice: false, lastGesture: null },
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false,
     gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
@@ -181,6 +183,7 @@ function main(): void {
       win.on('closed', () => {
         if (control === win) control = null
         state.air.practice = false
+        teacher.close()
         air.sync()
       })
       if (page) win.webContents.once('did-finish-load', () => setTimeout(() => !win.isDestroyed() && win.webContents.send('nav', page), 200))
@@ -203,7 +206,8 @@ function main(): void {
     dirty = true
   }, 20_000)
   const speechHost = new SpeechHost(join(modelsDir, SPEECH_MODEL))
-  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows())
+  const tabs = new Tabs(['zen/Profiles', 'Mozilla/Firefox/Profiles'].map((p) => join(app.getPath('appData'), p)))
+  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows(), tabs)
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
 
   const vision: VisionController = new VisionController(core, () => windows.hidden('vision'), () => {
@@ -216,7 +220,7 @@ function main(): void {
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
       face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
-      hands: airOn || speech.needsHands || vision.viewing ? 30 : 0,
+      hands: airOn || state.teach || speech.needsHands || vision.viewing ? 30 : 0,
       phone: session || vision.viewing ? 1.5 : 0
     }
   }, () => micOn || (settings.features.lips && installed(SPEECH_MODEL)), (on) => {
@@ -244,6 +248,7 @@ function main(): void {
   const run = (a: Action, target: number | null = null) => runAction(core, a, runIris, target)
 
   const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm(), () => vision.viewing, (e) => observer.events(e, Date.now()))
+  const teacher = new Teacher(core, store)
   const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), densityOf, (d) => {
     if (d && calibration && !calibration.isDestroyed() && calibrationAt === d.id) return
     calibration?.destroy()
@@ -441,6 +446,7 @@ function main(): void {
     if (sim && vision.viewing) vision.post('view.frame', f)
     // Nothing reacts to the hands, eyes or lips that are being recorded.
     if (state.recorder) return
+    teacher.onFrame(f)
     gaze.onFrame(f)
     if (settings.features.air || state.air.practice || vision.viewing) air.onFrame(f)
     speech.onFrame(f)
@@ -448,6 +454,7 @@ function main(): void {
   }
 
   const tickSecond = () => {
+    if (!sim) tabs.tick(settings.guard.readTabs && guard.engine.checking, Date.now())
     guard.tick()
     if (state.session?.phase === 'asking') syncJudge()
   }
@@ -707,6 +714,12 @@ function main(): void {
       state.air.practice = on
       state.air.lastGesture = null
       syncAll()
+    },
+    'air.teach': (c) => {
+      if (c === 'open' && state.recorder) return core.hint('Close the recorder first')
+      teacher[c]()
+      air.sync()
+      vision.sync()
     },
     'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
     'lips.train': (id) => {

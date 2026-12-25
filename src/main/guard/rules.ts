@@ -42,9 +42,15 @@ export function pageTitle(title: string): string {
   return title.replace(BROWSER_SUFFIX, '').replace(/^\(\d+\+?\)\s*/, '').trim()
 }
 
+/** Start pages that put their name first and a slogan last. */
+const SLOGAN = /^(?:(tiktok) - make your day|(reddit) - (?:the heart of the internet|dive into anything)|(instagram) • .*)$/i
+
 /** The site name most pages put last: "Lecture 4 - YouTube" gives "youtube". */
 export function siteOf(title: string): string {
-  const parts = pageTitle(title).split(/\s+[-—–|•·/:]\s+/)
+  const page = pageTitle(title)
+  const slogan = SLOGAN.exec(page)
+  if (slogan) return (slogan[1] ?? slogan[2] ?? slogan[3])!.toLowerCase()
+  const parts = page.split(/\s+[-—–|•·/:]\s+/)
   return (parts[parts.length - 1] ?? '').trim().toLowerCase()
 }
 
@@ -95,7 +101,7 @@ export function nameOf(raw: string): string {
   const known = NAMES[raw]
   if (known) return known
   const s = raw.replace(/\.exe$/, '').replace(/\.(com|tv|org|net|de)(\/.*)?$/, '').replace(/^.*\./, '').trim()
-  return s ? s[0]!.toUpperCase() + s.slice(1) : raw
+  return NAMES[s] ?? (s ? s[0]!.toUpperCase() + s.slice(1) : raw)
 }
 
 /** More specific and more personal rules win. Unknown apps are neutral and left to the screenshot check. */

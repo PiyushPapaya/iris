@@ -37,6 +37,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - While an Iris window has the focus and no app was in front before, the topmost visible window counts as the app in use.
 - The browser extension and Iris prove to each other that they know the pairing code. The code itself is never sent, so a program that takes the port first learns nothing.
 
+- Open tabs come from the session file of Zen and Firefox, because Zen drops unsigned extensions at every restart. A worker reads it, only during a session. The address of the page in front is found by its title, and only if no other page has the same one.
+- An open distracting tab is mentioned once and never punished. Only tabs used in the last 30 minutes count.
+- A bent head counts from the user's own usual position, learned while typing or using the mouse. It is ignored in sessions with paper, because writing looks the same.
+
 ## Camera
 
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.
@@ -50,6 +54,9 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Signs, pinches and swipes come from two small networks instead of finger distances. See `scripts/train`.
 - A pinch only counts when the fingers were apart shortly before and the hand is calm. Hands that are lifted or lowered close the same way.
 - A swipe also counts when the hand gets lost at its end, because fast hands blur.
+
+- A fist opens the quick wheel, because that is what the user tried. It only counts when an open hand closed and stayed closed for a moment.
+- The user's own examples correct the network instead of replacing it. Shapes unlike every example are left to the network. The second round of examples measures the first; if it is not better, nothing is kept.
 
 ## Gaze
 

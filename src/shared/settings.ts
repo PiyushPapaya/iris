@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 1
+export const SETTINGS_VERSION = 2
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -59,7 +59,7 @@ export const ALLOWED_ACTIONS: Record<GestureId, readonly GestureAction[]> = {
   swipeRight: ['previousApp', 'nextApp', 'back', 'forward', 'none'],
   swipeUp: ['pageDown', 'pageUp', 'taskView', 'showDesktop', 'none'],
   swipeDown: ['pageUp', 'pageDown', 'taskView', 'showDesktop', 'none'],
-  fist: ['freeze', 'none'],
+  fist: ['wheel', 'freeze', 'none'],
   ringPinch: ['wheel', 'click', 'rightClick', 'middleClick', 'none'],
   twoHandZoom: ['zoom', 'none']
 }
@@ -140,6 +140,7 @@ export const settingsSchema = z.object({
     }).prefault({}),
     thresholds: z.object({
       phone: secs(4),
+      headDown: secs(20),
       offZone: secs(15),
       away: secs(30),
       awayQuestion: secs(300, 3600),
@@ -156,6 +157,8 @@ export const settingsSchema = z.object({
       cameraNudge: secs(5)
     }).prefault({}),
     screenChecks: z.boolean().default(false),
+    /** Reads the open tabs of Zen and Firefox from their own session file. */
+    readTabs: z.boolean().default(true),
     modelId: z.string().default('qwen3.5-2b'),
     exclusions: z.array(z.string().min(1).max(120)).default(['1password.exe', 'bitwarden.exe', 'keepass.exe', 'keepassxc.exe', 'signal.exe']),
     rules: z.array(ruleSchema).default(DEFAULT_RULES),
@@ -174,7 +177,7 @@ export const settingsSchema = z.object({
       swipeRight: z.enum(GESTURE_ACTIONS).default('nextApp'),
       swipeUp: z.enum(GESTURE_ACTIONS).default('pageDown'),
       swipeDown: z.enum(GESTURE_ACTIONS).default('pageUp'),
-      fist: z.enum(GESTURE_ACTIONS).default('freeze'),
+      fist: z.enum(GESTURE_ACTIONS).default('wheel'),
       ringPinch: z.enum(GESTURE_ACTIONS).default('wheel'),
       twoHandZoom: z.enum(GESTURE_ACTIONS).default('zoom')
     }).prefault({}),
@@ -214,6 +217,12 @@ const steps: Record<number, (s: Json) => Json> = {
     const general = isObject(s['general']) ? s['general'] : {}
     const gaze = isObject(s['gaze']) ? s['gaze'] : {}
     return 'dim' in general && !('dim' in gaze) ? { ...s, gaze: { ...gaze, dim: general['dim'] } } : s
+  },
+  // 1: a fist could only freeze the cursor. Now it opens the quick wheel.
+  1: (s) => {
+    const air = isObject(s['air']) ? s['air'] : {}
+    const mapping = isObject(air['mapping']) ? air['mapping'] : {}
+    return mapping['fist'] === 'freeze' ? { ...s, air: { ...air, mapping: { ...mapping, fist: 'wheel' } } } : s
   }
 }
 

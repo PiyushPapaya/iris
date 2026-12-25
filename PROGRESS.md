@@ -43,6 +43,29 @@ About 0.35 s pass between the key press and the open microphone (test device).
 
 Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone results per second, 32, 16 and 35 ms each.
 
+## Version 4, started
+
+Follows `PROMPT-v4.md`. **Checked by unit tests and the simulator only. Not tried on the user yet.**
+
+| Part | State |
+| --- | --- |
+| Fist opens the quick wheel | Built. `smoke fist` |
+| Teach my hand | Built. `smoke teach`. No real hand was taught yet |
+| Head down as a sign of doomscrolling | Built. `smoke posture`. The limits come from the calibration of the user's displays and tablet, not from phone use |
+| Open tabs without an extension | Built. The reader found 146 tabs in the real Zen profile in 56 ms. Not tried in a real session yet |
+| Start pages of TikTok, Reddit and Instagram | Unit tests. Before, TikTok and Reddit counted as neutral |
+
+### Needs Piyush
+
+1. Air, Teach my hand: about two minutes. Note the numbers before and after for ring finger and fist.
+2. A session without Paper: type for a minute, then hold the phone in the lap for 30 seconds.
+3. The same session with a TikTok tab open in Zen: is it named, and is it covered when it is in front?
+4. Gaze, set up the tablet again. Its error was 12.4 cm.
+
+### Next
+
+Milestone 1 of `PROMPT-v4.md`: one current activity from all signals, and blocking tried on real windows.
+
 ## Version 1
 
 ### Finished

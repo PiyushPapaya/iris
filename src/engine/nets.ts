@@ -1,4 +1,5 @@
 import type { HandPoints } from '../shared/signals'
+import { shapeOf, type OwnHand } from './personal'
 import raw from './nets.json' with { type: 'json' }
 
 /**
@@ -45,7 +46,7 @@ function softmax(x: Float32Array): number[] {
 
 export type Pose = Record<'palm' | 'fist' | 'two' | 'point' | 'index' | 'middle' | 'ring', number>
 /** How much a hand looks like each known shape, 0 to 1. `index`, `middle` and `ring` are that finger touching the thumb. The rest is "something else". */
-export function poseOf(p: HandPoints, size: number): Pose {
+export function netPose(p: HandPoints, size: number): Pose {
   const cx = (p[5]![0] + p[9]![0]) / 2
   const cy = (p[5]![1] + p[9]![1]) / 2
   // Both hands are looked at as if they were the same one.
@@ -54,6 +55,20 @@ export function poseOf(p: HandPoints, size: number): Pose {
   const [w1, b1, w2, b2, w3, b3] = POSE as [Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]
   const o = softmax(linear(linear(linear(x, w1, b1, true), w2, b2, true), w3, b3, false))
   return { palm: o[1]!, fist: o[2]!, two: o[3]!, point: o[4]!, index: o[5]!, middle: o[6]!, ring: o[7]! }
+}
+
+let own: OwnHand | null = null
+/** The user's own examples, if there are any. */
+export const setOwnHand = (h: OwnHand | null): void => void (own = h)
+
+/** The network, corrected by the user's own examples where the hand looks like one of them. */
+export function poseOf(p: HandPoints, size: number): { pose: Pose; trust: number } {
+  const net = netPose(p, size)
+  const mine = own?.look(shapeOf(p, size))
+  if (!mine) return { pose: net, trust: 0 }
+  const pose = { ...net }
+  for (const k of Object.keys(net) as (keyof Pose)[]) pose[k] = net[k] * (1 - mine.trust) + mine.pose[k] * mine.trust
+  return { pose, trust: mine.trust }
 }
 
 export const SWIPES = ['swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight'] as const

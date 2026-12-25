@@ -39,7 +39,7 @@ export class AirController {
   /** On when the feature is on, or while the practice screen is open. */
   private get active(): boolean {
     const s = this.core.state
-    return !s.paused && !s.suspended && !s.recorder && (this.core.settings.features.air || s.air.practice || this.watched())
+    return !s.paused && !s.suspended && !s.recorder && !s.teach && (this.core.settings.features.air || s.air.practice || this.watched())
   }
   /** Only looking: no mouse, no keys, no change in the pill. */
   private get observing(): boolean {

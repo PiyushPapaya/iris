@@ -1,6 +1,7 @@
 import { webContents, type BrowserWindow } from 'electron'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import type { Core } from '../core'
+import { PHONE_LIKE, PITCH, Posture } from '../../engine/posture'
 
 export interface Needs { face: number; hands: number; phone: number; record?: VisionRates['extra'] }
 const SILENT_MS = 6000
@@ -163,7 +164,7 @@ export class VisionController {
     this.core.changed()
   }
   private clearLive(): void {
-    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
+    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, headDown: null, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
   }
 
   /** A camera that is on but silent means a stuck driver or a hung page. */
@@ -191,6 +192,8 @@ export class VisionController {
   }
 }
 
+const posture = new Posture()
+
 /** Copies the plain facts of a frame into the live values. Fields a frame lacks keep their last value. */
 export function applyFrame(core: Core, f: VisionFrame): void {
   const l = core.live
@@ -200,6 +203,9 @@ export function applyFrame(core: Core, f: VisionFrame): void {
   if (f.face !== undefined) {
     l.face = f.face !== null
     l.signalConfidence.face = f.face?.confidence ?? 0
+    const pitch = f.face && f.face.confidence > 0.5 ? f.face.gaze[PITCH]! : null
+    if (pitch !== null && core.now() - core.lastPhysical < 500) posture.learn(pitch, core.now())
+    l.headDown = pitch === null ? null : posture.down(pitch, l.signalConfidence.phone > PHONE_LIKE)
   }
   if (f.hands !== undefined) l.signalConfidence.hands = Math.max(0, ...f.hands.map((h) => h.score))
   if (f.phone !== undefined) {

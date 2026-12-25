@@ -1,3 +1,4 @@
+import type { Taught } from '../engine/personal'
 import type { RecorderView } from './recording'
 import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings } from './settings'
 import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
@@ -64,6 +65,18 @@ export interface CalibrationView {
   problem: string | null
 }
 
+export interface TeachView {
+  step: number; total: number
+  sign: Taught
+  phase: 'ready' | 'recording' | 'done'
+  progress: number
+  problem: string | null
+  /** Share of the second round that was read right, without and with the first round. */
+  result: { sign: Taught; before: number; after: number }[] | null
+  /** Only kept when it reads the hand better. */
+  kept: boolean
+}
+
 export interface DayStat { day: string; focused: number; drift: number; strikes: number }
 
 export interface UiState {
@@ -77,6 +90,8 @@ export interface UiState {
   onBattery: boolean
   reducedMotion: boolean
   air: { engaged: boolean; frozen: boolean; practice: boolean; lastGesture: { id: GestureId; at: number } | null }
+  teach: TeachView | null
+  handTaught: boolean
   gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; surfaces: SurfaceView[] }
   calibration: CalibrationView | null
   lips: LipView
@@ -110,6 +125,8 @@ export interface Live {
   level: number
   face: boolean | null
   phone: boolean | null
+  /** Bent far below the usual working position. */
+  headDown: boolean | null
   fps: number
   latency: number
   light: number

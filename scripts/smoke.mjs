@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|gaze|displays|lips|dictation|guard|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|posture|gaze|displays|lips|dictation|guard|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -77,6 +77,61 @@ const parts = {
     const n = (await t.log()).log.length
     await t.sim({ gazeX: 0.78 })
     ok('auto focus works without a pinch', await until(async () => (await t.log()).log.slice(n).some((l) => l.startsWith('focus')), 3000))
+  },
+  async fist(t) {
+    await t.set('features.gaze', false)
+    await t.sim({ hand: 'palm' })
+    await until(async () => (await t.state()).air.engaged)
+    // The wheel opens on the display with the cursor, whichever that is.
+    const wheel = async () => (await Promise.all(t.app.windows().filter((w) => w.url().endsWith('role=overlay')).map((w) => w.evaluate(() => document.body.innerText.includes('Next tab'))))).includes(true)
+    await t.sim({ hand: 'fist' })
+    ok('a fist opens the quick wheel', await until(wheel, 3000))
+    const n = (await t.log()).log.length
+    for (let i = 1; i <= 10; i++) {
+      await t.sim({ handY: 0.6 - i * 0.012 })
+      await wait(40)
+    }
+    await t.sim({ hand: 'palm' })
+    ok('opening the hand runs the action', await until(async () => (await t.log()).log.slice(n).some((l) => l.includes('ctrl+tab')), 3000), (await t.log()).log.slice(n))
+    ok('and closes the wheel', await until(async () => !(await wheel())))
+  },
+  async teach(t) {
+    await t.sim({ hand: 'palm' })
+    await t.control.click('nav button:has-text("Air")')
+    await t.control.locator('.set', { hasText: 'Teach my hand' }).locator('button', { hasText: 'Start' }).click()
+    await t.control.locator('h1', { hasText: 'Relaxed hand' }).waitFor()
+    ok('hand control rests while teaching', await until(async () => !(await t.state()).air.engaged))
+    if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'teach.png') })
+    const signs = ['none', 'palm', 'fist', 'two', 'point', 'index', 'middle', 'ring']
+    await t.sim({ hand: 'none' })
+    await t.control.keyboard.press('Space')
+    ok('a missing hand is noticed', await until(async () => (await t.state()).teach?.problem, 9000))
+    for (let i = 0; i < 16; i++) {
+      const sign = signs[i % 8]
+      // The simulator has no relaxed hand; a low moving palm has to do.
+      await t.sim(i % 8 < 5 ? { hand: sign === 'none' ? 'palm' : sign, pinch: 'none' } : { hand: 'point', pinch: sign })
+      await t.control.keyboard.press('Space')
+      await until(async () => { const x = (await t.state()).teach; return x.phase === 'done' || (x.step === i + 1 && x.phase === 'ready') }, 9000)
+    }
+    const end = (await t.state()).teach
+    ok('two rounds end with a measured result', end?.phase === 'done' && end.result.length === 8, end)
+    await t.control.locator('button', { hasText: 'Done' }).waitFor()
+    if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'teach-done.png') })
+    await t.control.click('text=Done')
+    ok('and the page returns', await until(async () => (await t.state()).teach === null))
+  },
+  async posture(t) {
+    await t.call('session.start', { goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'adaptive', places: ['laptop'] })
+    const session = async () => (await t.state()).session
+    await until(async () => (await session())?.state === 'FOCUSED')
+    await t.sim({ gazeY: 2.2, idle: true })
+    await wait(400)
+    await t.run('skip:14')
+    ok('a short look down is fine', (await session()).reason?.text.startsWith('Head down') !== true, await session())
+    await t.run('skip:10')
+    ok('a long one is noticed', (await session()).reason?.text.startsWith('Head down'), await session())
+    await t.sim({ gazeY: 0.5, idle: false })
+    ok('and forgiven when the head comes up', await until(async () => (await session()).state === 'FOCUSED'))
   },
   async displays(t) {
     const s = await t.state()

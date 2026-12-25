@@ -166,8 +166,9 @@ describe('air control', () => {
     }
   })
   it('freezes with a fist', () => {
-    const r = new Rig().engage()
-    r.hand({ pose: 'fist' }, 10, (i) => ({ x: 0.8 + i * 0.02 }))
+    const r = new Rig()
+    r.air.configure({ ...cfg, mapping: { ...cfg.mapping, fist: 'freeze' } })
+    r.engage().hand({ pose: 'fist' }, 10, (i) => ({ x: 0.8 + i * 0.02 }))
     expect(r.log).toEqual([])
     expect(r.air.state.frozen).toBe(true)
   })
@@ -178,6 +179,23 @@ describe('air control', () => {
     expect(r.log.find((e) => e.type === 'wheelRun')).toEqual({ type: 'wheelRun', index: 0 })
     expect(wheelIndex({ x: 1, y: 0.4 })).toBe(2)
     expect(wheelIndex({ x: 0.1, y: 0 })).toBeNull()
+  })
+  it('opens the wheel with a fist and runs the action when the hand opens', () => {
+    const r = new Rig().engage()
+    r.hand({ pose: 'fist' }, 8).hand({ pose: 'fist' }, 10, (i) => ({ y: 0.6 - i * 0.01 })).hand({ pose: 'palm', y: 0.5 }, 8)
+    expect(r.types()).toEqual(['wheelOpen', 'wheelMove', 'wheelRun'])
+    expect(r.log.find((e) => e.type === 'wheelRun')).toEqual({ type: 'wheelRun', index: 0 })
+  })
+  it('keeps the wheel open when single frames are misread', () => {
+    const r = new Rig().engage()
+    r.hand({ pose: 'fist' }, 8)
+    for (let i = 0; i < 6; i++) r.hand({ pose: 'point' }, 1).hand({ pose: 'fist' }, 4)
+    expect(r.types()).toEqual(['wheelOpen'])
+  })
+  it('does not open the wheel for a short fist', () => {
+    const r = new Rig().engage()
+    r.hand({ pose: 'fist' }, 3).hand({ pose: 'palm' }, 10)
+    expect(r.types()).toEqual([])
   })
   it('ignores hands far from the calibrated face', () => {
     const r = new Rig()

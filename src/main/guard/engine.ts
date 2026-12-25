@@ -18,12 +18,16 @@ export interface Facts {
   eyes: Zone | null
   face: boolean | null
   phone: boolean | null
+  /** The head is bent far below the displays. */
+  headDown: boolean | null
+  /** Distracting sites among the tabs used lately. */
+  tabs: string[]
   camera: 'ok' | 'blocked' | 'unknown'
   idleMs: number
   screenStillMs: number | null
 }
 
-type Source = 'app' | 'screen' | 'private' | 'phone' | 'eyes' | 'idle'
+type Source = 'app' | 'screen' | 'private' | 'phone' | 'posture' | 'eyes' | 'idle'
 export interface Evidence {
   source: Source
   key: string
@@ -31,7 +35,7 @@ export interface Evidence {
   text: string
   target: Classified | null
 }
-const isCamera = (s: Source) => s === 'phone' || s === 'eyes' || s === 'idle'
+const isCamera = (s: Source) => s === 'phone' || s === 'posture' || s === 'eyes' || s === 'idle'
 
 export interface SessionStart { goal: string; minutes: number; mode: GuardMode; places: Place[] }
 
@@ -84,8 +88,8 @@ export class GuardEngine {
   private last = 0
   private cfg: GuardConfig
   /** How long each camera signal has been true, for the live view. */
-  private ran: Record<'phone' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
-  private holds = { phone: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000) }
+  private ran: Record<'phone' | 'posture' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, posture: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
+  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000) }
   private episode: { key: string; since: number; struck: string | null } | null = null
   private block: { why: Evidence; since: number; unlockAt: number; goneSince: number | null } | null = null
   private repeats = new Map<string, { at: number; count: number }>()
@@ -95,6 +99,7 @@ export class GuardEngine {
   private notice: { text: string; until: number } | null = null
   private question: Question | null = null
   private asked = new Set<string>()
+  private toldTabs = new Set<string>()
   /** Answers that last for the session: page or app key to "part of the goal or not". */
   private answers = new Map<string, boolean>()
   private muted = new Map<string, number>()
@@ -187,6 +192,7 @@ export class GuardEngine {
     }
 
     this.trackHops(now, facts)
+    this.noteTabs(now, facts.tabs)
     this.askAboutVideo(facts)
     const found = this.judge(now, facts)
     this.state = found.state
@@ -221,6 +227,8 @@ export class GuardEngine {
       face: h.face.update(f.camera === 'ok' && f.face === false, now),
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
       phone: h.phone.update(f.camera === 'ok' && (f.phone === true || f.eyes === 'phone') && f.idleMs > 3000, now),
+      // Writing on paper bends the head as well. A tablet of this session is known by its calibration.
+      posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !this.s!.places.includes('paper') && f.eyes !== 'tablet', now),
       eyes: h.eyes.update(f.camera === 'ok' && f.eyes === 'none' && f.idleMs > 5000, now),
       idle: h.idle.update(f.camera === 'ok' && (f.eyes === 'none' || f.eyes === 'phone') && f.idleMs > 1000 && (f.screenStillMs ?? 0) > 1000, now),
       sensitive: h.sensitive.update(f.sensitive !== null, now)
@@ -238,6 +246,7 @@ export class GuardEngine {
       f.sensitive === 'private' && ms.sensitive >= t.privateWindow * 1000 ? { source: 'private', key: 'private', label: 'Private window', text: 'Private window', target: f.front } : null,
       f.sensitive === 'excluded' && ms.sensitive >= t.excludedApp * 1000 ? { source: 'private', key: 'excluded', label: f.front?.label ?? 'Private app', text: `${f.front?.label ?? 'Private app'} open`, target: f.front } : null,
       ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: f.phone ? 'Phone in hand' : 'Eyes on your phone', target: null } : null,
+      ms.posture >= t.headDown * 1000 ? { source: 'posture', key: 'posture', label: 'Head down', text: `Head down for ${Math.round(ms.posture / 1000)} s, phone?`, target: null } : null,
       ms.idle >= t.fakeStudy * 1000 ? { source: 'idle', key: 'idle', label: 'No activity', text: 'Nothing has moved for a while', target: null } : null,
       ms.eyes >= t.offZone * 1000 ? { source: 'eyes', key: 'eyes', label: 'Looking away', text: 'Eyes off your work', target: null } : null
     ]
@@ -389,6 +398,15 @@ export class GuardEngine {
       this.notice = { text: `${this.hops.length} window switches in a minute`, until: now + 6000 }
       this.hops = []
     }
+  }
+
+  /** Says once per site that it is still open. An open tab alone is never held against the user. */
+  private noteTabs(now: number, sites: string[]): void {
+    if (this.notice) return
+    const fresh = sites.filter((x) => !this.toldTabs.has(x))
+    if (fresh.length === 0) return
+    for (const x of fresh) this.toldTabs.add(x)
+    this.notice = { text: `Still open: ${fresh.slice(0, 3).join(', ')}. Close it?`, until: now + 8000 }
   }
 
   private askAboutVideo(f: Facts): void {
@@ -544,7 +562,7 @@ export class GuardEngine {
   evidence(): { text: string; seconds: number; limit: number }[] {
     const t = this.cfg.thresholds
     const e = (text: string, ms: number, limit: number) => ({ text, seconds: Math.round(ms / 1000), limit })
-    return [e('Phone in hand', this.ran.phone, t.phone), e('Eyes off your work', this.ran.eyes, t.offZone), e('Nobody in view', this.ran.face, t.away), e('Nothing has moved', this.ran.idle, t.fakeStudy), e('Camera covered', this.ran.camera, t.cameraRestore)]
+    return [e('Phone in hand', this.ran.phone, t.phone), e('Head down', this.ran.posture, t.headDown), e('Eyes off your work', this.ran.eyes, t.offZone), e('Nobody in view', this.ran.face, t.away), e('Nothing has moved', this.ran.idle, t.fakeStudy), e('Camera covered', this.ran.camera, t.cameraRestore)]
   }
 
   view(now: number): SessionView | null {

@@ -12,6 +12,7 @@ export function Sees({ go }: PageProps) {
   const s = useUi()
   const face = useLive((l) => l.face)
   const phone = useLive((l) => l.phone)
+  const down = useLive((l) => l.headDown)
   const zone = useLive((l) => l.zone)
   const handSeen = useLive((l) => l.hand.present)
   const dark = useLive((l) => l.light < 0.08)
@@ -28,6 +29,7 @@ export function Sees({ go }: PageProps) {
       <Setting name="Face"><Value>{yes(on ? face : null, 'In view', 'Nobody in view')}</Value></Setting>
       <Setting name="Eyes on"><Value>{!on || zone === null ? (s.gaze.calibrated ? 'Not clear' : 'Needs a calibration') : ZONE[zone]}</Value></Setting>
       <Setting name="Phone"><Value>{yes(on ? phone : null, 'In your hand', 'Not in view')}</Value></Setting>
+      <Setting name="Head"><Value>{yes(on ? down : null, 'Bent far down', 'Up')}</Value></Setting>
       <Setting name="Hand"><Value>{!s.settings.features.air ? 'Air Control is off' : handSeen ? (s.air.engaged ? 'Moving the cursor' : 'In view') : 'Not in view'}</Value></Setting>
       <Setting name="Guard"><Value>{g ? { FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[g.state] : 'No session'}</Value></Setting>
       {s.settings.general.developer && <Setting name="Developer" about="Frames per second, time per frame, confidence for face, hands and phone"><Value>{`${fps} fps, ${latency} ms, ${conf}`}</Value></Setting>}

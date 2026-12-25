@@ -56,7 +56,7 @@ export function Settings({ go }: PageProps) {
       </section>
       <section>
         <h2>Your data</h2>
-        <Setting name="Export" about="Settings, calibration, command templates and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
+        <Setting name="Export" about="Settings, calibration, command templates, your hand signs and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
         <Setting name="Recorded examples" about={gone ? 'Deleted.' : 'Landmark numbers of your hands and face from the live view recorder. No pictures.'}><button className="btn" onClick={() => void call('rec.run', 'delete').then(() => setGone(true))}>Delete</button></Setting>
         <Setting name="Delete all data" about={sure ? 'Removes all of that and restarts Iris. This cannot be undone.' : 'Everything listed above. Downloaded models stay.'}>
           {sure ? <><button className="btn" onClick={() => setSure(false)}>Keep it</button><button className="btn main" onClick={() => void call('data.deleteAll')}>Delete</button></> : <button className="btn" onClick={() => setSure(true)}>Delete</button>}

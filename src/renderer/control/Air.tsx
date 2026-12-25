@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { Taught } from '../../engine/personal'
 import { ACTION_NAMES, GESTURE_NAMES } from '../../shared/labels'
 import { ALLOWED_ACTIONS, GESTURES, type GestureId } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
@@ -15,12 +16,17 @@ export function Air({ go: _ }: PageProps) {
   const a = s.settings.air
   const [practice, setPractice] = useState(false)
   const [edit, setEdit] = useState<number | null>(null)
+  if (s.teach) return <Teach />
   if (practice) return <Practice gestures={[...GESTURES]} done={() => setPractice(false)} />
   return (
     <>
       <header><h1>Air Control</h1><p>Move the cursor with your hand. Raise your hand and make a sign; Iris reacts at once. Lower it to stop. Your mouse always wins.</p></header>
       <Setting name="Air Control" about="Uses the camera while it is on."><Switch label="Air Control" on={s.settings.features.air} onChange={(v) => set('features.air', v)} /></Setting>
       <Setting name="Practice" about="Try every gesture. Nothing on your desktop reacts."><button className="btn" onClick={() => setPractice(true)}>Open</button></Setting>
+      <Setting name="Teach my hand" about={s.handTaught ? 'Iris knows your signs. Teach them again when the camera or the light has changed.' : 'Show each sign twice, about two minutes. Helps most when ring finger or fist are not recognized.'}>
+        {s.handTaught && <button className="link" onClick={() => void call('air.teach', 'forget')}>Forget</button>}
+        <button className="btn" onClick={() => void call('air.teach', 'open')}>{s.handTaught ? 'Again' : 'Start'}</button>
+      </Setting>
       <section>
         <h2>Feel</h2>
         <Setting name="Cursor speed" about="Slow hands are always precise; this changes the fast part most."><Slider label="Cursor speed" value={a.sensitivity} min={0.2} max={3} step={0.1} format={times} onChange={(v) => set('air.sensitivity', v)} /></Setting>
@@ -39,6 +45,59 @@ export function Air({ go: _ }: PageProps) {
           : <Setting key={w.id} name={w.label} about={describe(w.action)}><button className="btn" onClick={() => setEdit(i)}>Edit</button></Setting>)}
       </section>
     </>
+  )
+}
+
+const SIGNS: Record<Taught, [name: string, how: string]> = {
+  other: ['Relaxed hand', 'Hold your hand loosely in view, as if it had nothing to do. Move it a little.'],
+  palm: ['Open hand', 'Spread your fingers and face the camera.'],
+  fist: ['Fist', 'Close your hand.'],
+  two: ['Two fingers', 'Index and middle finger up, the others closed.'],
+  point: ['Pointing', 'Only the index finger up.'],
+  index: ['Thumb and index finger', 'Let the tips touch.'],
+  middle: ['Thumb and middle finger', 'Let the tips touch.'],
+  ring: ['Thumb and ring finger', 'Let the tips touch.']
+}
+const pct = (v: number) => `${Math.round(v * 100)} %`
+
+/** The user shows every sign twice. The second round measures what the first one taught. */
+function Teach() {
+  const s = useUi()
+  const t = s.teach!
+  const recording = t.phase === 'recording'
+  const close = () => void call('air.teach', 'close')
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.repeat) return
+      if (e.key === 'Escape') void call('air.teach', 'close')
+      if (e.key === ' ') {
+        e.preventDefault()
+        void call('air.teach', 'record')
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
+  if (t.result) return (
+    <>
+      <header><h1>{t.kept ? 'Iris learned your hand' : 'Nothing changed'}</h1><p>{t.kept ? 'How often each sign was read right in your second round, before and now.' : 'Your examples did not read your hand better than before, so they were not kept.'}</p></header>
+      {t.result.map((r) => <Setting key={r.sign} name={SIGNS[r.sign][0]}><span className="dim">{pct(r.before)}</span><span>{pct(r.after)}</span></Setting>)}
+      <div className="row" style={{ marginTop: 24 }}><button className="btn tall main" onClick={close}>Done</button></div>
+    </>
+  )
+  return (
+    <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
+      <h1>{SIGNS[t.sign][0]}</h1>
+      <p className="dim" style={{ marginTop: 8, minHeight: 60, maxWidth: 420 }} role="status">
+        {s.camera !== 'on' ? 'Waiting for the camera.' : recording ? 'Hold the sign. Turn and move your hand slowly.' : t.problem ?? `${SIGNS[t.sign][1]} Then press Space with your other hand.`}
+      </p>
+      <progress aria-label="Recorded" value={t.progress} style={{ width: 280, marginTop: 24 }} />
+      <div className="row" style={{ marginTop: 24 }}>
+        <button className="btn tall" onClick={close}>Close</button>
+        <button className="btn tall main" disabled={recording || s.camera !== 'on'} onClick={(e) => { e.currentTarget.blur(); void call('air.teach', 'record') }}>Record</button>
+      </div>
+      <small style={{ marginTop: 16 }}>{t.step + 1} of {t.total}, round {t.step < t.total / 2 ? 1 : 2}</small>
+    </div>
   )
 }
 

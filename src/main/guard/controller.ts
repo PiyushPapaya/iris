@@ -6,6 +6,7 @@ import { mayCapture, SHOT_WIDTH } from '../judge/capture'
 import { blackShare, hashDistance, SAME_SCREEN } from '../judge/image'
 import type { Shot } from '../judge/judge'
 import type { Store } from '../store'
+import type { Tabs } from '../tabs/controller'
 import { isProtected } from '../win32/windows'
 import { GuardEngine, type Facts, type SessionStart } from './engine'
 import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
@@ -37,7 +38,8 @@ export class GuardController {
     private readonly capture: Capture,
     private readonly saveSettings: () => void,
     /** Reads the window list afresh; the privacy gate never decides on an old one. */
-    private readonly refresh: () => void
+    private readonly refresh: () => void,
+    private readonly tabs: Tabs
   ) {
     this.engine = new GuardEngine(core.settings.guard)
   }
@@ -75,7 +77,7 @@ export class GuardController {
 
   private classify(w: WindowInfo): Classified {
     const fresh = this.tab && w.hwnd === this.core.front?.hwnd && this.core.now() - this.tab.at < 5000 ? this.tab : null
-    const c = classify(w, this.core.settings.guard.rules, this.engine.subject, fresh)
+    const c = classify(w, this.core.settings.guard.rules, this.engine.subject, fresh ?? this.tabs.find(w.title))
     const said = this.engine.answerFor(c.key) ?? this.engine.answerFor(`video:${c.title}`) ?? this.engine.answerFor(`goal:${c.title}`)
     if (said === false) return { ...c, cls: 'distracting' }
     if (said === true && c.cls === 'distracting') return { ...c, cls: 'neutral' }
@@ -109,6 +111,8 @@ export class GuardController {
         eyes: trust && live.face !== null && core.state.gaze.calibrated ? live.zone : null,
         face: trust ? live.face : null,
         phone: trust ? live.phone : null,
+        headDown: trust && live.face ? live.headDown : null,
+        tabs: core.settings.guard.readTabs ? this.tabs.distracting(core.settings.guard.rules, this.engine.subject, now) : [],
         camera: blocked ? 'blocked' : trust ? 'ok' : 'unknown',
         idleMs: core.idleMs(),
         screenStillMs: this.still ? now - this.still.since : null

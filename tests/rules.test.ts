@@ -8,6 +8,10 @@ describe('classification', () => {
   it.each([
     ['zen.exe', 'Instagram — Zen Browser', 'distracting'],
     ['zen.exe', '(3) Home / X — Zen Browser', 'distracting'],
+    ['zen.exe', 'TikTok - Make Your Day — Zen Browser', 'distracting'],
+    ['zen.exe', 'Reddit - The heart of the internet — Zen Browser', 'distracting'],
+    ['zen.exe', 'Instagram • Messages — Zen Browser', 'distracting'],
+    ['zen.exe', 'TikTok - Wikipedia — Zen Browser', 'neutral'],
     ['brave.exe', 'funny : r/ProgrammerHumor - Brave', 'distracting'],
     ['zen.exe', 'Some stream - Twitch — Zen Browser', 'distracting'],
     ['zen.exe', 'Lecture 4 - YouTube — Zen Browser', 'neutral'],

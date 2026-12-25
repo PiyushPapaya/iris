@@ -12,6 +12,7 @@ import { Models } from './Models'
 type Thresholds = Settings['guard']['thresholds']
 const LIMITS: [keyof Thresholds, string, string, number, number, number][] = [
   ['phone', 'Phone in hand', 'How long you can hold it before Guard reacts.', 1, 60, 1],
+  ['headDown', 'Head down', 'Bent far below the displays without typing. Not used in sessions with paper.', 5, 120, 5],
   ['offZone', 'Looking elsewhere', 'Eyes away from every place of the session.', 5, 120, 5],
   ['away', 'Away from the desk', 'The timer pauses after this long without a face. No strike.', 10, 300, 10],
   ['awayQuestion', 'Ask after a longer absence', 'Then Guard asks if you still want the session.', 60, 1800, 60],
@@ -50,6 +51,10 @@ export function Guard(_: PageProps) {
             <Setting name="Cover it" about="After the reminder."><Optional value={g.custom.blockAfter} fallback={20} path="guard.custom.blockAfter" label="Cover after" /></Setting>
             <Setting name="Strikes until Hardcore" about="0 never switches."><Slider label="Strike limit" value={g.custom.strikeLimit} min={0} max={10} step={1} format={String} onChange={(v) => set('guard.custom.strikeLimit', v)} /></Setting>
           </>}
+        </section>
+        <section>
+          <h2>Browser tabs</h2>
+          <Setting name="Read open tabs of Zen and Firefox" about="Only during sessions, from the file in which the browser keeps its own open tabs. No extension needed. Addresses stay in memory; private windows are not in it."><Switch label="Read open tabs" on={g.readTabs} onChange={(v) => set('guard.readTabs', v)} /></Setting>
         </section>
         <section>
           <h2>Screen checks</h2>

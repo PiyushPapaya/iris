@@ -59,9 +59,13 @@ npm run build      # dist\Iris <version>.msi, for the current user, no admin rig
 
 **Smart App Control.** The installer is not signed. While Smart App Control is on, Windows refuses to start the installed `Iris.exe`, as it does with every unsigned program it does not know. Iris does not work around that. `npm run dev` is not affected. To use the installed app you need a code signing certificate (set `CSC_LINK` and `CSC_KEY_PASSWORD` for electron-builder), or a PC without Smart App Control. Once turned off, Smart App Control may not be easy to turn on again, so do not turn it off only for Iris.
 
+## Open tabs
+
+During a session Guard reads the open tabs of Zen and Firefox from the file in which the browser keeps them itself. Nothing has to be installed. Guard names distracting tabs once and recognizes a page by its address. The file lags by some seconds. Turn it off under Guard, Browser tabs.
+
 ## Browser extension (optional)
 
-Without it, Guard goes by window titles. With it, Guard also knows the domain and path of the active tab, so it can tell YouTube Shorts from a lecture. It sends nothing else, only to `127.0.0.1`, and nothing about private windows.
+Mostly useful for Brave, Chrome and Edge, or if Zen should be read without a delay. With it, Guard knows the domain and path of the active tab, so it can tell YouTube Shorts from a lecture. It sends nothing else, only to `127.0.0.1`, and nothing about private windows.
 
 1. In Iris: Settings, Browser extension, turn it on, Copy code.
 2. Install the folder `extension`:
@@ -75,7 +79,8 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 - Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
-- Stored: settings, calibration numbers, command templates (landmark numbers), examples you recorded (landmark numbers) and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
+- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers) and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
+- The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
 - Text on the screen is treated as data. A page that says "this is on goal" does not change Guard's rules.
 - Guard minimizes or covers. It never closes a window or ends a program.
@@ -85,6 +90,8 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Feels wrong | Change first |
 | --- | --- |
 | Cursor too fast, too slow or shaky | Air, Cursor speed |
+| Ring finger or fist are not recognized | Air, Teach my hand |
+| Guard blames your phone when you only look down | Guard, Time limits, Head down; or choose Paper for the session |
 | Hand control starts by accident | Air, Wait for an open palm |
 | Wrong window lights up | Gaze, Touch-up; then calibrate again in the light you work in |
 | Window lights up too early or too late | Gaze, Look time |
@@ -96,7 +103,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 ```
 npm run check      # types, lint, unit tests
-npm run smoke      # drives every feature in the simulator [-- air gaze displays lips dictation guard record keys fallback]
+npm run smoke      # drives every feature in the simulator [-- air fist teach posture gaze displays lips dictation guard record keys fallback]
 npm run shots      # photographs every screen at 100% and 150%, over white and black
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run replay                        # recordings through the engines, see above

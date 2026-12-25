@@ -16,6 +16,10 @@ const READY_MS = 90
 const PINCHED = 0.6
 /** Hand sizes per second. */
 const CALM = 2.5
+/** A fist opens the wheel after this long, and only when an open hand closed. Short flickers do not let go of it. */
+const FIST_MS = 180
+const FIST_KEEP = 0.4
+const FIST_GAP_MS = 150
 
 export type Button = 'left' | 'right' | 'middle'
 export type AirEvent =
@@ -42,6 +46,7 @@ export interface AirConfig {
 }
 
 type Finger = 'index' | 'middle' | 'ring'
+type Holder = Finger | 'fist'
 const FINGERS: Finger[] = ['index', 'middle', 'ring']
 
 export interface HandShape {
@@ -69,7 +74,12 @@ export function handShape(p: HandPoints): HandShape {
   const size = handSize(p)
   const ext = (tip: number, pip: number) => dist(at(tip), at(0)) > dist(at(pip), at(0)) * 1.12
   const pinch = { index: dist(at(4), at(8)) / size, middle: dist(at(4), at(12)) / size, ring: dist(at(4), at(16)) / size }
-  const pose = poseOf(p, size)
+  const { pose, trust } = poseOf(p, size)
+  // A covered fingertip is often placed wrong. The user's own examples then know better than the distance.
+  if (trust > 0.5) for (const f of FINGERS) {
+    if (pose[f] > PINCHED) pinch[f] = Math.min(pinch[f], PINCH_START - 0.05)
+    else if (pose[f] < 0.1) pinch[f] = Math.max(pinch[f], PINCH_APPROACH + 0.05)
+  }
   return {
     size,
     anchor: { x: (at(5)[0] + at(9)[0]) / 2, y: (at(5)[1] + at(9)[1]) / 2 },
@@ -118,7 +128,7 @@ export class AirEngine {
   private last: { p: Point; raw: Point; t: number; size: number } | null = null
   private palmSince: number | null = null
   private seenAt = 0
-  private active: { finger: Finger; action: GestureAction; at: number; from: Point; moved: boolean } | null = null
+  private active: { finger: Holder; action: GestureAction; at: number; from: Point; moved: boolean } | null = null
   private held: Button | null = null
   private zoom: { last: number } | null = null
   private scrollVel = 0
@@ -128,6 +138,9 @@ export class AirEngine {
   private shownAt = 0
   private apart: Record<Finger, number> = { index: -1e9, middle: -1e9, ring: -1e9 }
   private wheelIndex: number | null = null
+  private fist: { since: number; seen: number; from: Point } | null = null
+  /** The last time this hand was clearly no fist. */
+  private openAt = -1e9
   private tickAt = 0
 
   constructor(private cfg: AirConfig) {}
@@ -165,6 +178,8 @@ export class AirEngine {
 
   private clearMotion(): void {
     this.last = null
+    this.fist = null
+    this.openAt = -1e9
     this.swipes.reset()
     this.apart = { index: -1e9, middle: -1e9, ring: -1e9 }
     this.fx.reset()
@@ -224,9 +239,10 @@ export class AirEngine {
     }
 
     this.seenAt = now
+    this.watchFist(shape, now)
     const other = hands.find((h) => h !== main)
     const { dx, dy, speed } = this.track(shape, now)
-    const gap = Math.min(...FINGERS.filter((f) => shape.pose.point < SURE && now - this.apart[f] < CLOSING_MS).map((f) => shape.pinch[f]), this.active ? shape.pinch[this.active.finger] : 1)
+    const gap = Math.min(...FINGERS.filter((f) => shape.pose.point < SURE && now - this.apart[f] < CLOSING_MS).map((f) => shape.pinch[f]), this.active && this.active.finger !== 'fist' ? shape.pinch[this.active.finger] : 1)
     this.state = { ...this.state, present: true, frozen: false, pinch: pinchStrength(gap) }
 
     if (this.cfg.mapping.twoHandZoom === 'zoom' && other && this.twoHandZoom(shape, handShape(other), out)) return out
@@ -246,6 +262,13 @@ export class AirEngine {
       return out
     }
 
+    if (this.fist && this.cfg.mapping.fist === 'wheel') {
+      // The hand holds still from the first moment, so the wheel opens where the cursor was.
+      this.scrolling = false
+      this.scrollVel = 0
+      if (now - this.fist.since >= FIST_MS && this.fist.seen === now) this.openWheel('fist', this.fist.from, now, out)
+      return out
+    }
     if (shape.fist && this.cfg.mapping.fist === 'freeze') {
       this.state = { ...this.state, frozen: true }
       this.scrolling = false
@@ -279,6 +302,22 @@ export class AirEngine {
     out.push({ type: 'gesture', id })
     const action = this.cfg.mapping[id]
     if (action !== 'none') out.push({ type: 'swipe', action })
+  }
+
+  private watchFist(s: HandShape, now: number): void {
+    const p = s.pose.fist
+    if (p < FIST_KEEP) this.openAt = this.fist && now - this.fist.seen <= FIST_GAP_MS ? this.openAt : now
+    if (this.fist) {
+      if (p >= FIST_KEEP) this.fist.seen = now
+      else if (now - this.fist.seen > FIST_GAP_MS) this.fist = null
+    } else if (s.fist && now - this.openAt < CLOSING_MS && this.speed < CALM) this.fist = { since: now, seen: now, from: s.anchor }
+  }
+
+  private openWheel(finger: Holder, from: Point, now: number, out: AirEvent[]): void {
+    this.active = { finger, action: 'wheel', at: now, from, moved: false }
+    this.wheelIndex = null
+    if (finger === 'fist') out.push({ type: 'gesture', id: 'fist' })
+    out.push({ type: 'wheelOpen' })
   }
 
   /** The finger that just closed on the thumb. */
@@ -346,6 +385,7 @@ export class AirEngine {
     if (!finger) return false
     const id = GESTURE_OF[finger]
     const action = this.cfg.mapping[id]
+    this.fist = null
     this.active = { finger, action, at: now, from: s.anchor, moved: false }
     this.scrollVel = 0
     this.scrolling = false
@@ -355,8 +395,7 @@ export class AirEngine {
       this.held = button
       out.push({ type: 'down', button })
     } else if (action === 'wheel') {
-      this.wheelIndex = null
-      out.push({ type: 'wheelOpen' })
+      this.openWheel(finger, s.anchor, now, out)
     } else if (action === 'back' || action === 'forward') out.push({ type: 'swipe', action })
     return true
   }
@@ -364,14 +403,14 @@ export class AirEngine {
   private continuePinch(s: HandShape, dx: number, dy: number, speed: { v: number }, now: number, out: AirEvent[]): void {
     const a = this.active!
     const off = { x: (s.anchor.x - a.from.x) / s.size, y: (s.anchor.y - a.from.y) / s.size }
-    if (s.pinch[a.finger] > PINCH_RELEASE) {
+    if (a.finger === 'fist' ? !this.fist : s.pinch[a.finger] > PINCH_RELEASE) {
       if (this.held) out.push({ type: 'up', button: this.held })
       if (a.action === 'wheel') out.push({ type: 'wheelRun', index: this.wheelIndex })
       this.held = null
       this.active = null
       this.wheelIndex = null
       // Ready for the second half of a double click.
-      this.apart[a.finger] = now
+      if (a.finger !== 'fist') this.apart[a.finger] = now
       return
     }
     if (a.action === 'wheel') {
