@@ -9,7 +9,7 @@ const HINT = { hotkey: 'ctrl+shift+t', app: 'notepad or spotify:', url: 'https:/
 export const describe = (a: Action) => (a.type === 'hotkey' ? a.keys : a.type === 'app' ? `Opens ${a.target}` : a.type === 'url' ? a.url : FN[a.fn])
 
 /** Name and action of a mouthed command or a wheel entry. */
-export function ActionForm({ start, onSave, onCancel }: { start: LipCommand; onSave: (c: LipCommand) => void; onCancel: () => void }) {
+export function ActionForm({ start, save = 'Save', onSave, onCancel }: { start: LipCommand; save?: string; onSave: (c: LipCommand) => void; onCancel: () => void }) {
   const [label, setLabel] = useState(start.label)
   const [type, setType] = useState(start.action.type)
   const a = start.action
@@ -24,7 +24,7 @@ export function ActionForm({ start, onSave, onCancel }: { start: LipCommand; onS
       {type === 'iris' ? <Select label="Function" value={fn} options={Object.entries(FN) as [typeof fn, string][]} onChange={setFn} /> : <input className="field grow" aria-label="Action" placeholder={HINT[type]} value={text} onChange={(e) => setText(e.target.value)} />}
       <span className="grow" style={{ flex: type === 'iris' ? 1 : 0 }} />
       <button type="button" className="link" onClick={onCancel}>Cancel</button>
-      <button className="btn main" disabled={!action || !label.trim()}>Save</button>
+      <button className="btn main" disabled={!action || !label.trim()}>{save}</button>
     </form>
   )
 }

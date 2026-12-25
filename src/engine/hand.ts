@@ -1,6 +1,7 @@
 import type { GestureAction, GestureId } from '../shared/settings'
 import type { HandPoints, Point, VisionFrame } from '../shared/signals'
-import { poseOf, SwipeDetector, type Pose, type Swipe } from './nets'
+import { MotionDetector } from './motion'
+import { poseOf, SwipeDetector, SWIPES, type Pose, type Swipe } from './nets'
 import { OneEuro } from './oneEuro'
 
 /** All distances are divided by hand size, so gestures work at any distance from the camera. */
@@ -35,6 +36,8 @@ export type AirEvent =
   | { type: 'wheelMove'; index: number | null }
   | { type: 'wheelRun'; index: number | null }
   | { type: 'gesture'; id: GestureId }
+  /** A gesture that the user recorded. */
+  | { type: 'own'; id: string }
 
 export interface AirConfig {
   sensitivity: number
@@ -134,6 +137,7 @@ export class AirEngine {
   private scrollVel = 0
   private scrolling = false
   readonly swipes = new SwipeDetector()
+  private motions = new MotionDetector()
   private speed = 0
   private shownAt = 0
   private apart: Record<Finger, number> = { index: -1e9, middle: -1e9, ring: -1e9 }
@@ -181,6 +185,7 @@ export class AirEngine {
     this.fist = null
     this.openAt = -1e9
     this.swipes.reset()
+    this.motions.reset()
     this.apart = { index: -1e9, middle: -1e9, ring: -1e9 }
     this.fx.reset()
     this.fy.reset()
@@ -229,12 +234,14 @@ export class AirEngine {
     if (!this.last || now - this.last.t > 250) this.shownAt = now
     const shape = handShape(main)
     for (const f of FINGERS) if (shape.pinch[f] > PINCH_APPROACH) this.apart[f] = now
-    const swipe = this.swipes.add(main, handSize, now)
+    const motion = this.motions.add(main, shape.size, now)
+    const taught = SWIPES.find((s) => s === motion)
+    const swipe = this.swipes.add(main, handSize, now) ?? (taught ? this.swipes.take(taught, now) : null)
 
     if (!this.state.engaged) {
       this.track(shape, now)
       if (this.cfg.palmFirst) this.tryEngage(shape.palmOpen, this.cfg.engageMs, now, out)
-      else this.tryEngage(shape.raised && Math.max(shape.pose.palm, shape.pose.two, shape.pose.point) > SURE, READY_MS, now, out, swipe !== null || (shape.raised && this.closing(shape, now) !== null))
+      else this.tryEngage(shape.raised && Math.max(shape.pose.palm, shape.pose.two, shape.pose.point) > SURE, READY_MS, now, out, swipe !== null || motion !== null || (shape.raised && this.closing(shape, now) !== null))
       if (!this.state.engaged || this.cfg.palmFirst) return out
     }
 
@@ -252,6 +259,14 @@ export class AirEngine {
       this.zoom = null
     }
 
+    // The user's own gesture may begin like a fist or a pinch. It then wins over the wheel that this opened.
+    if (motion && !taught && !this.suppressScroll) {
+      this.letGo(out)
+      this.scrolling = false
+      this.scrollVel = 0
+      out.push({ type: 'own', id: motion })
+      return out
+    }
     if (this.active) {
       this.continuePinch(shape, dx, dy, speed, now, out)
       return out

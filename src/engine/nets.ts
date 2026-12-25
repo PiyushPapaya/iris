@@ -59,6 +59,7 @@ export function netPose(p: HandPoints, size: number): Pose {
 
 let own: OwnHand | null = null
 /** The user's own examples, if there are any. */
+export const ownHand = (): OwnHand | null => own
 export const setOwnHand = (h: OwnHand | null): void => void (own = h)
 
 /** The network, corrected by the user's own examples where the hand looks like one of them. */
@@ -117,7 +118,12 @@ export class SwipeDetector {
     }
     this.streak = { id, n: this.streak.id === id ? this.streak.n + 1 : 1 }
     // Two pictures in a row, or one when the camera is slow.
-    if (this.streak.n < (gap > 50 ? 1 : 2) || t - this.last.at < REST_MS) return null
+    return this.streak.n < (gap > 50 ? 1 : 2) ? null : this.take(id, t)
+  }
+
+  /** One swipe at a time, and none for the way back. Also for swipes that the user taught. */
+  take(id: Swipe, t: number): Swipe | null {
+    if (t - this.last.at < REST_MS) return null
     if (this.last.id === OPPOSITE[id] && t - this.last.at < BACK_MS) return null
     this.last = { id, at: t }
     return id

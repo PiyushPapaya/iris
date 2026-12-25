@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { join } from 'node:path'
 import { GAZE_FEATURES, type GazeProfile } from '../engine/gaze'
 import type { LipTemplate } from '../engine/lips'
+import type { Motion } from '../engine/motion'
 import type { HandSample } from '../engine/personal'
 import { migrateSettings, type Settings } from '../shared/settings'
 import type { SessionRecord } from '../shared/state'
@@ -40,9 +41,11 @@ export class Store {
   saveLips = (t: LipTemplate[]): void => this.write('lips.json', t)
   hands = (): HandSample[] => this.read('hands.json', [])
   saveHands = (h: HandSample[]): void => this.write('hands.json', h)
-  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands() }, null, 2)
+  motions = (): Motion[] => this.read('motions.json', [])
+  saveMotions = (m: Motion[]): void => this.write('motions.json', m)
+  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions() }, null, 2)
   deleteAll(): void {
-    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
     rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
   }
 }

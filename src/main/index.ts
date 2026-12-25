@@ -11,7 +11,7 @@ import type { VisionFrame } from '../shared/signals'
 import type { BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
 import { runAction, type IrisFn } from './actions'
 import { AirController } from './air/controller'
-import { Teacher } from './air/teach'
+import { OWN_LIMIT, Teacher } from './air/teach'
 import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
@@ -251,7 +251,10 @@ function main(): void {
   const run = (a: Action, target: number | null = null) => runAction(core, a, runIris, target)
 
   const air: AirController = new AirController(core, (a) => run(a), () => gaze.confirm(), () => vision.viewing, (e) => observer.events(e, Date.now()))
-  const teacher = new Teacher(core, store)
+  const teacher = new Teacher(core, store, () => {
+    saveSettings()
+    air.sync()
+  }, () => sendTo(control, 'cue', { name: 'cue' }))
   const gaze = new GazeController(core, store, () => air.held || (!sim && keyDown(1)), densityOf, (d) => {
     if (d && calibration && !calibration.isDestroyed() && calibrationAt === d.id) return
     calibration?.destroy()
@@ -734,12 +737,24 @@ function main(): void {
       syncAll()
     },
     'air.teach': (c) => {
-      if (c === 'open' && state.recorder) return core.hint('Close the recorder first')
-      if (state.paused && (c === 'open' || c === 'record')) return core.hint('Iris is paused')
-      teacher[c]()
+      const opens = c === 'signs' || c === 'motion'
+      if (opens && state.recorder) return core.hint('Close the recorder first')
+      if (state.paused && (opens || c === 'record')) return core.hint('Iris is paused')
+      if (opens) teacher.open(c)
+      else teacher[c]()
       air.sync()
       vision.sync()
     },
+    'air.own': (o) => {
+      if (state.recorder) return core.hint('Close the recorder first')
+      if (state.paused) return core.hint('Iris is paused')
+      if (settings.air.own.length >= OWN_LIMIT && !settings.air.own.some((x) => x.id === o.id)) return core.hint(`Six gestures of your own are the most`)
+      // Its id must not look like a gesture that exists.
+      teacher.open('own', { ...o, id: o.id.startsWith('own-') ? o.id : `own-${o.id}` })
+      air.sync()
+      vision.sync()
+    },
+    'air.removeOwn': (id) => teacher.removeOwn(id),
     'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
     'lips.train': (id) => {
       speech.train(id)

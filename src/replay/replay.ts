@@ -1,11 +1,11 @@
 import { buildSurface, GazeModel, type Surface } from '../engine/gaze'
-import { AirEngine, type AirConfig, type AirEvent } from '../engine/hand'
+import type { AirConfig } from '../engine/hand'
 import { LipRecognizer, type LipTemplate } from '../engine/lips'
 import { DOT_MS } from '../engine/script'
 import { PhoneSense } from '../engine/phone'
-import { synthHand } from '../engine/synth'
 import { GuardEngine, type Facts, type GuardConfig } from '../main/guard/engine'
 import type { Recording } from '../shared/recording'
+import { runAir } from './air'
 
 /**
  * Runs recordings through the same engines the app uses. Every recording is split: one part for tuning,
@@ -45,33 +45,6 @@ function stretch(r: Recording, from: number, to: number): { frames: Frame[]; fro
   return { frames: r.frames.filter((f) => f.t >= at(from) && f.t <= at(to)), from: at(from), to: at(to) }
 }
 const partOf = (r: Recording, part: Part) => (part === 'held' ? stretch(r, HELD_FROM, 1) : stretch(r, 0, HELD_FROM))
-
-type Timed = { t: number; what: string }
-/** `on` keeps hand control switched on, so a gesture is judged by itself and not by the palm before it. */
-function runAir(frames: Frame[], cfg: AirConfig, on: boolean): Timed[] {
-  const air = new AirEngine(cfg)
-  const out: Timed[] = []
-  const add = (t: number, events: AirEvent[]) => {
-    for (const e of events) if (e.type === 'gesture') out.push({ t, what: e.id })
-      else if (e.type === 'engage') out.push({ t, what: 'engage' })
-  }
-  let frozen = false
-  let last = 0
-  for (const f of frames) {
-    if (last) for (let t = last + 8; t < f.t; t += 8) add(t, air.tick(t))
-    last = f.t
-    const p = f.hands?.[0]?.points[9]
-    if (on && !air.state.engaged && p) {
-      const palm = synthHand({ pose: 'palm', x: p[0], y: p[1] })
-      // It is gone long enough before the first real hand not to look like a movement.
-      for (let t = f.t - cfg.engageMs - 200; t < f.t - 60; t += 30) air.frame({ t, latency: 0, fps: 30, light: 0.5, hands: [{ score: 1, right: true, points: palm }] }, t)
-    }
-    add(f.t, air.frame(f, f.t))
-    if (air.state.frozen && !frozen) out.push({ t: f.t, what: 'fist' })
-    frozen = air.state.frozen
-  }
-  return out
-}
 
 function hands(i: ReplayInput, by: Map<string, Recording>): Row[] {
   const out: Row[] = []

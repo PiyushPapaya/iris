@@ -50,9 +50,10 @@ export class AirController {
   }
 
   sync(): void {
-    const { mapping, ...rest } = this.core.settings.air
+    const { mapping, unsure, own: _, ...rest } = this.core.settings.air
+    const off = (g: GestureId) => unsure.includes(g) && !this.core.state.air.practice
     // A mapping that makes no sense for its gesture does nothing instead of something odd.
-    const safe = Object.fromEntries(GESTURES.map((g) => [g, ALLOWED_ACTIONS[g].includes(mapping[g]) ? mapping[g] : 'none'])) as Record<GestureId, GestureAction>
+    const safe = Object.fromEntries(GESTURES.map((g) => [g, !off(g) && ALLOWED_ACTIONS[g].includes(mapping[g]) ? mapping[g] : 'none'])) as Record<GestureId, GestureAction>
     this.engine.configure({ ...rest, mapping: safe })
     if (this.observing && this.pressed) this.up(this.pressed)
     if (this.active && !this.timer) {
@@ -171,6 +172,11 @@ export class AirController {
           this.wheel = null
           const item = e.index === null ? undefined : this.core.settings.air.wheel[e.index]
           if (item) this.run(item.action)
+          break
+        }
+        case 'own': {
+          const own = this.core.settings.air.own.find((o) => o.id === e.id)
+          if (own) this.run(own.action)
           break
         }
         case 'engage':

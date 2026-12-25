@@ -199,7 +199,11 @@ export const settingsSchema = z.object({
       ringPinch: z.enum(GESTURE_ACTIONS).default('wheel'),
       twoHandZoom: z.enum(GESTURE_ACTIONS).default('zoom')
     }).prefault({}),
-    wheel: z.array(commandSchema).length(6).default(DEFAULT_WHEEL)
+    wheel: z.array(commandSchema).length(6).default(DEFAULT_WHEEL),
+    /** Gestures that missed their target when they were measured. They do nothing until they pass or the user wants them anyway. */
+    unsure: z.array(z.enum(GESTURES)).max(GESTURES.length).default(['swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown']),
+    /** Gestures the user recorded, and what they do. */
+    own: z.array(commandSchema).max(6).default([])
   }).prefault({}),
   gaze: z.object({
     autoFocus: z.boolean().default(false),

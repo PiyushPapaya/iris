@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { recCommand, recFrame } from './recording'
-import { actionSchema, modeSchema, placeSchema, ruleSchema } from './settings'
+import { actionSchema, commandSchema, modeSchema, placeSchema, ruleSchema } from './settings'
 import { cameraStatus, visionFrame } from './signals'
 
 const none = z.undefined()
@@ -40,7 +40,9 @@ export const calls = {
   'gaze.cancel': none,
   'gaze.remove': id,
   'air.practice': z.boolean(),
-  'air.teach': z.enum(['open', 'record', 'close', 'forget']),
+  'air.teach': z.enum(['signs', 'motion', 'record', 'close', 'forget']),
+  'air.own': commandSchema,
+  'air.removeOwn': id,
   'lips.dictate': z.boolean(),
   'lips.train': id,
   'lips.take': z.boolean(),

@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|teachPause|posture|gaze|displays|lips|dictation|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|gaze|displays|lips|dictation|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -39,6 +39,8 @@ const parts = {
     ok('a lost hand lets go of the button', has(drop, 'left down', 'left up'), drop)
     const scroll = await play('scroll', 3200)
     ok('two fingers scroll', has(scroll, 'scroll'), scroll)
+    ok('swipes are off until they were measured', !has(await play('swipe', 3000), 'alt+'))
+    await t.set('air.unsure', [])
     const swipe = await play('swipe', 3000)
     ok('a swipe changes the app', has(swipe, 'alt+'), swipe)
     const up = await play('swipeUp', 3000)
@@ -120,12 +122,52 @@ const parts = {
     await t.control.click('text=Done')
     ok('and the page returns', await until(async () => (await t.state()).teach === null))
   },
+  async own(t) {
+    const teach = async () => (await t.state()).teach
+    await t.sim({ hand: 'point', handY: 0.5 })
+    await t.control.click('nav button:has-text("Air")')
+    await t.control.locator('button', { hasText: 'New gesture' }).click()
+    await t.control.fill('input[aria-label="Name"]', 'Fist down')
+    await t.control.fill('input[aria-label="Action"]', 'ctrl+shift+t')
+    if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'own-form.png') })
+    await t.control.locator('button', { hasText: 'Teach' }).last().click()
+    await t.control.locator('h1', { hasText: 'Fist down' }).waitFor()
+    // A fist that moves down after every sound, and back up.
+    const down = async () => {
+      for (let i = 0; i <= 8; i++) { await t.sim({ hand: 'fist', handY: 0.5 + i * 0.03 }); await wait(45) }
+      await wait(250)
+      await t.sim({ hand: 'point', handY: 0.5 })
+    }
+    const five = async (step) => {
+      await t.control.keyboard.press('Space')
+      for (let n = 1; n <= 5; n++) {
+        await until(async () => (await teach())?.cue === n, 4000)
+        if (n === 2 && process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'own-cue.png') })
+        await wait(250)
+        await down()
+      }
+      await until(async () => { const x = await teach(); return x.phase !== 'recording' && (x.step === step || x.problem) }, 5000)
+    }
+    await five(1)
+    ok('five examples are taken', (await teach()).step === 1, await teach())
+    await t.control.keyboard.press('Space')
+    for (let i = 0; i < 100 && (await teach()).step === 1; i++) { await t.sim({ hand: i % 3 ? 'palm' : 'two', handX: 0.8 + Math.sin(i / 3) * 0.05 }); await wait(200) }
+    await t.sim({ hand: 'point', handX: 0.8, handY: 0.5 })
+    await five(3)
+    ok('the gesture is measured and kept', await until(async () => (await teach())?.phase === 'done' && (await teach()).kept, 15_000), await teach())
+    if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'own-done.png') })
+    await t.control.click('text=Done')
+    await wait(500)
+    const before = (await t.log()).log.length
+    await down()
+    ok('and runs its action', await until(async () => (await t.log()).log.slice(before).some((l) => l.includes('ctrl+shift+t')), 3000), (await t.log()).log.slice(before))
+  },
   async teachPause(t) {
-    await t.call('air.teach', 'open')
+    await t.call('air.teach', 'signs')
     ok('teaching opens', (await t.state()).teach !== null)
     await t.call('pause.toggle')
     ok('pausing ends the teaching', (await t.state()).teach === null)
-    await t.call('air.teach', 'open')
+    await t.call('air.teach', 'signs')
     ok('and it cannot start while paused', (await t.state()).teach === null)
   },
   async posture(t) {

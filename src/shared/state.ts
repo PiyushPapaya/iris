@@ -1,4 +1,4 @@
-import type { Taught } from '../engine/personal'
+import type { LessonId } from '../engine/lesson'
 import type { RecorderView } from './recording'
 import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings, StudyTime } from './settings'
 import type { CameraStatus, Point, Rect, Verdict, Zone } from './signals'
@@ -75,14 +75,17 @@ export interface CalibrationView {
   problem: string | null
 }
 
+/** Share of the tries kept aside that were read right, without and with what was taught, and how often it fired for nothing. */
+export interface TeachResult { id: string; name: string; before: number | null; after: number; wrong: number }
 export interface TeachView {
   step: number; total: number
-  sign: Taught
-  phase: 'ready' | 'recording' | 'done'
+  lesson: LessonId; title: string; how: string
+  /** How often it is asked for, and how often it was. 0 for signs that are held. */
+  cues: number; cue: number
+  phase: 'ready' | 'recording' | 'working' | 'done'
   progress: number
   problem: string | null
-  /** Share of the second round that was read right, without and with the first round. */
-  result: { sign: Taught; before: number; after: number }[] | null
+  result: TeachResult[] | null
   /** Only kept when it reads the hand better. */
   kept: boolean
 }
