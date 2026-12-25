@@ -21,7 +21,8 @@ import { SoundPlan } from './guard/sounds'
 import { captureScreens } from './judge/capture'
 import { LocalJudge } from './judge/judge'
 import { ModelHost } from './models/host'
-import { download, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
+import { SpeechTest } from './speech/test'
+import { download, FIXED_SPEECH_MODEL, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
 import { Recorder } from './recorder/controller'
@@ -97,7 +98,7 @@ function main(): void {
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
-    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false,
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, speechTest: null,
     gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
@@ -185,6 +186,7 @@ function main(): void {
         if (control === win) control = null
         state.air.practice = false
         teacher.close()
+        if (speechTest.active) speechTest.close()
         air.sync()
       })
       if (page) win.webContents.once('did-finish-load', () => setTimeout(() => !win.isDestroyed() && win.webContents.send('nav', page), 200))
@@ -206,7 +208,10 @@ function main(): void {
     if (!sim) Object.assign(state.judge, { status: judgeHost.status, detail: judgeHost.detail })
     dirty = true
   }, 20_000)
-  const speechHost = new SpeechHost(join(modelsDir, SPEECH_MODEL))
+  const speechModel = (id: string) => ({ dir: join(modelsDir, id), fixed: id === FIXED_SPEECH_MODEL })
+  /** A fixed language needs the model that can be told. Without it, the other one is better than none. */
+  const chosenSpeech = () => installed(FIXED_SPEECH_MODEL) && (settings.dictation.language !== 'auto' || !installed(SPEECH_MODEL)) ? FIXED_SPEECH_MODEL : SPEECH_MODEL
+  const speechHost = new SpeechHost(() => speechModel(chosenSpeech()))
   const tabs = new Tabs(['zen/Profiles', 'Mozilla/Firefox/Profiles'].map((p) => join(app.getPath('appData'), p)))
   const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows(), tabs)
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
@@ -226,7 +231,7 @@ function main(): void {
       hands: airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : maybePhone ? 10 : 0,
       phone: maybePhone ? 4 : session || vision.viewing ? 1.5 : 0
     }
-  }, () => micOn || (settings.features.lips && installed(SPEECH_MODEL)), (on) => {
+  }, () => micOn || (settings.features.lips && installed(chosenSpeech())), (on) => {
     if (!on) takes.close()
     dirty = true
     air.sync()
@@ -261,7 +266,7 @@ function main(): void {
     calibration = d ? windows.calibration(d.dip) : null
     calibrationAt = d?.id ?? null
   })
-  const speech: SpeechController = new SpeechController(core, store, speechHost, {
+  const mic = {
     start: () => {
       micOn = true
       vision.send('audio.record', { on: true, deviceId: settings.devices.micId })
@@ -270,7 +275,14 @@ function main(): void {
       micOn = false
       vision.send('audio.record', { on: false, deviceId: settings.devices.micId })
     }
-  }, () => installed(SPEECH_MODEL), (a) => run(a, gaze.lookedAt))
+  }
+  /** The other model is only loaded while it is compared. */
+  const speechTest = new SpeechTest(core, mic, () => MODELS.filter((m) => m.kind === 'speech' && installed(m.id)).map((m) => {
+    const host = new SpeechHost(() => speechModel(m.id))
+    const language = settings.dictation.language === 'en' ? 'en' : 'de'
+    return { id: m.id, label: m.label, asr: host, languages: [language] }
+  }), ({ room, results }) => store.addSpeechTest({ at: Date.now(), room, results }))
+  const speech: SpeechController = new SpeechController(core, store, speechHost, mic, () => installed(chosenSpeech()), (a) => run(a, gaze.lookedAt))
   const bridge = new Bridge((t) => guard.onTab(t), (on) => {
     state.bridge.connected = on
     dirty = true
@@ -368,6 +380,7 @@ function main(): void {
       speech.abort()
       if (state.calibration) gaze.cancel()
       teacher.close()
+      speechTest.close()
     }
     vision.sync()
     dirty = true
@@ -396,7 +409,7 @@ function main(): void {
       speech.startListening(null)
     })
     bind(settings.hotkeys.dictate, () => {
-      if (held.dictate || state.recorder) return
+      if (held.dictate || state.recorder || state.speechTest) return
       held.dictate = true
       speech.startDictation()
     })
@@ -756,6 +769,20 @@ function main(): void {
     },
     'air.removeOwn': (id) => teacher.removeOwn(id),
     'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
+    'speech.test': (c) => {
+      if (state.paused || !settings.features.lips) return core.hint(state.paused ? 'Iris is paused' : 'Turn on Silent Speech first')
+      if (c === 'quiet' || c === 'noisy') {
+        speech.abort()
+        // Two models at once would fight for memory and spoil the time.
+        speechHost.stop()
+        speechTest.open(c)
+      } else if (c === 'record' || c === 'stop') speechTest.record(c === 'record')
+      else if (c === 'back') speechTest.back()
+      else {
+        speechTest.close()
+        speech.sync()
+      }
+    },
     'lips.train': (id) => {
       speech.train(id)
       vision.sync()
@@ -809,8 +836,8 @@ function main(): void {
     'audio.level': (l) => {
       core.live.level = l
     },
-    'audio.chunk': (pcm) => speech.onChunk(pcm),
-    'audio.end': ({ error }) => void speech.onAudioEnd(error),
+    'audio.chunk': (pcm) => (speechTest.active ? speechTest : speech).onChunk(pcm),
+    'audio.end': ({ error }) => void (speechTest.active ? speechTest : speech).onAudioEnd(error),
     'model.result': (r, from) => judgeHost.owns(from.id) && judgeHost.onResult(r.id, r),
     'model.status': (r, from) => judgeHost.owns(from.id) && judgeHost.onStatus(r.status, r.detail),
     'sim.set': ({ key, value }) => sim?.set(key, value),

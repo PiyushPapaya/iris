@@ -37,7 +37,7 @@ describe('dictation', () => {
   let speech: SpeechController
   let act: RecordingActuator
   let ready = true
-  const run = vi.fn<(pcm: Float32Array) => Promise<string | null>>()
+  const run = vi.fn<(pcm: Float32Array, languages: string[]) => Promise<string[] | null>>()
   beforeEach(() => {
     ready = true
     act = new RecordingActuator({ x: 0, y: 0 })
@@ -49,15 +49,15 @@ describe('dictation', () => {
   const say = (pcm: Float32Array) => { for (let i = 0; i < pcm.length; i += 3200) speech.onChunk(pcm.slice(i, i + 3200)) }
 
   it('writes down the first part before the key is let go, and types the parts in order', async () => {
-    let first!: (t: string) => void
-    run.mockImplementationOnce(() => new Promise((r) => (first = r))).mockResolvedValueOnce('second part')
+    let first!: (t: string[]) => void
+    run.mockImplementationOnce(() => new Promise((r) => (first = r))).mockResolvedValueOnce(['second part'])
     speech.startDictation()
     say(tone(7)); say(tone(1, 0)); say(tone(2))
     expect(run).toHaveBeenCalledTimes(1)
     speech.stopDictation()
     const end = speech.onAudioEnd(null)
     expect(run).toHaveBeenCalledTimes(2)
-    first('First part.')
+    first(['First part.'])
     await end
     expect(act.log).toEqual(['type First part. Second part.'])
     expect(core.state.dictated!.seconds).toBe(10)
@@ -67,7 +67,7 @@ describe('dictation', () => {
     ['a short press', tone(0.1), 'Too short'],
     ['sound without words', tone(2), 'no words']
   ])('gives the reason for %s', async (_, pcm, why) => {
-    run.mockResolvedValue('')
+    run.mockResolvedValue([''])
     speech.startDictation()
     say(pcm)
     speech.stopDictation()
@@ -88,14 +88,14 @@ describe('dictation', () => {
     expect(core.state.lips.text).toContain('stopped')
   })
   it('types nothing after a pause', async () => {
-    let done!: (t: string) => void
+    let done!: (t: string[]) => void
     run.mockImplementation(() => new Promise((r) => (done = r)))
     speech.startDictation()
     say(tone(2))
     speech.stopDictation()
     const end = speech.onAudioEnd(null)
     core.state.paused = true
-    done('secret')
+    done(['secret'])
     await end
     expect(act.log).toEqual([])
   })

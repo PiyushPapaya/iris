@@ -222,7 +222,10 @@ export const settingsSchema = z.object({
     trigger: z.enum(['none', 'openMouth', 'browRaise']).default('none')
   }).prefault({}),
   dictation: z.object({
-    cleanUp: z.boolean().default(true)
+    cleanUp: z.boolean().default(true),
+    language: z.enum(['auto', 'de', 'en']).default('de'),
+    /** The user's own words and names, and what the model writes instead. */
+    words: z.array(z.object({ word: z.string().trim().min(1).max(60), heard: z.string().max(200) })).max(200).default([])
   }).prefault({}),
   bridge: z.object({ enabled: z.boolean().default(false), token: z.string().default(''), port: z.number().int().min(1024).max(65535).default(47811) }).prefault({})
 })

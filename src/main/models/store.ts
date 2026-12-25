@@ -10,6 +10,8 @@ export interface ModelFile {
   path: string
   size: number
   sha256: string | null
+  /** For a small file that only another model's page offers. */
+  from?: { repo: string; revision: string }
 }
 export interface ModelInfo {
   id: string
@@ -20,7 +22,9 @@ export interface ModelInfo {
   size: number
   files: ModelFile[]
 }
+/** Finds the language itself. The other one is told which language it hears. */
 export const SPEECH_MODEL = 'parakeet-v3'
+export const FIXED_SPEECH_MODEL = 'canary-1b-v2'
 export const MODELS = manifest as ModelInfo[]
 
 const sizeOf = (p: string) => stat(p).then((s) => s.size, () => 0)
@@ -53,7 +57,7 @@ export async function download(dir: string, m: ModelInfo, onProgress: (done: num
         const have = await sizeOf(part)
         if (have > f.size) await rm(part)
         else if (have < f.size) {
-          const res = await fetch(`https://huggingface.co/${m.repo}/resolve/${m.revision}/${f.path}`, {
+          const res = await fetch(`https://huggingface.co/${(f.from ?? m).repo}/resolve/${(f.from ?? m).revision}/${f.path}`, {
             headers: have ? { Range: `bytes=${have}-` } : {},
             signal
           })

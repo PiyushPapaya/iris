@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { LipCommand } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
-import { Select, Setting, Switch } from '../ui/controls'
+import { Segment, Select, Setting, Switch } from '../ui/controls'
 import { DotField, type Figure } from '../ui/DotField'
 import { lips } from '../ui/shapes'
 import { ActionForm, describe } from './Actions'
@@ -14,9 +14,11 @@ export function Lips(_: PageProps) {
   const s = useUi()
   const l = s.settings.lips
   const d = s.settings.dictation
+  const fixed = s.models.some((m) => m.id === 'canary-1b-v2' && m.installed)
   const [edit, setEdit] = useState<string | null>(null)
   const name = (id: string) => l.commands.find((c) => c.id === id)?.label ?? id
   if (s.training) return <Training />
+  if (s.speechTest) return <SpeechTest />
   return (
     <>
       <header><h1>Silent Speech</h1><p>Mouth a command without a sound, or say or whisper a sentence and it is typed for you.</p></header>
@@ -26,10 +28,18 @@ export function Lips(_: PageProps) {
       </Setting>
       <section>
         <h2>Dictation</h2>
-        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.dictate}, speak or whisper, let go: the text lands where your cursor is. German, English and 23 other languages are recognized by themselves. Say "new line" or "neuer Absatz" after a pause for a line break.</p>
-        <Models kind="speech" value={s.models.find((m) => m.kind === 'speech')?.id ?? ''} about={{ 'parakeet-v3': 'Runs on this laptop. Stays in memory while Silent Speech is on, about 0.8 GB, so text comes at once' }} />
+        <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.dictate}, speak or whisper, let go: the text lands where your cursor is. Say "new line" or "neuer Absatz" after a pause for a line break.</p>
+        <Setting name="Language" about={d.language !== 'auto' && !fixed ? 'Needs Canary below. Until then the language is recognized, and may switch in a noisy room.' : d.language === 'auto' ? 'Recognizes 25 languages by itself. In a noisy room it may switch in the middle.' : 'Fixed. English words inside a sentence still work.'}>
+          <Segment label="Language" value={d.language} options={[['de', 'German'], ['en', 'English'], ['auto', 'Automatic']]} onChange={(v) => set('dictation.language', v)} />
+        </Setting>
+        <Models kind="speech" value="" about={{ 'parakeet-v3': 'Used for Automatic. Fastest', 'canary-1b-v2': 'Used for a fixed language. Better in noise, about three times slower' }} />
         <TryIt />
         <Setting name="Clean up" about="Drops filler sounds and fixes spacing. Your words stay."><Switch label="Clean up" on={d.cleanUp} onChange={(v) => set('dictation.cleanUp', v)} /></Setting>
+        <Setting name="Measure" about="Read 20 sentences aloud, about four minutes. Every installed model writes down the same sound. The sound is not saved.">
+          <button className="btn" disabled={!s.settings.features.lips || !s.models.some((m) => m.kind === 'speech' && m.installed)} onClick={() => void call('speech.test', 'quiet')}>Quiet room</button>
+          <button className="btn" disabled={!s.settings.features.lips || !s.models.some((m) => m.kind === 'speech' && m.installed)} onClick={() => void call('speech.test', 'noisy')}>Noisy room</button>
+        </Setting>
+        <Words />
       </section>
       <section>
         <h2>Commands</h2>
@@ -51,6 +61,64 @@ export function Lips(_: PageProps) {
         : <button className="btn" style={{ marginTop: 16 }} onClick={() => setEdit('new')}>Add command</button>}
       </section>
     </>
+  )
+}
+
+/** Words the model does not know. They are put in where it wrote something that is nearly the same. */
+function Words() {
+  const { words } = useUi().settings.dictation
+  const [word, setWord] = useState('')
+  const [heard, setHeard] = useState('')
+  const add = () => {
+    if (!word.trim()) return
+    set('dictation.words', [...words.filter((w) => w.word !== word.trim()), { word: word.trim(), heard: heard.trim() }])
+    setWord('')
+    setHeard('')
+  }
+  return (
+    <div style={{ padding: '14px 0' }}>
+      <div>Your words and names<small style={{ display: 'block' }}>Corrected after dictation, for example Thévenin. Add what Iris wrote instead when it is far off.</small></div>
+      {words.map((w) => <div className="row" key={w.word} style={{ marginTop: 8 }}><span className="grow cut">{w.word}{w.heard && <span className="dim">, instead of {w.heard}</span>}</span><button className="link" onClick={() => set('dictation.words', words.filter((x) => x.word !== w.word))}>Remove</button></div>)}
+      <form className="row" style={{ marginTop: 12 }} onSubmit={(e) => { e.preventDefault(); add() }}>
+        <input className="field grow" aria-label="Word" placeholder="Word or name" maxLength={60} value={word} onChange={(e) => setWord(e.target.value)} />
+        <input className="field grow" aria-label="Written instead" placeholder="Written instead (optional)" maxLength={200} value={heard} onChange={(e) => setHeard(e.target.value)} />
+        <button className="btn" disabled={!word.trim()}>Add</button>
+      </form>
+    </div>
+  )
+}
+
+/** The user reads, all models listen to the same sound. */
+function SpeechTest() {
+  const t = useUi().speechTest!
+  const on = t.phase === 'recording'
+  const level = useLive((l) => Math.round(l.level * 20) / 20)
+  const close = () => void call('speech.test', 'close')
+  const pct = (n: number, of: number) => `${((100 * n) / of).toFixed(1)} %`
+  if (t.phase === 'done' || t.phase === 'working') return (
+    <>
+      <header><h1>{t.phase === 'done' ? 'Words written wrong' : 'Measuring'}</h1><p>{t.phase === 'done' ? `${t.room === 'quiet' ? 'Quiet' : 'Noisy'} room, ${t.total} sentences.` : 'The models write down what you read.'}</p></header>
+      {t.results.map((r) => <Setting key={r.id} name={r.label} about={`${Math.round(r.ms / r.seconds)} ms for one second of speech${r.corrected < r.errors ? `. ${pct(r.corrected, r.words)} with your words` : ''}`}><span>{pct(r.errors, r.words)}</span></Setting>)}
+      {t.phase === 'done' && <>
+        {t.wrong.length > 0 && <section><h2>What went wrong</h2>{t.wrong.map((w, i) => <div key={i} style={{ padding: '10px 0', borderBottom: '1px solid var(--hair)' }}>{w.got}<small style={{ display: 'block' }}>{w.want} ({w.model})</small></div>)}</section>}
+        <div className="row" style={{ marginTop: 24 }}><button className="btn tall main" onClick={close}>Done</button></div>
+      </>}
+    </>
+  )
+  const hold = (v: boolean) => v !== on && void call('speech.test', v ? 'record' : 'stop')
+  return (
+    <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
+      <h1 style={{ maxWidth: 620, fontSize: 28, lineHeight: '38px', minHeight: 114 }} lang="de">{t.sentence}</h1>
+      <p className="dim" style={{ marginTop: 16 }} role="status">{t.problem ?? 'Hold the button or Space, read it as you usually speak, let go.'}</p>
+      <div className="level" role="meter" aria-label="Microphone level" aria-valuenow={level} aria-valuemin={0} aria-valuemax={1} style={{ marginTop: 16 }}><i style={{ transform: `scaleX(${on ? level : 0})` }} /></div>
+      <div className="row" style={{ marginTop: 16 }}>
+        <button className="btn tall" onClick={close}>Close</button>
+        <button className="btn tall" disabled={on || t.step === 0} onClick={() => void call('speech.test', 'back')}>Last one again</button>
+        <button className="btn tall main" autoFocus style={{ minWidth: 180 }} onPointerDown={() => hold(true)} onPointerUp={() => hold(false)} onPointerLeave={() => hold(false)}
+          onKeyDown={(e) => e.key === ' ' && !e.repeat && hold(true)} onKeyUp={(e) => e.key === ' ' && hold(false)}>{on ? 'Let go when done' : 'Hold to read'}</button>
+      </div>
+      <small style={{ marginTop: 16 }}>{t.step + 1} of {t.total}</small>
+    </div>
   )
 }
 

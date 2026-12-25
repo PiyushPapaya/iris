@@ -253,5 +253,44 @@
         "sha256": "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"
       }
     ]
+  },
+  {
+    "id": "canary-1b-v2",
+    "kind": "speech",
+    "label": "Canary 1B v2",
+    "repo": "istupakov/canary-1b-v2-onnx",
+    "revision": "0398abf37d0cdcd77e9cefcbfe5f5f5e946bf68c",
+    "size": 1050266702,
+    "files": [
+      {
+        "path": "config.json",
+        "size": 193,
+        "sha256": "38664aad1ec1a5784f559d67399db364bbebd7987b100bd57abd1f3bae060a5f"
+      },
+      {
+        "path": "decoder-model.int8.onnx",
+        "size": 190306760,
+        "sha256": "f4cec97997d86581d3756986538864ee49b27bb3f03bea25569d5eb836bb955c"
+      },
+      {
+        "path": "encoder-model.int8.onnx",
+        "size": 859612949,
+        "sha256": "8817ff81aaeda5d1062c20b04a269a0beae25f9ee28c205a9369d5ff732621b2"
+      },
+      {
+        "path": "vocab.txt",
+        "size": 208022,
+        "sha256": "2c9efe6104fd29522ea27ce0e3aef5d37c690af4e5a4232e643e23ca403ffea3"
+      },
+      {
+        "path": "nemo128.onnx",
+        "size": 138778,
+        "sha256": "52a876971ab68a567d3654ae5790234601146ca2808381204e00fdc5b99a3c07",
+        "from": {
+          "repo": "istupakov/parakeet-tdt-0.6b-v3-onnx",
+          "revision": "14bad591109f9512ad41f964d38c55b3c5d4a67e"
+        }
+      }
+    ]
   }
 ]

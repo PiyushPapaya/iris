@@ -1,6 +1,7 @@
 import { handShape, PINCH_START } from '../../engine/hand'
 import { LipRecognizer, prepare, type LipSequence, type LipTemplate, type Match } from '../../engine/lips'
 import { RATE, Segments } from '../../engine/segments'
+import { correct } from '../../engine/words'
 import type { Action } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
 import type { Core } from '../core'
@@ -248,7 +249,8 @@ export class SpeechController {
     if (pcm.length < RATE * 0.3 || peak < SILENT) return ''
     // Whispering is quiet. Bring it up to a normal level.
     const gain = Math.min(30, 0.7 / peak)
-    return this.asr.run(pcm.map((v) => v * gain))
+    const { language } = this.core.settings.dictation
+    return (await this.asr.run(pcm.map((v) => v * gain), [language === 'en' ? 'en' : 'de']))?.[0] ?? null
   }
 
   /** The key was let go and all sound has arrived. */
@@ -265,8 +267,9 @@ export class SpeechController {
     const all = await Promise.all(this.pieces)
     if (dropped()) return
     if (all.includes(null)) return this.show('result', 'The speech model stopped. Try again', 3000)
-    const raw = all.join(' ')
-    const text = this.core.settings.dictation.cleanUp ? cleanUp(raw) : raw.trim()
+    const { cleanUp: tidy, words } = this.core.settings.dictation
+    const raw = correct(all.join(' '), words)
+    const text = tidy ? cleanUp(raw) : raw.trim()
     if (!text) return this.show('result', 'Heard sound, but no words', 2500)
     const ms = Date.now() - from
     if (!(await this.core.actuator.type(text, () => !dropped()))) return void (dropped() || this.show('result', 'Windows did not let Iris type here', 3000))

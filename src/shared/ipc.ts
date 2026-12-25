@@ -44,6 +44,7 @@ export const calls = {
   'air.own': commandSchema,
   'air.removeOwn': id,
   'lips.dictate': z.boolean(),
+  'speech.test': z.enum(['quiet', 'noisy', 'record', 'stop', 'back', 'close']),
   'lips.train': id,
   'lips.take': z.boolean(),
   'lips.stopTraining': none,
