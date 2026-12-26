@@ -1,5 +1,5 @@
 import { buildScript, DOT_MS, estimate, LEAD_MS, lengthOf } from '../../engine/script'
-import type { Mark, RecCommand, RecFrame, RecorderView, Recording, Step } from '../../shared/recording'
+import { REC_FORMAT, type Mark, type RecCommand, type RecFrame, type RecorderView, type Recording, type Step } from '../../shared/recording'
 import type { Core } from '../core'
 import type { DisplayMap } from '../win32/coords'
 import type { RecordingFiles } from './files'
@@ -149,7 +149,8 @@ export class Recorder {
     if (this.phase !== 'recording' || f.at < this.since) return
     // Between two dots nobody knows where the eyes are.
     if (this.step!.kind === 'dots' && this.dotSince === null) return
-    this.frames.push({ ...f, idle: this.core.idleMs() })
+    const { room, spot } = this.core.live
+    this.frames.push({ ...f, idle: this.core.idleMs(), ...(f.sight ? { room: { display: spot?.id ?? null, place: room.place, phone: room.phone } } : {}) })
   }
 
   tick(): void {
@@ -194,7 +195,7 @@ export class Recorder {
       return
     }
     this.problem = this.check(step)
-    this.files.save({ step, startedAt: this.since, endedAt: now, camera: this.camera, commands: this.core.settings.lips.commands.map(({ id, label }) => ({ id, label })), marks: this.marks, frames: this.frames })
+    this.files.save({ format: REC_FORMAT, places: this.core.state.room.places.map(({ id, name }) => ({ id, name })), step, startedAt: this.since, endedAt: now, camera: this.camera, commands: this.core.settings.lips.commands.map(({ id, label }) => ({ id, label })), marks: this.marks, frames: this.frames })
     this.done.add(step.id)
     this.frames = []
   }

@@ -4,7 +4,11 @@ import { LipRecognizer, type LipTemplate } from '../engine/lips'
 import { DOT_MS } from '../engine/script'
 import { PhoneSense } from '../engine/phone'
 import { GuardEngine, type Facts, type GuardConfig } from '../main/guard/engine'
+import { FaceSigns, NO_FACE } from '../engine/face'
+import { handSize } from '../engine/hand'
+import { FACE_NAMES, SEEN_NAMES, THING_NAMES } from '../shared/labels'
 import type { Recording } from '../shared/recording'
+import { FACE_SIGNS } from '../shared/settings'
 import { runAir } from './air'
 
 /**
@@ -13,7 +17,7 @@ import { runAir } from './air'
  */
 export type Part = 'tune' | 'held'
 export interface Row {
-  area: 'Hands' | 'Eyes' | 'Phone' | 'Mouth'
+  area: 'Hands' | 'Joints' | 'Eyes' | 'Room' | 'Phone' | 'Things' | 'Body' | 'Mouth' | 'Face'
   name: string
   hits: number | null
   of: number
@@ -233,15 +237,71 @@ function mouth(i: ReplayInput, by: Map<string, Recording>): Row[] {
   return out
 }
 
+const percent = (n: number, of: number) => (of === 0 ? '-' : `${Math.round((n / of) * 100)} %`)
+
+/** What recordings hold since format 2. Parts that a recording does not have give no line. */
+function parts(i: ReplayInput): Row[] {
+  const out: Row[] = []
+  const all = i.recordings.map((r) => ({ r, frames: r.step.kind === 'hold' ? partOf(r, i.part).frames : windows(r, i.part).flatMap((w) => w.frames) }))
+  const frames = all.flatMap((x) => x.frames)
+
+  const fine = frames.flatMap((f) => f.nets?.fine ?? [])
+  if (fine.length > 0) {
+    const sure = fine.flatMap((h) => h.joints.map((q) => q[2]))
+    out.push(row('Joints', 'Finer network, joints it is sure of', { hits: sure.filter((v) => v >= 0.5).length, of: sure.length, note: `median certainty ${median(sure)!.toFixed(2)}, ${fine.length} hands` }))
+  }
+  const rough = frames.flatMap((f) => f.nets?.rough ?? [])
+  if (rough.length > 0) out.push(row('Joints', 'MediaPipe, hands it is sure of', { hits: rough.filter((h) => h.score >= 0.9).length, of: rough.length }))
+  const apart = frames.flatMap((f) => (f.nets?.fine ?? []).flatMap(({ hand, joints }) => {
+    const other = f.nets?.rough?.[hand]?.points
+    return other ? [joints.reduce((n, q, k) => n + Math.hypot(q[0] - other[k]![0], q[1] - other[k]![1]), 0) / joints.length / handSize(other)] : []
+  }))
+  if (apart.length > 0) out.push(row('Joints', 'Both networks on one picture', { of: apart.length, note: `median distance ${(median(apart)! * 100).toFixed(1)} % of the hand, over ${apart.length} hands` }))
+
+  const bodies = frames.filter((f) => f.body !== undefined)
+  if (bodies.length > 0) for (const [name, a, b] of [['Both shoulders', 0, 1], ['Both elbows', 2, 3], ['Both wrists', 4, 5]] as const) out.push(row('Body', name, { hits: bodies.filter((f) => f.body && f.body[a]![2] >= 0.5 && f.body[b]![2] >= 0.5).length, of: bodies.length }))
+
+  const looks = frames.filter((f) => f.sight)
+  if (looks.length > 0) out.push(row('Room', 'Line of sight', { hits: looks.filter((f) => f.sight!.face.ray && f.sight!.face.confidence > 0.5).length, of: looks.length, delayMs: median(looks.map((f) => f.t - f.sight!.at)) }))
+  for (const { r, frames } of all) {
+    const met = frames.flatMap((f) => (f.room ? [f.room] : []))
+    if (met.length === 0 || r.step.group !== 'eyes' || r.step.kind === 'dots') continue
+    const n = new Map<string, number>()
+    for (const m of met) {
+      const name = m.phone ? 'the phone' : m.display ? 'a display or device' : (r.places?.find((p) => p.id === m.place)?.name ?? 'nothing known')
+      n.set(name, (n.get(name) ?? 0) + 1)
+    }
+    out.push(row('Room', `${r.step.title}, meets`, { of: met.length, note: [...n].map(([k, v]) => `${k} ${percent(v, met.length)}`).join(', ') }))
+  }
+
+  for (const { r, frames } of all) {
+    const ran = frames.filter((f) => f.around)
+    if (ran.length === 0) continue
+    const n = new Map<string, number>()
+    for (const f of ran) for (const k of new Set([...(f.things ?? []).map((x) => THING_NAMES[x.kind]), ...f.around!.map((x) => SEEN_NAMES[x.name])])) n.set(k, (n.get(k) ?? 0) + 1)
+    out.push(row('Things', r.step.title, { of: ran.length, note: [...n].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k} ${percent(v, ran.length)}`).join(', ') || 'nothing named' }))
+  }
+
+  // Nobody makes a sign on purpose here. The resting face of the user is not part of a recording, so an average one stands in.
+  const wanted = new Set(FACE_SIGNS)
+  for (const { r } of all.filter((x) => x.r.step.kind === 'hold' && x.r.frames.some((f) => f.face?.signs))) {
+    const p = partOf(r, i.part)
+    const signs = new FaceSigns(NO_FACE)
+    const got = p.frames.flatMap((f) => (f.face === undefined ? [] : [signs.frame(f.face, f.t, wanted)])).filter((x) => x !== null)
+    out.push(row('Face', `${r.step.title}, no sign meant`, { wrong: got.length, minutes: (p.to - p.from) / 60_000, note: [...new Set(got)].map((k) => FACE_NAMES[k]).join(', ') }))
+  }
+  return out
+}
+
 export function replay(i: ReplayInput): Row[] {
   const by = new Map(i.recordings.map((r) => [r.step.id, r]))
-  return [...hands(i, by), ...eyes(i, by), ...phone(i), ...mouth(i, by)]
+  return [...hands(i, by), ...eyes(i, by), ...phone(i), ...mouth(i, by), ...parts(i)]
 }
 
 /** How fast the models really ran while recording. */
 export function speed(recordings: Recording[]): { name: string; rate: number; ms: number; total: number }[] {
-  return (['hands', 'face', 'phone'] as const).flatMap((m) => {
-    const all = recordings.filter((r) => r.step.rates[m] > 0 && r.step.kind !== 'dots').map((r) => ({ r, f: r.frames.filter((f) => f.ms[m] !== undefined) }))
+  return (['hands', 'face', 'phone', 'body', 'look'] as const).flatMap((m) => {
+    const all = recordings.filter((r) => (m === 'body' || m === 'look' ? r.frames.some((f) => f.ms[m] !== undefined) : r.step.rates[m] > 0) && r.step.kind !== 'dots').map((r) => ({ r, f: r.frames.filter((f) => f.ms[m] !== undefined) }))
     const n = all.reduce((k, x) => k + x.f.length, 0)
     const secs = all.reduce((k, x) => k + (x.r.endedAt - x.r.startedAt) / 1000, 0)
     if (n === 0) return []

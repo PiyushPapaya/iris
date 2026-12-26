@@ -24,18 +24,26 @@ export const RECOGNIZED = ['None', 'Closed_Fist', 'Open_Palm', 'Pointing_Up', 'T
 export const recFrame = visionFrame.extend({
   /** When the picture arrived, and how long each model took. `t` is when everything was done. */
   at: num,
-  ms: z.object({ face: num.optional(), hands: num.optional(), phone: num.optional() }),
+  ms: z.object({ face: num.optional(), hands: num.optional(), phone: num.optional(), body: num.optional(), look: num.optional() }),
   faceRaw: z.object({ points: z.array(num).length(FACE_POINTS.length * 3), shapes: z.array(num).length(SHAPES), matrix: z.array(num).length(16) }).optional(),
   handsWorld: z.array(z.array(z.tuple([num, num, num])).length(21)).max(4).optional(),
+  /** What each network said about the hands in this picture, before anything was joined or smoothed, in units of the image height.
+   * `rough` is MediaPipe, which only knows how sure it is of the whole hand. `fine` has a certainty for every joint; `hand` is its place in `hands`. */
+  nets: z.object({
+    rough: z.array(z.object({ score: num, points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+    fine: z.array(z.object({ hand: z.number().int().min(0).max(3), joints: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional()
+  }).optional(),
   /** Phone candidates as x, y, width, height, score, in units of the image height. */
   phones: z.array(box).max(5).optional(),
-  /** Other models on the same moment: a larger detector, both detectors on an enlarged hand, and ready-made gestures. */
+  /** Ready-made gestures on the same moment. */
   extra: z.object({
-    large: z.array(box).max(5).optional(), hand: z.array(box).max(5).optional(), handLarge: z.array(box).max(5).optional(),
     gestures: z.array(z.object({ name: z.enum(RECOGNIZED), score: num })).max(2).optional()
   }).optional()
 })
 export type RecFrame = z.infer<typeof recFrame>
+
+/** Grows when old programs could no longer read a recording. Files without a number are from before there was one and are still read. */
+export const REC_FORMAT = 2
 
 export const recCommand = z.enum(['open', 'go', 'stop', 'next', 'back', 'again', 'dot', 'undo', 'close', 'delete'])
 export type RecCommand = z.infer<typeof recCommand>
@@ -54,7 +62,7 @@ export interface Step {
   seconds: number
   needs: 'face' | 'hands' | null
   rates: { face: number; hands: number; phone: number }
-  extra: '' | 'phone' | 'gesture'
+  extra: '' | 'gesture'
   display?: { id: number; dip: Rect; scale: number; pxPerCm: number | null; primary: boolean }
   /** Dots as shares of the display. The first nine are for fitting, the rest only for checking. */
   dots: [number, number][]
@@ -62,13 +70,17 @@ export interface Step {
 
 export interface Mark { t: number; index: number; label: string }
 export interface Recording {
+  format?: number
   step: Step
   startedAt: number
   endedAt: number
   camera: string
   commands: { id: string; label: string }[]
   marks: Mark[]
-  frames: (RecFrame & { idle: number })[]
+  /** Places in the room as they were set up then. */
+  places?: { id: string; name: string }[]
+  /** `room` comes with every line of sight and belongs to the same picture: what it met. */
+  frames: (RecFrame & { idle: number; room?: { display: string | null; place: string | null; phone: boolean } })[]
 }
 
 export interface RecorderView {

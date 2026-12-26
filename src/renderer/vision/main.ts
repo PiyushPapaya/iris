@@ -70,9 +70,7 @@ const SEARCH_AFTER_MS = 3000
 const usual = (mean: number, ms: number) => Math.min(mean * 0.95 + ms * 0.05, mean + 1)
 /** Stands in where the larger network does not run. */
 const phone = detector('efficientdet_lite2.tflite', Object.values(THINGS).flat())
-// Only for recordings: other models look at the same moments, so they can be compared later without pictures.
-const large = detector('efficientdet_lite2.tflite')
-const handPhone = detector('efficientdet_lite0.tflite')
+// Only for recordings: ready-made gestures of the same moments, so they can be compared later without pictures.
 const ready = new Lazy(async () => GestureRecognizer.createFromOptions(await files, { ...base('gesture_recognizer.task'), numHands: 2 }))
 const EXTRA_MS = 300
 
@@ -148,18 +146,6 @@ function light(frame: VideoFrame): { mean: number; spread: number; colour: numbe
   return { mean: sum / n, spread: Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)), colour: tint / n }
 }
 
-/** Detections as boxes in mirrored units of the image height, best first. `part` is the cut-out they were found in. */
-const PHONE = ['cell phone']
-function boxes(r: ObjectDetectorResult, frame: VideoFrame, part = { x: 0, y: 0, k: 1 }, names: readonly string[] = PHONE): Box[] {
-  const H = frame.displayHeight
-  return r.detections.filter((d) => names.includes(d.categories[0]?.categoryName ?? '')).flatMap((d): Box[] => {
-    const b = d.boundingBox
-    if (!b) return []
-    const w = b.width * part.k
-    return [[(frame.displayWidth - part.x - b.originX * part.k - w) / H, (part.y + b.originY * part.k) / H, w / H, (b.height * part.k) / H, d.categories[0]?.score ?? 0]]
-  }).sort((a, b) => b[4] - a[4])
-}
-
 const view = new OffscreenCanvas(WIDTH, HEIGHT)
 const viewer = view.getContext('2d', { willReadFrequently: true })!
 /** Half of the picture around a hand given in mirrored height units, or more if the hand is large. A phone is small in the whole picture. */
@@ -180,21 +166,6 @@ function plain(r: ObjectDetectorResult, area: Area): Spotted[] {
     const b = d.boundingBox
     return kind && b ? [{ kind, score: d.categories[0]!.score, x: area.x + b.originX * kx, y: area.y + b.originY * ky, w: b.width * kx, h: b.height * ky }] : []
   })
-}
-
-const crop = new OffscreenCanvas(320, 320)
-const cutter = crop.getContext('2d')!
-/** Cuts out an enlarged square around a hand given in mirrored height units. Three hand sizes found the most phones, see scripts/train/phones.mjs. */
-function cut(frame: VideoFrame, hand: number[][]): { x: number; y: number; k: number } {
-  const W = frame.displayWidth
-  const H = frame.displayHeight
-  const xs = hand.map((p) => W - p[0]! * H)
-  const ys = hand.map((p) => p[1]! * H)
-  const side = Math.min(H, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 3)
-  const x = Math.max(0, Math.min(W - side, (Math.min(...xs) + Math.max(...xs) - side) / 2))
-  const y = Math.max(0, Math.min(H - side, (Math.min(...ys) + Math.max(...ys) - side) / 2))
-  cutter.drawImage(frame, x, y, side, side, 0, 0, 320, 320)
-  return { x, y, k: side / 320 }
 }
 
 /** A hand holds what it touches. Boxes are in mirrored height units like the hands. */
@@ -236,7 +207,7 @@ const short = (v: number) => Math.round(v * 1e5) / 1e5
 
 /** One picture of the camera. `t0` is when it was there, on the clock of this page, and `at` the same moment on the wall clock. */
 interface Picture { frame: VideoFrame; t0: number; at: number; stamp: number }
-type Raw = Pick<RecFrame, 'faceRaw' | 'handsWorld' | 'phones' | 'extra'>
+type Raw = Pick<RecFrame, 'faceRaw' | 'handsWorld' | 'nets' | 'phones' | 'extra'>
 
 /** While a hand moves fast, the slow networks wait this long for the graphics chip to be free of it. */
 const QUICK_MS = 250
@@ -267,7 +238,6 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   /** Something might be a phone, or a hand just came up: the next look goes there. */
   let hint = false
   let handThere = false
-  let turn = 0
   const calm = new Calm()
   const keep = new Keep()
   const sides = new Sides()
@@ -335,6 +305,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       rough = joints.map(([u, v]) => [u, v])
     }
   }
+  type Fine = NonNullable<NonNullable<RecFrame['nets']>['fine']>
+  const noted = (hand: number, joints: Joint[], { displayWidth: W, displayHeight: H }: VideoFrame): Fine[number] => ({ hand, joints: joints.map(([u, v, sure]) => [short((W - u) / H), short(v / H), short(sure)]) })
   const set = (x: Hand, joints: Joint[], { displayWidth: W, displayHeight: H }: VideoFrame): Hand => ({ ...x, points: x.points.map((q, j) => [(W - joints[j]![0]) / H, joints[j]![1] / H, q[2]]), sure: joints.reduce((n, q) => n + q[2], 0) / joints.length })
 
   /**
@@ -347,16 +319,19 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     try {
       const were = known
       const out = [...were]
+      const saw: Fine = []
       for (const [n, i] of closer(were.map((x) => x.points)).entries()) {
         if (unclear.has(were[i]!)) continue
         const { rough, joints, seen } = await closeLook(frame, were[i]!)
+        if (rates.record) saw.push(noted(i, joints, frame))
         if (seen) out[i] = set(were[i]!, calm.add(joints, p.t0, rough), frame)
         else if (n === 0 || (were[i]!.sure ?? 0) > CLEAR) {
           lost = true
+          if (rates.record) send(p, {}, { nets: { fine: saw } })
           return
         } else unclear.add(were[i]!)
       }
-      if (mine === epoch && known === were) tell(p, out, performance.now() - from)
+      if (mine === epoch && known === were) tell(p, out, performance.now() - from, rates.record ? { nets: { fine: saw } } : {})
     } finally {
       frame.close()
     }
@@ -375,14 +350,16 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         score: r.handedness[i]?.[0]?.score ?? 0, right: r.handedness[i]?.[0]?.categoryName === 'Left',
         points: l.map((q) => [((1 - q.x) * W) / H, q.y, q.z] as [number, number, number])
       }))
+      const rough = rates.record ? out.map(({ score, points }) => ({ score: short(score), points: points.map((q) => q.map(short) as [number, number, number]) })) : []
       // While the hands are followed, their joints are newer than this. Only hands that came or went are news.
       if (!lost && p.t0 < handsAt) {
         known = merge(known, out)
         lost = known.length === 0
-        if (lost) tell(p, [], performance.now() - from)
+        if (lost) tell(p, [], performance.now() - from, rates.record ? { nets: { rough } } : {})
+        else if (rates.record) send(p, {}, { nets: { rough } })
         return
       }
-      const raw: Raw = rates.record ? { handsWorld: r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number])) } : {}
+      const raw: Raw = rates.record ? { handsWorld: r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number])), nets: { rough, fine: [] } } : {}
       const npu = fine.chip === 'npu'
       if (exact) for (const i of closer(out.map((x) => x.points))) {
         // A swipe is blurred. On the graphics chip the finer network also takes too long for it.
@@ -394,6 +371,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         if (guess) out[i] = set(out[i]!, guess, frame)
         else {
           const { rough, joints, seen } = await closeLook(frame, out[i]!)
+          raw.nets?.fine?.push(noted(i, joints, frame))
           if (!npu || seen) out[i] = set(out[i]!, calm.add(joints, p.t0, rough), frame)
         }
       }
@@ -452,7 +430,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     sides.body(b && user && p.t0 - user.t < USER_MS && b[0]![2] >= SEEN && b[1]![2] >= SEEN ? b : null, p.t0)
     ran('body', ms, p.t0)
     take({ body: b })
-    send(p, { body: b })
+    send(p, { body: b }, {}, { body: ms })
   }
 
   const lookAtThings = (p: Picture, all: Spotted[], area: Area, closely: boolean, hands: number[][][] | null, ms: number): void => {
@@ -509,8 +487,6 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       const eyes = sight.want(rates.look > 0 && rates.face > 0 && sightMs < SIGHT_MS)
       const spotter = spots.want(rates.phone > 0 && spotMs < SPOT_MS)
       const p = phone.want(rates.phone > 0 && (spots.hopeless || spotMs >= SPOT_MS))
-      const big = large.want(rates.extra === 'phone')
-      const near = handPhone.want(rates.extra === 'phone')
       const g = ready.want(rates.extra === 'gesture')
       // MediaPipe wants strictly rising timestamps.
       stamp = Math.max(stamp + 1, Math.round(t0))
@@ -563,7 +539,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
             ran('look', ms, then.t0)
             const out = { sight: { at: then.at, face: { ...seen.face, ray: rayOf(value, seen.m) } } }
             take(out)
-            send(then, out)
+            send(then, out, {}, { look: ms })
           })
         }).catch((e: unknown) => {
           copy?.close()
@@ -592,20 +568,9 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
           lookAtThings(now, plain(p!.detectForVideo(view, stamp), area), area, close !== undefined, own, performance.now() - t0)
         }
       }
-      if (rates.extra && t0 - extraAt >= EXTRA_MS) {
+      if (g && t0 - extraAt >= EXTRA_MS) {
         extraAt = t0
-        turn++
-        let extra: RecFrame['extra']
-        if (g) extra = { gestures: g.recognizeForVideo(frame, stamp).gestures.map((c) => ({ name: RECOGNIZED.find((n) => n === c[0]?.categoryName) ?? 'None', score: short(c[0]?.score ?? 0) })) }
-        else if (big && near) {
-          const close = lastHands[turn % Math.max(1, lastHands.length)]
-          if (turn % 2 === 0 || !close) extra = { large: boxes(big.detectForVideo(frame, stamp), frame) }
-          else {
-            const part = cut(frame, close)
-            extra = { hand: boxes(near.detectForVideo(crop, stamp), frame, part), handLarge: boxes(big.detectForVideo(crop, stamp), frame, part) }
-          }
-        }
-        if (extra) send(now, {}, { extra })
+        send(now, {}, { extra: { gestures: g.recognizeForVideo(frame, stamp).gestures.map((c) => ({ name: RECOGNIZED.find((n) => n === c[0]?.categoryName) ?? 'None', score: short(c[0]?.score ?? 0) })) } })
       }
       drawPicture(frame)
       trace('camera', performance.now() - t0, waited)
@@ -632,7 +597,7 @@ window.iris.on('vision.rates', (r: VisionRates) => {
     sight.want(false)
     phone.want(false)
     spots.want(false)
-    for (const m of [large, handPhone, ready]) m.want(false)
+    ready.want(false)
     report('off')
   } else if (opened !== (r.deviceId || 'default')) {
     status = null

@@ -238,7 +238,7 @@ function main(): void {
 
   const vision: VisionController = new VisionController(core, () => windows.hidden('vision'), () => {
     const step = takes.active ? takes.step : null
-    if (step) return { ...step.rates, look: 5, record: step.extra }
+    if (step) return { ...step.rates, look: 5, body: 5, record: step.extra }
     const f = settings.features
     const session = guard.engine.checking && f.guard
     const airOn = !state.paused && !state.suspended && (f.air || state.air.practice)

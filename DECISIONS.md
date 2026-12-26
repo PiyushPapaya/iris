@@ -194,3 +194,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Head down and a moving thumb without anything like a phone no longer make Iris sure, it asks. That could be a calculator.
 - Laptop feeds: a list of names in `rules.ts`. A page that was said to belong to the goal is never counted.
 - `npm run replay` counts a phone as noticed within 6.5 seconds, the length of a recorded round. Before it was 5.
+
+## Recordings
+
+- Format 2. The number grows only when old programs can no longer read a file. The replay tool refuses files newer than itself.
+- The time of a value is the time of its picture (`at`), and the line of sight has its own because it comes later.
+- Names of places are stored once per recording, the pictures only carry their id.
+- The two older phone detectors no longer run along in recordings.

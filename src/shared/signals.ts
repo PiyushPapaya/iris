@@ -90,9 +90,9 @@ export interface VisionRates {
   deviceId: string
   /** Asks the camera for a short exposure, if it can. */
   crisp: boolean
-  /** Sends the full numbers for a recording, and runs the comparison models named in `extra`. */
+  /** Sends the full numbers for a recording, and runs the comparison model named in `extra`. */
   record: boolean
-  extra: '' | 'phone' | 'gesture'
+  extra: '' | 'gesture'
 }
 
 export const verdictSchema = z.object({

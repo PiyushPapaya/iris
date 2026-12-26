@@ -57,7 +57,7 @@ describe('recorder', () => {
     target = []
     core = {
       settings: defaultSettings(), live: emptyLive(), now: () => t, idleMs: () => 5000, changed: () => {}, hint: () => {}, displays: [main, second],
-      state: { camera: 'on', recorder: null, lipStats: { counts: {} } }
+      state: { room: { places: [] }, camera: 'on', recorder: null, lipStats: { counts: {} } }
     } as unknown as Core
     rec = new Recorder(core, new RecordingFiles(join(dir, 'recordings')), { sound: (s) => sounds.push(s), target: (d) => target.push(d), changed: () => {}, pxPerCm: () => 50 })
     rec.run('open')
@@ -244,6 +244,28 @@ describe('replay', () => {
     const phone = (visible: boolean) => cues('phone-one', 'phone', 1, 8000, () => ({ face: synthFace(), phone: { visible, confidence: visible ? 0.8 : 0.3 } }))
     expect(go(phone(true)).find((r) => r.name === 'phone-one')).toMatchObject({ hits: 1, of: 1 })
     expect(go(phone(false)).find((r) => r.name === 'phone-one')).toMatchObject({ hits: 0, of: 1 })
+  })
+  it('reports what recordings hold since format 2, and keeps the last part aside', () => {
+    const points = synthHand({ pose: 'palm' })
+    const make = (k: number) => ({
+      ...hand({ pose: 'palm' }), face: synthFace({ signs: { brows: [0.05, 0.08, 0.08], lids: [0.1, 0.1], smile: 0, up: 0 } }),
+      nets: { rough: [{ score: 0.95, points }], fine: [{ hand: 0, joints: points.map(([x, y]) => [x, y, k <= 700 ? 0.9 : 0.1]) }] },
+      body: Array.from({ length: 8 }, (_, j) => [0.5, 0.5, j < 2 ? 0.9 : 0.1]),
+      sight: { at: k * 33, face: synthFace() }, room: { display: null, place: 'p1', phone: false },
+      things: [{ kind: 'drink', score: 0.8, held: true, box: [0, 0, 0.1, 0.1] }], around: [{ name: 'couch', score: 0.7, box: [0, 0, 1, 0.5] }]
+    })
+    const r: Recording = { format: 2, places: [{ id: 'p1', name: 'Window' }], step: step({ id: 'look-room', title: 'Room', group: 'eyes' }), startedAt: 0, endedAt: 33_000, camera: '', commands: [], marks: [], frames: Array.from({ length: 1000 }, (_, k) => f(k * 33, make(k))) }
+    // Saved and read back, every part has to pass the same gate as from the camera window.
+    expect(recFrame.safeParse(r.frames[0]).data).toMatchObject({ nets: { fine: [{ hand: 0 }] }, around: [{ name: 'couch' }] })
+    const of = (part: 'tune' | 'held', name: string) => go(r, part).find((x) => x.name === name)
+    expect(of('tune', 'Finer network, joints it is sure of')).toMatchObject({ hits: 21 * 701, of: 21 * 701 })
+    expect(of('held', 'Finer network, joints it is sure of')!.hits).toBeLessThanOrEqual(21)
+    expect(of('tune', 'Both networks on one picture')!.note).toContain('0.0 %')
+    expect(of('tune', 'Both shoulders')).toMatchObject({ hits: 701, of: 701 })
+    expect(of('tune', 'Both wrists')).toMatchObject({ hits: 0 })
+    expect(of('tune', 'Room, meets')!.note).toBe('Window 100 %')
+    expect(of('tune', 'Room')!.note).toBe('Bottle or cup 100 %, Sofa 100 %')
+    expect(of('tune', 'Room, no sign meant')).toMatchObject({ wrong: 0 })
   })
   it('tells two recorded displays apart', () => {
     const dots = (d: typeof shown[number], where: (x: number, y: number) => [number, number]): Recording => {

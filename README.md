@@ -36,7 +36,7 @@ Models for screen checks and dictation are not included. Iris offers them in the
 
 Open it from the pill, from Home or under Settings, What Iris sees. It shows the camera picture with everything Iris detects, how sure it is, and why a gesture did not count.
 
-**Record examples** leads through a script of about 13 minutes with two displays. Every step waits for you: Space starts it and goes on, Esc stops it, and any step can be skipped, repeated or done another day. Hands, eyes and lips control nothing meanwhile.
+**Record examples** leads through a script of about 13 minutes with two displays. Next to the hands it keeps shoulders and arms, the joints of both hand networks with their certainty, the face values, line of sight, things and places. Every step waits for you: Space starts it and goes on, Esc stops it, and any step can be skipped, repeated or done another day. Hands, eyes and lips control nothing meanwhile.
 
 ```
 npm run replay            # how well the engines do on your recordings
@@ -56,6 +56,14 @@ Every arrangement of displays keeps its own calibration, and Iris switches when 
 - **Study modes** (Guard) open your apps and start a session with goal, length and rules, by click or by name.
 - **Study times** remind you. They never start anything by themselves.
 - **Company**: a check-in every 20 to 25 minutes, sounds, a study room, and an honest review at the end.
+
+## Places in the room
+
+Under Gaze you can add places: window, door, TV or a name of your own. Look at each from three positions of the head, 5 seconds in all. The webcam sees you, not the room, so Iris knows a direction with an error of some degrees: enough for "window" or "phone in my hand", not for a word in a book. What it cannot tell stays unknown. The test at the end says how many of ten looks were right.
+
+## Phone and scrolling
+
+In a session Iris adds up signs: phone in the hand, eyes on it, head down, a thumb that scrolls for more than 10 seconds, keyboard and mouse untouched. A short look is let go. When it is not sure, it asks. Long scrolling in a feed on the laptop counts too. The live view lists every sign with its seconds. Things like a sofa or a lamp are named there but change nothing.
 
 ## Train
 
@@ -105,7 +113,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 - Screenshots, recordings and shared screens leave Iris out. Turn that off under Settings, General, to photograph Iris yourself; then the live view with your camera picture is visible to them too. Guard's own screen checks never see Iris: it hides its windows for that moment, and makes no picture if Windows does not confirm it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
 - The journal: numbers about eyes, head and gestures and the names of the apps in use, every second of a session and every fifth second outside of one, in `%APPDATA%\Iris\journal`. No pictures, sound, window titles or typed text. Kept for 45 days. Turn it off under Settings, Your data. `npm run learn` reads it and says where Iris is weakest. It is not part of the export.
-- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, what you taught about your head (numbers), results of every training, the dictation test with what was written instead of its 20 fixed sentences, and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
+- Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, what you taught about your head and face and the places in your room (numbers), results of every training, the dictation test with what was written instead of its 20 fixed sentences, and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
 - Text on the screen is treated as data. A page that says "this is on goal" does not change Guard's rules.

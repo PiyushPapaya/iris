@@ -1,6 +1,6 @@
 # Progress
 
-State: 26 December 2026. Version 1 failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
+State: 26 December 2026. Version 6 follows `PROMPT-v6.md`, all nine milestones are built. What only Piyush can check is under "Needs Piyush" there.
 
 ## Learning
 
@@ -202,15 +202,106 @@ Runs differ. Straight after a build the graphics chip was up to twice as slow; t
 - **Tried and dropped: the outline of hair, skin and clothes** (selfie segmentation, twice per second). It looked good, but on the graphics chip it took hands from 19.5 to 13.5 per second and on the processor to 9.9.
 - **Slouching, leaning, an arm that reaches down** are shown in the live view and add at most 0.2 to the signs of a phone, never enough to be sure. Tests only.
 
+### Milestone 5: signs of the face
+
+Both brows up, twice up, mouth open, long blink. All off until an action is chosen (Air page). The Training page teaches them: ten seconds of resting face, one round that says how far your brows, mouth and lids go, one that only measures.
+
+| Check | Result | Whose data |
+|---|---|---|
+| Wrong signs while talking, all four on | 0 in 13.4 minutes, 5 speakers | Public videos of speeches and an astronaut, the real face network |
+| The same without the rules against talking, laughing and looking around | 13 in 13.4 minutes, all "mouth open" | The same videos |
+| Talking, laughing, yawning, looking up, 10 minutes each | at most 1 each | Made up in `tests/face.test.ts` |
+| Each sign at 12, 20 and 30 pictures per second | read once each | Made up |
+
+Not known: how many of 10 brow raises are read for Piyush. No video of somebody who raises the brows on purpose was found. The second round of the training answers it. A sixth video was left out, the face in it was too small.
+
+### Milestone 6: places in the room
+
+The Gaze page has a part "In the room": add a window, a TV or any name, look at it from three head positions, done. Iris then says which place you look at, says nothing when it is not clear, and offers to join two places that lie too close. A test names ten places. The live view has a map from above and one button that starts the setup of the eyes.
+
+| Check | Right | Wrong | Unknown | Whose data |
+|---|---|---|---|---|
+| Five places, 15 to 18 degrees apart, head turned as in the setup | 97 % | 0 % | 3 % | 28 people of Columbia Gaze, one picture per look |
+| The same, head turned twice as far as in the setup | 85 % | 0.4 % | 15 % | The same people |
+| Four places, 10 degrees apart | 85 % | 0.9 % | 14 % | The same people |
+| Four places, 10 degrees apart, head turned twice as far | 66 % | 8.9 % | 25 % | The same people |
+
+These people turned the head but did not lean, and everything was done on one day. The goals "on another day" need Piyush.
+
+Found on the way: MediaPipe takes a laptop camera for a wider one than it is and puts everybody too close. On 2,975 pictures of 15 people the factor was 1.5. Iris uses that and corrects it with your own setup of the displays.
+
+### Milestone 7: things
+
+19 more names (sofa, TV or monitor, chair, bed, desk, lamp, plant, cabinet, clock, whiteboard, picture, speaker, headphones, glasses, watch, pen, calculator, backpack, camera). They are only shown. They travel in a field of their own that Guard does not read. Things that stand still are remembered for about half a minute. With a hint, or when a hand comes up, three of four looks go closely at the hand.
+
+264 COCO pictures of people, input as wide as a camera picture, found above 0.4:
+
+| | 512 x 288, kept | 640 x 352 |
+|---|---|---|
+| Phones | 33 of 75 | 37 of 75 |
+| Bottles and cups | 82 of 111 | 90 of 111 |
+| TV, sofa, chair, bed | 6/6, 12/17, 32/59, 5/10 | 6/6, 11/17, 33/59, 6/10 |
+| Remote controls called a phone | 1 of 30 | 3 of 30 |
+| In the program: hands per second | 17.8 | 14.7 |
+| In the program: looks for things per second | 2.0 | 1.8 |
+
+The larger size takes too much from the hands and calls more remote controls a phone, so it was dropped. Both speeds were measured beside Piyush's running Iris, which takes a part of the graphics chip.
+
+How fast a phone is named, 12 phone pictures that appear one after the other in the real program: 8 were named, most within 0.5 seconds, the slowest after 1.3. The other 4 stayed at 0.33 to 0.39 for the network, which is a hint but no name. COCO has no calculators, so a calculator next to a phone is only tested with made-up answers.
+
+### Milestone 8: doomscrolling
+
+New signs: the thumb goes back and forth for more than 10 seconds with pauses under 4 seconds on a hand that rests, and the line of sight meets the phone. They join phone in hand, head down and untouched keyboard. Without anything like a phone in the picture Iris only asks. On the laptop, 30 seconds of scrolling in a feed count. The live view lists every sign with its seconds.
+
+| Made-up rounds of 30 s, not a person | Noticed |
+|---|---|
+| Thumb scrolling, phone recognized in 15 to 87 % of looks | at least 9 of 10 |
+| Writing on paper, reading on the tablet, drinking, calculator, calculator not recognized, 3 s look at the phone | 0 of 10 each |
+
+The rounds go through the real signs and the real Guard, but hand and face are computed. The goal with a real person is open. Whether the touchpad of this laptop reports its scrolling the same way as a mouse wheel is not tested.
+
+### Milestone 9: ready to train on
+
+Recordings have format 2: body points with visibility, the joints of both hand networks with their certainty, the 52 face values, line of sight and what it met, things and places. Every entry carries the time of its picture. MediaPipe says only how sure it is of a whole hand, the finer network says it for every joint. Old recordings are still read.
+
+One recording with the test video as camera (10 s): 26 looks of MediaPipe, 101 hands of the finer network, 24 bodies, 24 faces with 52 values, 16 lines of sight, 2 looks for things. All passed, and `npm run replay` reported each part. There are no recordings of Piyush yet, so nothing was trained.
+
+Dropped: two older phone detectors that ran along in recordings only to be compared. Nothing read them, and they held up everything else (age of a hand 22 to 33 ms with them and once 430, 14 to 17 ms without).
+
+Open: while recording, everything ran at about half the rate that was asked for (face 2.4 instead of 5 per second, things 0.2 instead of 1.5), before and after this change. Piyush's Iris ran beside it. Whether it is better alone is not known.
+
+How many examples a small network needs to beat the seven nearest, on hands of other people (HaGRID, 8 signs, 800 test hands, 5 draws):
+
+| Examples of each sign, each from another person | Seven nearest | Small network |
+|---|---|---|
+| 5 | 73 % | 94 % |
+| 20 | 94 % | 97 % |
+| 80 | 97 % | 98 % |
+| 320 | 98 % | 98 % |
+
+### Speed at the end
+
+Beside Piyush's running Iris, live view open, line of sight, hands, body, face and things together:
+
+| Per second | Before milestone 3 | At the end | Goal |
+|---|---|---|---|
+| Hands | 19.4 | 17.1 | 20 |
+| Face | 13.0 | 11.2 | 12 |
+| Line of sight | 8.0 | 7.4 | 5 |
+| Things | 2.0 | 2.0 | 2 |
+| Body | none | 6.8 | none |
+
+Age of a hand 13 ms, goal 80. Without a second Iris, milestone 2 reached 27 hands and 16 faces per second. The end state was not measured alone, so the goals for hands and face are open.
+
 ### Needs Piyush
 
-1. Restart Iris, open the live view and move a hand quickly and slowly. Is it quick enough?
-2. Look at a few spots. If the eyes are off, set them up once more.
-3. Unplug and run `node scripts/speed.mjs file.mjpeg`, or look at the numbers in the live view on battery and in the evening.
+1. Close Iris, `npm run compile`, start it again. It still runs the old code.
+2. Live view, "Set up your eyes", then Gaze, places in the room, with the test at the end. The test once more on another day.
+3. Hold the phone and scroll for 30 seconds in a session, then write, drink and use the calculator.
 
 ### Next
 
-The hand engine still counts from the moment a result arrives, not from the time of its picture.
+Resting face and brows (Training, 1 minute). Record examples, then `scripts/train/own.py`. The hand engine still counts from the moment a result arrives, not from the time of its picture.
 
 ## Version 5
 
@@ -285,64 +376,6 @@ Price: a resting hand of somebody else is taken for a pinch in 0.3 % instead of 
 **Mouthed words.** 116 takes of 14 commands: 84 done right, 1 wrong, 31 rejected. Fourteen other ways to compare were tried, none was clearly better. Weakest: Play or pause and Minimize (half), Next tab. More takes, or other words for those.
 
 **Voice.** Not done yet with the new microphone settings.
-
-### Milestone 5: signs of the face
-
-Both brows up, twice up, mouth open, long blink. All off until an action is chosen (Air page). The Training page teaches them: ten seconds of resting face, one round that says how far your brows, mouth and lids go, one that only measures.
-
-| Check | Result | Whose data |
-|---|---|---|
-| Wrong signs while talking, all four on | 0 in 13.4 minutes, 5 speakers | Public videos of speeches and an astronaut, the real face network |
-| The same without the rules against talking, laughing and looking around | 13 in 13.4 minutes, all "mouth open" | The same videos |
-| Talking, laughing, yawning, looking up, 10 minutes each | at most 1 each | Made up in `tests/face.test.ts` |
-| Each sign at 12, 20 and 30 pictures per second | read once each | Made up |
-
-Not known: how many of 10 brow raises are read for Piyush. No video of somebody who raises the brows on purpose was found. The second round of the training answers it. A sixth video was left out, the face in it was too small.
-
-### Milestone 6: places in the room
-
-The Gaze page has a part "In the room": add a window, a TV or any name, look at it from three head positions, done. Iris then says which place you look at, says nothing when it is not clear, and offers to join two places that lie too close. A test names ten places. The live view has a map from above and one button that starts the setup of the eyes.
-
-| Check | Right | Wrong | Unknown | Whose data |
-|---|---|---|---|---|
-| Five places, 15 to 18 degrees apart, head turned as in the setup | 97 % | 0 % | 3 % | 28 people of Columbia Gaze, one picture per look |
-| The same, head turned twice as far as in the setup | 85 % | 0.4 % | 15 % | The same people |
-| Four places, 10 degrees apart | 85 % | 0.9 % | 14 % | The same people |
-| Four places, 10 degrees apart, head turned twice as far | 66 % | 8.9 % | 25 % | The same people |
-
-These people turned the head but did not lean, and everything was done on one day. The goals "on another day" need Piyush.
-
-Found on the way: MediaPipe takes a laptop camera for a wider one than it is and puts everybody too close. On 2,975 pictures of 15 people the factor was 1.5. Iris uses that and corrects it with your own setup of the displays.
-
-### Milestone 7: things
-
-19 more names (sofa, TV or monitor, chair, bed, desk, lamp, plant, cabinet, clock, whiteboard, picture, speaker, headphones, glasses, watch, pen, calculator, backpack, camera). They are only shown. They travel in a field of their own that Guard does not read. Things that stand still are remembered for about half a minute. With a hint, or when a hand comes up, three of four looks go closely at the hand.
-
-264 COCO pictures of people, input as wide as a camera picture, found above 0.4:
-
-| | 512 x 288, kept | 640 x 352 |
-|---|---|---|
-| Phones | 33 of 75 | 37 of 75 |
-| Bottles and cups | 82 of 111 | 90 of 111 |
-| TV, sofa, chair, bed | 6/6, 12/17, 32/59, 5/10 | 6/6, 11/17, 33/59, 6/10 |
-| Remote controls called a phone | 1 of 30 | 3 of 30 |
-| In the program: hands per second | 17.8 | 14.7 |
-| In the program: looks for things per second | 2.0 | 1.8 |
-
-The larger size takes too much from the hands and calls more remote controls a phone, so it was dropped. Both speeds were measured beside Piyush's running Iris, which takes a part of the graphics chip.
-
-How fast a phone is named, 12 phone pictures that appear one after the other in the real program: 8 were named, most within 0.5 seconds, the slowest after 1.3. The other 4 stayed at 0.33 to 0.39 for the network, which is a hint but no name. COCO has no calculators, so a calculator next to a phone is only tested with made-up answers.
-
-### Milestone 8: doomscrolling
-
-New signs: the thumb goes back and forth for more than 10 seconds with pauses under 4 seconds on a hand that rests, and the line of sight meets the phone. They join phone in hand, head down and untouched keyboard. Without anything like a phone in the picture Iris only asks. On the laptop, 30 seconds of scrolling in a feed count. The live view lists every sign with its seconds.
-
-| Made-up rounds of 30 s, not a person | Noticed |
-|---|---|
-| Thumb scrolling, phone recognized in 15 to 87 % of looks | at least 9 of 10 |
-| Writing on paper, reading on the tablet, drinking, calculator, calculator not recognized, 3 s look at the phone | 0 of 10 each |
-
-The rounds go through the real signs and the real Guard, but hand and face are computed. The goal with a real person is open. Whether the touchpad of this laptop reports its scrolling the same way as a mouse wheel is not tested.
 
 ### Needs Piyush
 

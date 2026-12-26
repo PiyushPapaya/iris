@@ -22,6 +22,22 @@ python …/export.py          # writes nets.json
 
 People are split, so nobody is in both training and test. Middle and little finger pinches are not in any of these data sets. They were made by moving the closed thumb and finger of the real "ok" sign onto other real hands.
 
+## Training on your own recordings
+
+`Live view, Record examples` writes them to `%APPDATA%/Iris/recordings`, numbers only. `own.py` compares a small network with the seven nearest examples, for more and more examples:
+
+```
+python -I own.py %APPDATA%/Iris/recordings phone          # head and eyes: phone or not
+python -I own.py %APPDATA%/Iris/recordings hands          # hand signs
+python -I own.py %APPDATA%/Iris/recordings phone --held   # the part kept aside, once, when everything is decided
+```
+
+It needs numpy and torch and writes nothing. A try is never split: its pictures are nearly the same, and with some on both sides every method looks perfect. So count tries, not pictures. The part that `npm run replay` keeps aside is also kept aside here.
+
+**How much is needed.** On hands of other people (HaGRID, 8 signs, every example another person, `own.py --hagrid hagrid.npz`) the small network was better in all 5 draws from 5 to 80 examples of each sign (94 against 73 % with 5, 96.7 against 94.2 % with 20, 98.0 against 96.9 % with 80). From 160 on both were the same. Those examples are far more different from each other than pictures of one person. As a start, record 20 tries of each sign or pose, on at least three days with other light and another seat: two or three times through the script. This is a guess carried over from hands, for head and phone it was not measured. Use the network only if `own.py` says "better in all 5 draws" on your own recordings.
+
+The networks themselves are trained as above: `signs.py` adds signs (thumb up, thumb down, victory) as a small network beside the one of `pose.py`. The joints of both hand networks are in `nets` of every recorded picture.
+
 ## Finer networks
 
 `assets/models/hand_fine.onnx` is [RTMPose-hand](https://huggingface.co/bukuroo/RTMPose-ONNX) (Apache 2.0) in half precision. `gaze_fine.onnx` is the graph of [UniGaze](https://github.com/ut-vision/UniGaze) ViT-B/16 without its weights, exported with opset 17 and turned to half precision; `gaze_fine.json` lists which published weight goes where, and `scripts/fetch-assets.mjs` puts them together. UniGaze may not be used commercially. Nothing was trained for either.

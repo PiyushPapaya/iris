@@ -19,10 +19,18 @@ const load = async (f) => (await runnerImport(f, { logLevel: 'error', configFile
 const { replay, speed } = await load('./src/replay/replay.ts')
 const { migrateSettings } = await load('./src/shared/settings.ts')
 const settings = migrateSettings(json('settings.json', {}))
+const { REC_FORMAT } = await load('./src/shared/recording.ts')
+const newer = recordings.filter((r) => (r.format ?? 1) > REC_FORMAT)
+if (newer.length > 0) {
+  console.log(`${newer.length} recordings were made by a newer Iris. Update this one first.`)
+  process.exit(1)
+}
 const part = arg.includes('--held') ? 'held' : 'tune'
 const rows = replay({ recordings, part, air: settings.air, guard: settings.guard, templates: json('lips.json', []) })
 
 console.log(part === 'held' ? 'Kept aside: report only, do not tune on this.\n' : 'Tuning part.\n')
+const old = recordings.filter((r) => (r.format ?? 1) < 2).length
+if (old > 0) console.log(`${old} of ${recordings.length} recordings are from before format 2 and lack body, joints of each network, sight and things. Record them again to see those parts.`)
 console.log(`Camera: ${recordings[0].camera || 'unknown'}`)
 for (const s of speed(recordings)) console.log(`${s.name}: ${s.rate.toFixed(1)} per second, ${Math.round(s.ms)} ms each, ${Math.round(s.total)} ms from picture to result`)
 console.log('\n| Area | What | Detected | False triggers | Median delay | Notes |\n| --- | --- | --- | --- | --- | --- |')

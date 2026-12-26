@@ -26,7 +26,7 @@ function hands(): Step[] {
     cues: times(6, 2600, ['palm-straight', 'Palm, straight'], ['palm-tilted', 'Palm, tilted']), needs: 'hands', extra: 'gesture'
   })
   const ten = (id: string, title: string, how: string, ms: number, cues: [string, string][], extra: Step['extra'] = '') => step({ id, group: 'hands', title, how: `${how} Once per sound. Keep your hand up in between.`, cues: times(10, ms, ...cues), needs: 'hands', extra })
-  const habit = (id: string, title: string, how: string, seconds: number) => step({ id, group: 'hands', title, how, label: 'none', seconds, rates: DAILY, extra: 'phone' })
+  const habit = (id: string, title: string, how: string, seconds: number) => step({ id, group: 'hands', title, how, label: 'none', seconds, rates: DAILY })
   return [
     palm('near', 'close to the camera'), palm('usual', 'where you usually sit'), palm('far', 'leaning back'),
     ten('click', 'Click', 'Point with your index finger, then touch it briefly with your thumb.', 1900, [['pinch', 'Click']]),
@@ -48,7 +48,7 @@ function hands(): Step[] {
 }
 
 function eyes(displays: NonNullable<Step['display']>[]): Step[] {
-  const place = (id: string, title: string, how: string) => step({ id: `look-${id}`, group: 'eyes', title, how: `${how} A sound tells you when it starts and when it is over.`, label: id, seconds: 6, needs: 'face', rates: { face: 20, hands: 0, phone: 1.5 }, extra: 'phone' })
+  const place = (id: string, title: string, how: string) => step({ id: `look-${id}`, group: 'eyes', title, how: `${how} A sound tells you when it starts and when it is over.`, label: id, seconds: 6, needs: 'face', rates: { face: 20, hands: 0, phone: 1.5 } })
   return [
     ...displays.map((d, i) => step({
       id: `dots-${d.dip.width}x${d.dip.height}-${d.dip.x}-${d.dip.y}`.replaceAll('--', '-m'), group: 'eyes', kind: 'dots', label: 'dots', title: displays.length > 1 ? `Dots on display ${i + 1}` : 'Dots on your display',
@@ -65,10 +65,10 @@ function eyes(displays: NonNullable<Step['display']>[]): Step[] {
 
 function phone(): Step[] {
   const use = (id: string, title: string, how: string) => step({
-    id: `phone-${id}`, group: 'phone', title, how, needs: null, rates: SESSION, extra: 'phone',
+    id: `phone-${id}`, group: 'phone', title, how, needs: null, rates: SESSION,
     cues: [{ label: 'phone', text: 'Use your phone', ms: 6500 }, { label: 'away', text: 'Put it away', ms: 2500 }, { label: 'phone', text: 'Use it again', ms: 6500 }]
   })
-  const other = (id: string, title: string, how: string) => step({ id: `other-${id}`, group: 'phone', title, how, label: 'none', seconds: 6, rates: SESSION, extra: 'phone' })
+  const other = (id: string, title: string, how: string) => step({ id: `other-${id}`, group: 'phone', title, how, label: 'none', seconds: 6, rates: SESSION })
   return [
     use('one', 'Scrolling with one hand', 'Scroll through something with your thumb.'), use('two', 'Scrolling with both hands', 'Hold the phone in both hands and scroll or type.'),
     use('lap', 'Phone in your lap', 'Hold it low, below the edge of the desk.'), use('body', 'Phone close to your body', 'Hold it right in front of your chest.'), use('call', 'A phone call', 'Hold it to your ear.'),
