@@ -268,7 +268,7 @@ One recording with the test video as camera (10 s): 26 looks of MediaPipe, 101 h
 
 Dropped: two older phone detectors that ran along in recordings only to be compared. Nothing read them, and they held up everything else (age of a hand 22 to 33 ms with them and once 430, 14 to 17 ms without).
 
-Open: while recording, everything ran at about half the rate that was asked for (face 2.4 instead of 5 per second, things 0.2 instead of 1.5), before and after this change. Piyush's Iris ran beside it. Whether it is better alone is not known.
+Beside a second Iris everything ran at about half the rate that was asked for while recording. Alone it holds: hands 24.4, face 4.6 of 5, things 1.4 of 1.5, body 4.6 of 5 per second.
 
 How many examples a small network needs to beat the seven nearest, on hands of other people (HaGRID, 8 signs, 800 test hands, 5 draws):
 
@@ -281,21 +281,22 @@ How many examples a small network needs to beat the seven nearest, on hands of o
 
 ### Speed at the end
 
-Beside Piyush's running Iris, live view open, line of sight, hands, body, face and things together:
+Live view open, test video, line of sight, hands, body, face and things together, 25 seconds:
 
-| Per second | Before milestone 3 | At the end | Goal |
-|---|---|---|---|
-| Hands | 19.4 | 17.1 | 20 |
-| Face | 13.0 | 11.2 | 12 |
-| Line of sight | 8.0 | 7.4 | 5 |
-| Things | 2.0 | 2.0 | 2 |
-| Body | none | 6.8 | none |
+| Per second | Milestone 2, alone | At the end, alone | At the end, beside a second Iris | Goal |
+|---|---|---|---|---|
+| Hands | 27.1 | 21.7 | 17.1 | 20 |
+| Face | 15.8 | 13.8 | 11.2 | 12 |
+| Line of sight | 8.0 | 7.9 | 7.4 | 5 |
+| Things | 2.4 | 2.3 | 2.0 | 2 |
+| Body | none | 7.2 | 6.8 | none |
+| Age of a hand | 25 ms | 9 ms | 13 ms | 80 ms |
 
-Age of a hand 13 ms, goal 80. Without a second Iris, milestone 2 reached 27 hands and 16 faces per second. The end state was not measured alone, so the goals for hands and face are open.
+All goals hold. Following the body costs about a fifth of the hands per second. Not measured: on battery, and with a real camera.
 
 ### Needs Piyush
 
-1. Close Iris, `npm run compile`, start it again. It still runs the old code.
+1. Start Iris again. It was ended by a test on 26 December, and the new version is built.
 2. Live view, "Set up your eyes", then Gaze, places in the room, with the test at the end. The test once more on another day.
 3. Hold the phone and scroll for 30 seconds in a session, then write, drink and use the calculator.
 

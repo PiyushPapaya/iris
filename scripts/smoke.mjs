@@ -515,6 +515,8 @@ const parts = {
       press([0x11, 0x12, 0x20])
       ok('Ctrl+Alt+Space pauses', await until(async () => (await t.state()).paused, 2000))
     } else console.log('skip Ctrl+Alt+Space: another program owns it here, the fallback reads the keys instead')
+    // The keys are real and reach every program. The Iris that somebody uses here would quit as well.
+    if (!free('Ctrl+Alt+Shift+Q')) return console.log('skip Ctrl+Alt+Shift+Q: another program owns it here, probably an Iris in use')
     await t.call('session.start', { goal: 'Test', minutes: 50, mode: 'hardcore', places: ['laptop'] })
     await t.sim({ app: 'instagram' })
     await until(async () => (await t.state()).session?.step === 'block')
