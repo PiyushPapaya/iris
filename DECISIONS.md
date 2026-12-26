@@ -150,3 +150,13 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - A guessed hand moves the cursor and does nothing else. All of Iris sees it as "no hand", so nothing can click with it by accident.
 - Short exposure is off at first: it makes the picture darker, and cameras remember it. Iris puts the camera back to automatic whenever it opens it without this switch.
 - The surface of the hand is drawn from the 21 joints with fixed thicknesses. It is for the eye only and nothing decides by it.
+
+## Upper body
+
+- MediaPipe Pose Landmarker full (Apache 2.0) on the processor. Lite is quicker, but crossed wrists tremble ten times as much.
+- A hand belongs to the arm whose wrist is nearest at the time of the body's picture. One look that says otherwise changes nothing, three in a row do. Handedness from MediaPipe is not used, it flips when arms cross.
+- The hand that steers keeps steering. The other one takes over only when the first was gone for half a second.
+- A hand at neither arm belongs to somebody else, but only if both wrists of the user are seen.
+- The neck is calculated from the jaw and the shoulders, and `body.ts` says so. No network finds it.
+- Slouching and the like are learned while the user types, like the usual tilt of the head. They never make Guard sure of a phone.
+- No outline of hair and clothes: it cost a third of the hands per second.

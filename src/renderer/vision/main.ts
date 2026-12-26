@@ -2,19 +2,20 @@ import { FilesetResolver, GestureRecognizer, ObjectDetector, type ObjectDetector
 import { FACE_POINTS, RECOGNIZED, SHAPES, type RecFrame } from '../../shared/recording'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import { THINGS, type ThingKind } from '../../shared/signals'
+import { CalmBody, POSE_POINTS, SEEN, Sides } from '../../engine/body'
 import { Keep } from '../../engine/keep'
 import { ThingTracker } from '../../engine/things'
 import { gazeOf, lipsOf, rayOf } from './features'
 import { Calm, CLEAR, same, type Joint } from './fine'
 import { Aside } from './aside'
-import type { Faces, Hands } from './aside.worker'
+import type { Bodies, Faces, Hands } from './aside.worker'
 import { HEIGHT, WIDTH, type Area, type Kind, type Spotted } from './spot'
 import { record } from './mic'
 import { drawPicture, ran, setView, take, trace, type Box } from './view'
 
 /** Owns the camera. Frames are looked at and dropped here; only numbers leave this window. */
 const RES = 'iris://app/res'
-let rates: VisionRates = { camera: false, face: 0, hands: 0, phone: 0, look: 0, deviceId: '', crisp: false, record: false, extra: '' }
+let rates: VisionRates = { camera: false, face: 0, hands: 0, phone: 0, body: 0, look: 0, deviceId: '', crisp: false, record: false, extra: '' }
 let stream: MediaStream | null = null
 let opened = ''
 let epoch = 0
@@ -51,6 +52,7 @@ const face = new Aside('face')
 /** MediaPipe: finds the hands. */
 const hands = new Aside('find')
 const fine = new Aside('hand')
+const body = new Aside('body')
 const sight = new Aside('look')
 const spots = new Aside('spot')
 /** On a slow graphics chip the second look costs more than it gives. Gestures need the speed. */
@@ -250,7 +252,7 @@ const USER_MS = 1000
 async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   // A queue of one: old frames are dropped, never worked off.
   const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader()
-  const last = { face: 0, hands: 0, find: 0, phone: 0, look: 0, light: 0, sent: 0 }
+  const last = { face: 0, hands: 0, find: 0, phone: 0, look: 0, body: 0, light: 0, sent: 0 }
   let times: number[] = []
   let lum = { mean: 0.5, spread: 0.2, colour: 0.1 }
   let lastHands: number[][][] = []
@@ -261,6 +263,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   let turn = 0
   const calm = new Calm()
   const keep = new Keep()
+  const sides = new Sides()
+  const still = new CalmBody()
   let wide = 16 / 9
   let fineMs = 0
   let sightMs = 0
@@ -306,7 +310,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     handsAt = p.t0
     if (found.length > 0) handSeen = p.t0
     ran('hands', ms, p.t0)
-    const all = keep.add(found, p.t0, wide)
+    const all = keep.add(sides.hands(found, p.t0), p.t0, wide)
     take({ hands: all })
     send(p, { hands: all, ...(user && p.t0 - user.t < USER_MS ? { user: { x: user.x, y: user.y, size: user.size } } : {}) }, raw, { hands: ms })
   }
@@ -427,6 +431,21 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     return face && { face, l: best!.l, m: [...m!.data] }
   }
 
+  /** Shoulders and arms of the user, and with them whose hands these are. */
+  const lookAtBody = (p: Picture, r: Bodies, ms: number): void => {
+    const [W, H] = [p.frame.displayWidth, p.frame.displayHeight]
+    const l = r[0]
+    let b = l ? POSE_POINTS.map((i): [number, number, number] => [((1 - l[i]!.x) * W) / H, l[i]!.y, l[i]!.visibility]) : null
+    // Somebody else's shoulders are not under the face of the user.
+    if (b && user && p.t0 - user.t < USER_MS && b[0]![2] >= SEEN && b[1]![2] >= SEEN && Math.abs((b[0]![0] + b[1]![0]) / 2 - user.x) > user.size * 1.6) b = null
+    if (b) b = still.add(b, p.t0)
+    else still.reset()
+    sides.body(b, p.t0)
+    ran('body', ms, p.t0)
+    take({ body: b })
+    send(p, { body: b })
+  }
+
   const lookAtThings = (p: Picture, all: Spotted[], area: Area, closely: boolean, hands: number[][][] | null, ms: number): void => {
     const [W, H] = [p.frame.displayWidth, p.frame.displayHeight]
     const box = (a: Area): [number, number, number, number] => [(W - a.x - a.w) / H, a.y / H, a.w / H, a.h / H]
@@ -452,7 +471,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       return
     }
     const t0 = performance.now()
-    const due = (k: 'face' | 'hands' | 'phone' | 'look', rate = rates[k]) => rate > 0 && t0 - last[k] >= 1000 / rate - 8
+    const due = (k: 'face' | 'hands' | 'phone' | 'look' | 'body', rate = rates[k]) => rate > 0 && t0 - last[k] >= 1000 / rate - 8
     try {
       if (t0 - last.light > 400) {
         last.light = t0
@@ -469,6 +488,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       wide = frame.displayWidth / frame.displayHeight
       const f = face.want(rates.face > 0)
       const h = hands.want(rates.hands > 0)
+      const b = body.want(rates.body > 0)
       const exact = fine.want(rates.hands > 0 && fineMs < FINE_MS)
       const eyes = sight.want(rates.look > 0 && rates.face > 0 && sightMs < SIGHT_MS)
       const spotter = spots.want(rates.phone > 0 && spotMs < SPOT_MS)
@@ -500,6 +520,11 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       if (h && exact && !lost && !following && due('hands')) {
         last.hands = t0
         following = follow(now).catch(failed).finally(() => (following = null))
+      }
+      if (b && !body.busy && due('body')) {
+        last.body = t0
+        const then = later()
+        void body.run<Bodies>({ do: 'body', frame: frame.clone(), stamp }).then(({ value, ms }) => mine === epoch && lookAtBody(then, value, ms)).catch(failed)
       }
       const beside = (rate: number, most: number) => (lastHands.length > 0 && rate <= 20 ? Math.min(most, rate) : rate)
       const lookRate = sight.chip === 'npu' ? rates.look : beside(rates.look, LOOK_BESIDE)
@@ -584,6 +609,7 @@ window.iris.on('vision.rates', (r: VisionRates) => {
     face.want(false)
     hands.want(false)
     fine.want(false)
+    body.want(false)
     sight.want(false)
     phone.want(false)
     spots.want(false)

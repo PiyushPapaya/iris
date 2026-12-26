@@ -177,9 +177,30 @@ Runs differ. Straight after a build the graphics chip was up to twice as slow; t
 | 15 | 48 | 46 | 44 | 43 | 0.7 |
 | 30, now | 46 | 48 | 46 | 42 | 0.7 |
 
+  The version before this milestone reads exactly the same swipes. The table of version 3 further down says a little more for up and right; the hand engine has changed since then.
+
 - **Signs** on people of HaGRID that were not trained on: thumb up 94 %, thumb down 97 %, victory 94 %, other signs taken for one of them 2 in 10,000 single pictures. Held signs that fired in 76 minutes of other people pointing and swiping: one thumb up. Off until an action is chosen.
 - **Surface of the hand** in the live view: calculated from the joints, no network.
 - Speed with the user's own Iris running beside it, before and after this milestone: hands 19.4 and 18.7 per second, face 13.0 and 12.1, sight 8.0 and 7.4, things 2.0 and 2.1. A second Iris takes a third of the graphics chip, so these cannot be compared with the table of milestone 2.
+
+### Milestone 4, upper body
+
+| Goal | State |
+| --- | --- |
+| Live view shows brows, jawline, nose, lips, irises, neck, shoulders, arms | Done on the still portrait of the test video, **not tried on the user** |
+| Goals of milestone 2 still hold | The body costs no hands: 19.5 and 17.4 per second with it, 19.4 without, all beside the user's own Iris |
+| Hands are not swapped when they cross | Tests with made-up hands and arms, **not tried on the user** |
+
+- **Lite or full** (MediaPipe Pose Landmarker, Apache 2.0), 109 people in COCO pictures and 50 noisy copies of one portrait. Middle error in shoulder widths, and trembling of the crossed wrists at 1280 x 720:
+
+| | Shoulder | Elbow | Wrist | Trembling wrist | One run, processor / graphics chip |
+| --- | --- | --- | --- | --- | --- |
+| Lite | 0.10 to 0.13 | 0.13 to 0.14 | 0.11 to 0.13 | 36 to 42 px | 35 / 24 ms |
+| Full | 0.09 to 0.10 | 0.10 | 0.09 | 4 to 6 px | 46 / 27 ms |
+
+  Full it is, on the processor, so the graphics chip stays free. In the program 6.5 to 7 times per second, 82 ms old. Both left out about one visible joint in six. Hips are seldom in the picture at a desk.
+- **Tried and dropped: the outline of hair, skin and clothes** (selfie segmentation, twice per second). It looked good, but on the graphics chip it took hands from 19.5 to 13.5 per second and on the processor to 9.9.
+- **Slouching, leaning, an arm that reaches down** are shown in the live view and add at most 0.2 to the signs of a phone, never enough to be sure. Tests only.
 
 ### Needs Piyush
 

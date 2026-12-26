@@ -32,6 +32,6 @@ export interface Core {
 export interface JudgeSlot { judge: ScreenJudge }
 
 export const emptyLive = (): Live => ({
-  gaze: null, look: null, zone: null, spot: null, pinch: 0, hand: { present: false, engageProgress: 0 }, mouth: 0, level: 0, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], held: null,
+  gaze: null, look: null, zone: null, spot: null, pinch: 0, hand: { present: false, engageProgress: 0 }, mouth: 0, level: 0, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], held: null, body: { slouch: null, lean: null, reach: null },
   fps: 0, latency: 0, light: 0.5, signalConfidence: { face: 0, hands: 0, phone: 0 }
 })

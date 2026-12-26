@@ -1,6 +1,7 @@
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { THING_NAMES } from '../../shared/labels'
-import type { Thing, VisionFrame } from '../../shared/signals'
+import { neck, SEEN } from '../../engine/body'
+import type { Body, Thing, VisionFrame } from '../../shared/signals'
 import { drawHand } from './skin'
 
 /**
@@ -8,7 +9,7 @@ import { drawHand } from './skin'
  * canvas and is replaced by the next one. Copies only go to the threads of this window; it is never sent or stored.
  */
 export type Box = [x: number, y: number, width: number, height: number, score: number]
-type Model = 'camera' | 'face' | 'hands' | 'look' | 'phone'
+type Model = 'camera' | 'face' | 'hands' | 'body' | 'look' | 'phone'
 type P = { x: number; y: number }
 
 export const stage: { canvas: HTMLCanvasElement | null; picture: boolean } = { canvas: null, picture: true }
@@ -19,7 +20,7 @@ let open = false
 export function trace(part: string, ms: number, age: number | null = null): void {
   ;(globalThis as { irisTrace?: unknown[] }).irisTrace?.push([part, performance.now(), ms, age])
 }
-const log: Record<Model, { t: number; ms: number; age: number }[]> = { camera: [], face: [], hands: [], look: [], phone: [] }
+const log: Record<Model, { t: number; ms: number; age: number }[]> = { camera: [], face: [], hands: [], body: [], look: [], phone: [] }
 /** `t0` is when the picture arrived. */
 export function ran(m: Model, ms: number, t0: number): void {
   const now = performance.now()
@@ -48,14 +49,23 @@ export function setView(on: boolean): void {
   })
 }
 
-const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
+/** From ear to ear around the chin, its left and right corner, and what the outline needs over the forehead. */
+const JAW = [454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234]
+const CORNERS = [397, 172] as const
+const FOREHEAD = [234, 127, 162, 21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251, 389, 356, 454]
+/** Along the lower edge and back along the upper one. */
+const BROWS = [[46, 53, 52, 65, 55, 107, 66, 105, 63, 70], [276, 283, 282, 295, 285, 336, 296, 334, 293, 300]]
+const NOSE = [[168, 6, 197, 195, 5, 4], [129, 98, 97, 2, 326, 327, 358]]
 const EYES = [[33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]]
-const LIPS = [61, 39, 0, 269, 291, 405, 17, 181]
+const LIPS = [[61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146], [78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95]]
 /** The iris centre and four points on its edge. */
 const IRIS = [468, 473]
 
+/** Picture heights per millisecond. Slower points rest. */
+const MOVING = 0.00012
+const AHEAD_MS = 160
 /** Models run at different rates, so the last result of each stays until the next one. `aim` is the line of sight, right and down, 0 into the camera. */
-const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [] }
+const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[]; body: { at: number; now: Body; speed: [number, number][] } | null } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [], body: null }
 
 /** Takes over what a network found. It is drawn on the pictures from now on. */
 export function take(f: Partial<VisionFrame>, outline?: P[] | null, phones?: Box[]): void {
@@ -66,6 +76,16 @@ export function take(f: Partial<VisionFrame>, outline?: P[] | null, phones?: Box
   if (sight?.face.ray) seen.aim = [sight.face.ray[0]!, -sight.face.ray[1]!].map((cm) => cm / Math.hypot(cm, 50 - sight.face.gaze[13]! * 50))
   if (f.hands !== undefined) seen.hands = f.hands
   if (phones !== undefined) seen.phones = phones
+  if (f.body !== undefined) {
+    const now = performance.now()
+    const old = seen.body
+    // The body is looked at a few times per second. In between its points go on as they were moving.
+    seen.body = f.body && { at: now, now: f.body, speed: f.body.map(([x, y], i) => {
+      const before = old && now - old.at < 400 ? old.now[i]! : null
+      const v: [number, number] = before ? [(x - before[0]) / (now - old!.at), (y - before[1]) / (now - old!.at)] : [0, 0]
+      return Math.hypot(...v) > MOVING ? v : [0, 0]
+    }) }
+  }
   if (f.things !== undefined) seen.things = f.things
 }
 
@@ -89,15 +109,15 @@ export function drawPicture(frame: VideoFrame | null): void {
   }
   const u = H / 480
   g.lineCap = g.lineJoin = 'round'
-  const path = (pts: [number, number][], shut: boolean) => {
+  const path = (pts: [number, number][], shut: boolean, strength = 1) => {
     g.beginPath()
     pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
     if (shut) g.closePath()
     // A dark edge keeps the white line readable on any picture.
-    g.strokeStyle = 'rgba(0,0,0,0.45)'
+    g.strokeStyle = `rgba(0,0,0,${0.45 * strength})`
     g.lineWidth = 4 * u
     g.stroke()
-    g.strokeStyle = '#fff'
+    g.strokeStyle = `rgba(255,255,255,${strength})`
     g.lineWidth = 1.5 * u
     g.stroke()
   }
@@ -108,11 +128,19 @@ export function drawPicture(frame: VideoFrame | null): void {
     g.fill()
   }
 
+  if (seen.body) drawBody(g, H, u)
   if (seen.face) {
     const at = (i: number): [number, number] => [(1 - seen.face![i]!.x) * W, seen.face![i]!.y * H]
-    path(OVAL.map(at), true)
+    path(FOREHEAD.map(at), false, 0.35)
+    path(JAW.map(at), false)
     for (const e of EYES) path(e.map(at), true)
-    path(LIPS.map(at), true)
+    for (const b of BROWS) {
+      path(b.map(at), true, 0.7)
+      g.fillStyle = 'rgba(255,255,255,0.45)'
+      g.fill()
+    }
+    for (const n of NOSE) path(n.map(at), false, 0.7)
+    for (const l of LIPS) path(l.map(at), true)
     g.beginPath()
     for (const { start, end } of FaceLandmarker.FACE_LANDMARKS_TESSELATION) {
       g.moveTo(...at(start))
@@ -147,6 +175,64 @@ export function drawPicture(frame: VideoFrame | null): void {
     g.fillRect(x, top, wide, 22 * u)
     g.fillStyle = '#000'
     g.fillText(text, x + 6 * u, top + 16 * u)
+  }
+}
+/** Shoulders, arms and the neck, as soft shapes with an edge. What was not seen is left out. */
+function drawBody(g: CanvasRenderingContext2D, H: number, u: number): void {
+  const b = seen.body!
+  const ahead = Math.min(performance.now() - b.at, AHEAD_MS)
+  const at = b.now.map(([x, y, v], i): [number, number, number] => [(x + b.speed[i]![0] * ahead) * H, (y + b.speed[i]![1] * ahead) * H, v])
+  // The wrist of the body and that of the hand are one point, and the hand knows it better.
+  for (const [i, side] of [[4, 'left'], [5, 'right']] as const) {
+    const h = seen.hands.find((x) => x.side === side)
+    if (h) at[i] = [h.points[0]![0] * H, h.points[0]![1] * H, 1]
+  }
+  const [l, r] = [at[0]!, at[1]!]
+  const both = l[2] >= SEEN && r[2] >= SEEN
+  const wide = both ? Math.hypot(l[0] - r[0], l[1] - r[1]) : 0.45 * H
+  const fill = 'rgba(255,255,255,0.13)'
+  const limb = (a: number[], c: number[], ra: number, rc: number) => {
+    const n = Math.atan2(c[1]! - a[1]!, c[0]! - a[0]!)
+    g.beginPath()
+    g.arc(a[0]!, a[1]!, ra, n + Math.PI / 2, n - Math.PI / 2)
+    g.arc(c[0]!, c[1]!, rc, n - Math.PI / 2, n + Math.PI / 2)
+    g.closePath()
+    g.fillStyle = fill
+    g.fill()
+    g.strokeStyle = 'rgba(0,0,0,0.35)'
+    g.lineWidth = 3.5 * u
+    g.stroke()
+    g.strokeStyle = 'rgba(255,255,255,0.8)'
+    g.lineWidth = 1.3 * u
+    g.stroke()
+  }
+  for (const [s, e, w] of [[0, 2, 4], [1, 3, 5]] as const) {
+    if (at[s]![2] >= SEEN && at[e]![2] >= SEEN) limb(at[s]!, at[e]!, wide * 0.13, wide * 0.095)
+    if (at[e]![2] >= SEEN && at[w]![2] >= SEEN) limb(at[e]!, at[w]!, wide * 0.09, wide * 0.06)
+  }
+  if (!both || !seen.face) return
+  const W = g.canvas.width
+  const jaw = CORNERS.map((i): [number, number] => [(1 - seen.face![i]!.x) * W, seen.face![i]!.y * H]) as [[number, number], [number, number]]
+  // Mirrored: the left shoulder is on the left of the picture, and so has to be its corner of the jaw.
+  if ((jaw[0][0] < jaw[1][0]) !== (l[0] < r[0])) jaw.reverse()
+  const [a, c] = neck(jaw, l, r) as [[number, number][], [number, number][]]
+  const outer = (s: number[]): [number, number] => [s[0]!, s[1]! - wide * 0.13]
+  g.beginPath()
+  ;[...a, outer(l)].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+  g.lineTo(...outer(r))
+  ;[...c].reverse().forEach(([x, y]) => g.lineTo(x, y))
+  g.closePath()
+  g.fillStyle = fill
+  g.fill()
+  for (const [line, s] of [[a, l], [c, r]] as const) {
+    g.beginPath()
+    ;[...line, outer(s)].forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)))
+    g.strokeStyle = 'rgba(0,0,0,0.35)'
+    g.lineWidth = 3.5 * u
+    g.stroke()
+    g.strokeStyle = 'rgba(255,255,255,0.9)'
+    g.lineWidth = 1.4 * u
+    g.stroke()
   }
 }
 const circle = (x: number, y: number, a: number, b: number): [number, number][] => Array.from({ length: 32 }, (_, i) => [x + Math.cos((i * Math.PI) / 16) * a, y + Math.sin((i * Math.PI) / 16) * b])

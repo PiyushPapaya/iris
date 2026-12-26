@@ -165,6 +165,8 @@ export interface Live {
   phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; habit: number | null
   /** What else the camera recognizes, best first, and what of it is in the hand. */
   things: Thing[]; held: ThingKind | null
+  /** How the person sits, see engine/body.ts. Weak signs. */
+  body: { slouch: boolean | null; lean: boolean | null; reach: boolean | null }
   fps: number
   latency: number
   light: number

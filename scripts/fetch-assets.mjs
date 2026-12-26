@@ -80,6 +80,7 @@ await Promise.all([
   model('things_fine.onnx', 'https://huggingface.co/onnx-community/dfine_m_obj365-ONNX/resolve/main/onnx/model.onnx').catch((e) => console.error('things model not fetched:', e.message)),
   model('hand_landmarker.task', 'hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'),
   model('face_landmarker.task', 'face_landmarker/face_landmarker/float16/1/face_landmarker.task'),
+  model('pose_landmarker_full.task', 'pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task'),
   model('efficientdet_lite0.tflite', 'object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite'),
   // Also stands in for things_fine.onnx where that does not run.
   model('efficientdet_lite2.tflite', 'object_detector/efficientdet_lite2/float16/1/efficientdet_lite2.tflite'),

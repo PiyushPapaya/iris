@@ -1,4 +1,5 @@
 import { EXIT_PHRASE } from '../../shared/app'
+import type { BodySigns } from '../../engine/body'
 import { HABIT_PHONE, HABIT_WORK, MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
 import type { Zone } from '../../shared/signals'
@@ -13,6 +14,7 @@ export type Beside = Classified & { watched?: boolean }
 /** Everything the guard knows this second. `null` always means "cannot tell", and is never held against the user. */
 /** `askVideo`: rules and model cannot tell whether the video in front is for studying. */
 export interface Facts extends Pick<PhoneSigns, 'phone' | 'headDown'>, Partial<Omit<PhoneSigns, 'phone' | 'headDown'>> {
+  body?: BodySigns
   front: Classified | null
   askVideo?: boolean
   /** Distracting windows visible next to the front window. */
@@ -262,7 +264,7 @@ export class GuardEngine {
     const lap = habit !== null && habit >= HABIT_PHONE
     const busy = held !== null && !lap
     if (f.eyes === 'tablet' && !tablet) f = { ...f, eyes: 'none' }
-    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit, held }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
+    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit, held, ...(f.body ? { body: f.body } : {}) }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
     if (score < MAYBE_PHONE && f.eyes !== 'tablet' && f.headDown !== true) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),

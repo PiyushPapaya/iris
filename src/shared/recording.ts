@@ -90,6 +90,7 @@ export interface RecorderView {
 export interface Watch {
   gesture: { name: string; score: number | null; checks: { text: string; ok: boolean }[] }
   look: string
+  body: string
   phone: { seen: boolean | null; score: number }
   /** What else is in the picture, in words. */
   things: string[]

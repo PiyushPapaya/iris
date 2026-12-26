@@ -28,6 +28,8 @@ const FIST_GAP_MS = 150
 /** A thumb or a victory sign has to be held this long, and be gone this long before it counts again. */
 const SIGN_MS = 400
 const SIGN_REST_MS = 500
+/** The other hand takes over only after the first one was gone this long. */
+const SWAP_MS = 500
 
 export type Button = 'left' | 'right' | 'middle'
 export type AirEvent =
@@ -107,14 +109,14 @@ export const pinchStrength = (ratio: number) => Math.min(1, Math.max(0, (0.7 - r
 
 /** Keeps only hands that belong to the calibrated person: near their face, relative to its size. */
 export function ownHands(frame: VisionFrame): HandPoints[] {
-  const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5 && !h.guessed).map((h) => h.points)
+  const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5 && !h.guessed && h.own !== false)
   const f = frame.face ?? frame.user
-  if (!f) return hands
-  return hands.filter((h) => {
+  return hands.filter(({ own, points: h }) => {
+    if (!f || own) return true
     const x = (h[5]![0] + h[9]![0]) / 2
     const y = (h[5]![1] + h[9]![1]) / 2
     return Math.abs(x - f.x) < f.size * 3.2 && y > f.y - f.size * 2
-  })
+  }).map((h) => h.points)
 }
 
 const GESTURE_OF: Record<Finger, GestureId> = { index: 'pinch', middle: 'middlePinch', pinky: 'pinkyPinch' }
@@ -159,6 +161,8 @@ export class AirEngine {
   private sign: { id: HandSign; since: number; seen: number; done: boolean } | null = null
   /** The last picture moved the cursor, so a short gap may go on with it. */
   private steering = false
+  /** The side of the hand that steers. */
+  private side: 'left' | 'right' | null = null
 
   constructor(private cfg: AirConfig) {}
 
@@ -241,7 +245,7 @@ export class AirEngine {
     this.pace.see(now)
     const out: AirEvent[] = []
     const hands = ownHands(frame)
-    const main = this.pick(hands)
+    const main = this.pick(hands, (p) => frame.hands!.find((h) => h.points === p)?.side ?? null, now)
     if (!main) {
       // A fast hand blurs, so the end of a swipe is often not seen at all.
       const swipe = this.swipes.add(null, handSize, now)
@@ -410,7 +414,24 @@ export class AirEngine {
     return s.pose[best] > PLAIN || this.shut!.again ? best : null
   }
 
-  private pick(hands: HandPoints[]): HandPoints | null {
+  /** Which hand steers. `sideOf` says which arm a hand belongs to, if the body was seen. */
+  private pick(all: HandPoints[], sideOf: (p: HandPoints) => 'left' | 'right' | null, now: number): HandPoints | null {
+    // When the hands cross, the other one comes closer to the last place than the one that steers.
+    let hands = all
+    if (this.state.engaged && this.side) {
+      hands = all.filter((h) => (sideOf(h) ?? this.side) === this.side)
+      if (hands.length === 0 && all.length > 0) {
+        if (this.active || now - this.seenAt < SWAP_MS) return null
+        this.clearMotion()
+        hands = all
+      }
+    }
+    const main = this.nearest(hands)
+    if (main) this.side = sideOf(main) ?? (this.state.engaged ? this.side : null)
+    return main
+  }
+
+  private nearest(hands: HandPoints[]): HandPoints | null {
     if (hands.length < 2) return hands[0] ?? null
     const l = this.last?.raw
     const d = (h: HandPoints) => (l ? Math.hypot((h[5]![0] + h[9]![0]) / 2 - l.x, (h[5]![1] + h[9]![1]) / 2 - l.y) : 0)

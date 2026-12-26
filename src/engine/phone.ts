@@ -1,5 +1,6 @@
 import { habitBook, HabitSense } from './habits'
 import type { ThingKind, VisionFrame } from '../shared/signals'
+import type { BodySigns } from './body'
 import { handSize, ownHands } from './hand'
 import { PITCH, Posture } from './posture'
 
@@ -103,6 +104,9 @@ export class PhoneSense {
   }
 }
 
+/** What the body adds at most. It never makes Iris sure, and without another sign it says nothing. */
+const BODY_MOST = 0.2
+
 export interface PhoneContext { eyes: string | null; idleMs: number; screenStillMs: number | null; paper: boolean }
 /** From here on Iris is sure, and from the lower value on it may ask. */
 export const SURE_PHONE = 1
@@ -112,7 +116,7 @@ export const MAYBE_PHONE = 0.5
  * Adds the signs up. No sign but a phone in the hand is enough alone, and typing beats them all.
  * The weights are set by hand: only the detector was measured, on pictures of other people.
  */
-export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
+export function phoneScore(s: PhoneSigns & { body?: BodySigns }, c: PhoneContext): number {
   if (c.idleMs <= 3000) return 0
   // With a cup, food or a book in the hand, weak signs mean that and not a phone. A phone that is really seen still counts.
   const busy = s.held !== null && !s.phone
@@ -135,5 +139,6 @@ export function phoneScore(s: PhoneSigns, c: PhoneContext): number {
   }
   if (v > 0 && (c.screenStillMs ?? 0) > 10_000) v += 0.1
   if (elsewhere && !s.phone) v -= 0.3
+  if (v > 0 && v < SURE_PHONE && s.body && !busy && !c.paper) v = Math.max(v, Math.min(SURE_PHONE - 0.05, v + Math.min(BODY_MOST, (s.body.reach ? 0.15 : 0) + (s.body.lean ? 0.1 : 0) + (s.body.slouch ? 0.05 : 0))))
   return Math.max(0, Math.round(v * 100) / 100)
 }

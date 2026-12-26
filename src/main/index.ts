@@ -246,6 +246,7 @@ function main(): void {
       face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
       // While the eyes are set up the graphics chip belongs to them.
       hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
+      body: vision.viewing ? 8 : session || airOn ? 5 : 0,
       phone: maybePhone || vision.viewing ? 3 : session ? 1 : 0,
       // With the line of sight, pictures without it only tell about the lids. Reading the line of sight takes 45 ms of the graphics chip, so it runs only as often as somebody notices.
       look: state.calibration ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
@@ -626,6 +627,11 @@ function main(): void {
     }
     if (state.session?.phase === 'asking') syncJudge()
   }
+  const sits = ({ slouch, lean, reach }: typeof core.live.body): string => {
+    const said = [slouch && 'slouching', lean && 'leaning to one side', reach && 'an arm reaches down'].filter((x) => typeof x === 'string').join(', ')
+    if (said) return said[0]!.toUpperCase() + said.slice(1)
+    return slouch === null && lean === null && reach === null ? 'Shoulders not in the picture' : slouch === null ? 'Not known yet. Iris learns it while you type' : 'Sitting as usual'
+  }
   const watch = (): Watch => {
     const v = state.session
     const said = !v ? 'No session is running, so Guard does nothing.' : `${{ FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[v.state]}${v.reason ? `: ${v.reason.text}` : ''}`
@@ -633,6 +639,7 @@ function main(): void {
     return {
       gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
       look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
+      body: sits(core.live.body),
       phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
   }

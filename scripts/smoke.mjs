@@ -405,6 +405,7 @@ const parts = {
     await t.set('features.air', false)
     await t.sim({ hand: 'palm' })
     ok('the live view explains the hand', await until(() => view.evaluate(() => document.querySelector('.past')?.textContent.includes('Hand recognized'))))
+    ok('and how the body is held', await until(() => view.evaluate(() => /Iris learns it while you type|Sitting as usual/.test(document.querySelector('.lv aside').textContent))))
     ok('watching does not take over the cursor', !(await t.state()).air.engaged)
     await t.set('features.air', true)
     await view.click('text=Record examples')

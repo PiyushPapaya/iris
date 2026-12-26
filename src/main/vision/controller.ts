@@ -1,9 +1,10 @@
 import { webContents, type BrowserWindow } from 'electron'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import type { Core } from '../core'
+import { BodySense } from '../../engine/body'
 import { PhoneSense } from '../../engine/phone'
 
-export interface Needs { face: number; hands: number; phone: number; look?: number; record?: VisionRates['extra'] }
+export interface Needs { face: number; hands: number; phone: number; body?: number; look?: number; record?: VisionRates['extra'] }
 /** Setting up the larger networks stops the page for up to a few seconds. */
 const SILENT_MS = 12_000
 const START_MS = 15_000
@@ -52,7 +53,7 @@ export class VisionController {
     return {
       camera, face: n.face * k,
       // A slow hand rate is what makes gestures fail, so the battery does not touch it.
-      hands: n.hands, phone: n.phone * k, look: (n.look ?? 0) * k, deviceId: settings.devices.cameraId, crisp: settings.devices.shortExposure, record: n.record !== undefined, extra: n.record ?? ''
+      hands: n.hands, phone: n.phone * k, body: (n.body ?? 0) * k, look: (n.look ?? 0) * k, deviceId: settings.devices.cameraId, crisp: settings.devices.shortExposure, record: n.record !== undefined, extra: n.record ?? ''
     }
   }
 
@@ -163,7 +164,7 @@ export class VisionController {
     this.core.changed()
   }
   private clearLive(): void {
-    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], held: null, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
+    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], held: null, body: { slouch: null, lean: null, reach: null }, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
   }
 
   /** A camera that is on but silent means a stuck driver or a hung page. */
@@ -192,6 +193,10 @@ export class VisionController {
 }
 
 export const sense = new PhoneSense()
+export const sitting = new BodySense()
+
+/** The last face, because the body comes with a picture of its own. */
+let seat: { x: number; y: number; size: number } | null = null
 
 /** Copies the plain facts of a frame into the live values. Fields a frame lacks keep their last value. */
 export function applyFrame(core: Core, f: VisionFrame): void {
@@ -207,5 +212,7 @@ export function applyFrame(core: Core, f: VisionFrame): void {
   if (f.phone !== undefined) l.signalConfidence.phone = f.phone.confidence
   if (f.things !== undefined) l.things = f.things
   sense.frame(f, core.now(), core.now() - core.lastPhysical < 500)
-  Object.assign(l, sense.signs(core.now()))
+  if (f.body !== undefined) sitting.add(f.body, f.face ?? seat, core.now(), core.now() - core.lastPhysical < 500)
+  if (f.face !== undefined) seat = f.face && f.face.confidence > 0.5 ? { x: f.face.x, y: f.face.y, size: f.face.size } : null
+  Object.assign(l, sense.signs(core.now()), { body: sitting.signs(core.now()) })
 }

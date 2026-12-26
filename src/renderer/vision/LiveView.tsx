@@ -73,7 +73,7 @@ function Speed() {
   }, [])
   return (
     <dl className="speed">
-      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['look', 'Line of sight'], ['phone', 'Things']] as const).map(([id, name]) => {
+      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['body', 'Body'], ['look', 'Line of sight'], ['phone', 'Things']] as const).map(([id, name]) => {
         const v = stats(id)
         return <div key={id}><dt>{name}</dt><dd>{v ? `${v.rate.toFixed(v.rate < 10 ? 1 : 0)} per s` : 'Off'}</dd><dd className="dim">{v && id !== 'camera' ? `${Math.round(v.ms)} ms each, ${Math.round(v.age)} ms old` : ''}</dd></div>
       })}
@@ -94,6 +94,8 @@ function Now({ w }: { w: Watch | null }) {
       {w.gesture.checks.length > 0 && <ul className="checks">{w.gesture.checks.map((c) => <li key={c.text} data-ok={c.ok}>{c.text}<span>{c.ok ? 'yes' : 'no'}</span></li>)}</ul>}
       <h2>Looking at</h2>
       <p>{w.look}</p>
+      <h2>Body</h2>
+      <p>{w.body}</p>
       <h2>Phone</h2>
       <p>{w.phone.seen === null ? 'Not checked right now' : w.phone.seen ? `In the picture, ${p} % sure` : p >= 10 ? `Not sure enough, ${p} %. It counts from 50 %` : 'Not in the picture'}</p>
       <h2>Things</h2>

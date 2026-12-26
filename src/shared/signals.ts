@@ -1,6 +1,9 @@
 import { z } from 'zod'
 
 const num = z.number().finite()
+/** Left and right shoulder, elbow, wrist, hip of the user, mirrored like the hands, each with how surely it is visible. */
+const body = z.array(z.tuple([num, num, num])).length(8)
+export type Body = z.infer<typeof body>
 export type Point = { x: number; y: number }
 export type Rect = { x: number; y: number; width: number; height: number }
 
@@ -51,8 +54,10 @@ export const visionFrame = z.object({
   /** Comes with the hands: where the face of the user was last, so the hands of other people can be left out. */
   user: z.object({ x: num, y: num, size: num }).optional(),
   /** `sure` is how clearly the joints were seen. It is missing when only MediaPipe looked at this hand. `guessed` hands were not
-   * seen in this picture at all: they go on for a moment where they were heading, and nothing may click with them. */
-  hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), guessed: z.boolean().optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+   * seen in this picture at all: they go on for a moment where they were heading, and nothing may click with them.
+   * `side` and `own` come from the body: which arm the hand belongs to, and whether it is one of the user's at all. */
+  hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), guessed: z.boolean().optional(), side: z.enum(['left', 'right']).optional(), own: z.boolean().optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+  body: body.nullable().optional(),
   /** `inHand` is missing when no hand was looked for. */
   phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional(),
   /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
@@ -70,6 +75,7 @@ export interface VisionRates {
   face: number
   hands: number
   phone: number
+  body: number
   /** How often the slower network reads the line of sight. */
   look: number
   deviceId: string

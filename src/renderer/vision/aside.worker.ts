@@ -1,4 +1,4 @@
-import type { FaceLandmarkerResult, HandLandmarkerResult } from '@mediapipe/tasks-vision'
+import type { FaceLandmarkerResult, HandLandmarkerResult, NormalizedLandmark } from '@mediapipe/tasks-vision'
 import type { Chip } from './chip'
 import { FineHand } from './fine'
 import { FineLook } from './look'
@@ -9,15 +9,18 @@ import { FineSpot, HEIGHT, WIDTH, type Area } from './spot'
  * A picture comes in as a copy, is closed here, and only numbers go back.
  */
 const RES = 'iris://app/res'
-export type Name = 'find' | 'face' | 'hand' | 'look' | 'spot'
+export type Name = 'find' | 'face' | 'body' | 'hand' | 'look' | 'spot'
 export type Hands = Pick<HandLandmarkerResult, 'landmarks' | 'worldLandmarks' | 'handedness'>
 export type Faces = Pick<FaceLandmarkerResult, 'faceLandmarks' | 'faceBlendshapes' | 'facialTransformationMatrixes'>
+/** The people in the picture, best first. */
+export type Bodies = NormalizedLandmark[][]
 export type Order =
   | { do: 'load'; name: Name }
   | { do: 'free' }
-  /** The two of MediaPipe want strictly rising stamps. */
+  /** Those of MediaPipe want strictly rising stamps. */
   | { do: 'find'; frame: VideoFrame; stamp: number }
   | { do: 'face'; frame: VideoFrame; stamp: number }
+  | { do: 'body'; frame: VideoFrame; stamp: number }
   | { do: 'hand'; frame: VideoFrame; rough: (readonly [x: number, y: number])[] }
   | { do: 'look'; frame: VideoFrame; l: { x: number; y: number }[]; m: number[] }
   | { do: 'spot'; frame: VideoFrame; area: Area }
@@ -25,16 +28,20 @@ export type Answer = { is: 'ready'; chip: Chip } | { is: 'broken'; why: string }
 
 const say = (a: Answer) => (postMessage as (m: unknown) => void)(a)
 interface Net { chip: Chip; close(): void | Promise<void> }
-interface Media extends Net { see(frame: VideoFrame, stamp: number): Hands | Faces }
+interface Media extends Net { see(frame: VideoFrame, stamp: number): unknown }
 let net: Net | null = null
 const view = new OffscreenCanvas(WIDTH, HEIGHT).getContext('2d', { willReadFrequently: true })!
 
-async function media(name: 'find' | 'face'): Promise<Media> {
-  const { FaceLandmarker, FilesetResolver, HandLandmarker } = await import('@mediapipe/tasks-vision')
+async function media(name: 'find' | 'face' | 'body'): Promise<Media> {
+  const { FaceLandmarker, FilesetResolver, HandLandmarker, PoseLandmarker } = await import('@mediapipe/tasks-vision')
   const files = await FilesetResolver.forVisionTasks(`${RES}/wasm`, true)
   if (name === 'find') {
     const h = await HandLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/hand_landmarker.task`, delegate: 'GPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numHands: 4, minHandDetectionConfidence: 0.4, minTrackingConfidence: 0.5 })
     return { chip: 'gpu', close: () => h.close(), see: (f, t) => { const { landmarks, worldLandmarks, handedness } = h.detectForVideo(f, t); return { landmarks, worldLandmarks, handedness } } }
+  }
+  if (name === 'body') {
+    const b = await PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/pose_landmarker_full.task`, delegate: 'CPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numPoses: 1 })
+    return { chip: 'cpu', close: () => b.close(), see: (p, t) => b.detectForVideo(p, t).landmarks }
   }
   // As quick on the processor as on the graphics chip, which the hands need.
   const f = await FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/face_landmarker.task`, delegate: 'CPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numFaces: 3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true })
@@ -51,7 +58,7 @@ async function larger(name: 'hand' | 'look' | 'spot'): Promise<Net> {
 
 async function load(name: Name): Promise<void> {
   try {
-    net = name === 'find' || name === 'face' ? await media(name) : await larger(name)
+    net = name === 'find' || name === 'face' || name === 'body' ? await media(name) : await larger(name)
     say({ is: 'ready', chip: net.chip })
   } catch (e) {
     say({ is: 'broken', why: String(e) })
@@ -69,7 +76,7 @@ async function follow(o: Order): Promise<void> {
   try {
     const from = performance.now()
     let value: unknown
-    if (o.do === 'find' || o.do === 'face') value = (net as Media).see(frame, o.stamp)
+    if (o.do === 'find' || o.do === 'face' || o.do === 'body') value = (net as Media).see(frame, o.stamp)
     else if (o.do === 'hand') value = await (net as unknown as FineHand).look(frame, o.rough)
     else if (o.do === 'look') value = await (net as unknown as FineLook).look(frame, o.l, o.m, frame.displayWidth, frame.displayHeight)
     else {
