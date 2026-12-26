@@ -19,6 +19,10 @@ export interface SimInput {
   face: boolean
   gazeX: number
   gazeY: number
+  /** How far the brows are up, the mouth is open and the lids are closed, 0 to 1. */
+  brows: number
+  jaw: number
+  lids: number
   light: number
   phone: boolean
   /** Something else in the hand. */
@@ -31,7 +35,7 @@ export interface SimInput {
   idle: boolean
 }
 export const SIM_START: SimInput = {
-  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, light: 0.5, phone: false, held: 'none',
+  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, brows: 0, jaw: 0, lids: 0, light: 0.5, phone: false, held: 'none',
   camera: 'on', mouth: '', app: 'sheet', beside: 'none', verdict: 'yes', idle: false
 }
 
@@ -117,7 +121,7 @@ export class Simulator implements ScreenJudge {
     const lips = this.mouth.shift() ?? new Array<number>(30).fill(0)
     return {
       t: now, latency: 12, fps: 30, light: i.light,
-      face: i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.abs(lips[21] ?? 0) * 3) }) : null,
+      face: i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.max(i.jaw, Math.abs(lips[21] ?? 0) * 3)), signs: { brows: [0.05 + i.brows, 0.08 + i.brows, 0.08 + i.brows], lids: [0.1 + i.lids, 0.1 + i.lids], smile: 0.02, up: 0.05 } }) : null,
       hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
       phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 },
       ...(i.face ? { body: [[0.62, 0.72, 1], [1.16, 0.72, 1], [0.56, 0.98, 0.9], [1.22, 0.98, 0.9], [0.6, 1.2, 0.1], i.hand === 'none' ? [1.2, 1.2, 0.1] : [i.handX, i.handY + 0.1, 0.9], [0.74, 1.4, 0], [1.04, 1.4, 0]] as Body } : { body: null }),
@@ -179,6 +183,8 @@ export class Simulator implements ScreenJudge {
       wheel: [...engage, [200, { pinch: 'pinky' }], ...this.glide({ handX: 0.8 }, { handX: 0.88 }, 500), [900, {}], [300, { pinch: 'none' }]],
       zoom: [...engage, [200, { second: true, secondX: 1.1 }], [200, { pinch: 'index' }], ...this.glide({ secondX: 1.1 }, { secondX: 1.4 }, 700), [300, { pinch: 'none' }], [100, { second: false }]],
       dropHand: [...engage, [500, { pinch: 'index' }], [100, { hand: 'none', pinch: 'none' }]],
+      browsUp: [[300, {}], [900, { brows: 0.7 }], [600, { brows: 0 }]],
+      mouthOpen: [[300, {}], [1200, { jaw: 0.7 }], [600, { jaw: 0 }]],
       lookAside: [...this.glide({ gazeX: 0.3 }, { gazeX: 0.78 }, 300), [1500, {}]],
       paper: [[8000, { gazeX: 0.5, gazeY: 1.9, idle: true }], [100, { gazeY: 0.5, idle: false }]],
       phone: [[30_000, { phone: true, gazeX: 1.8, gazeY: 1.4, idle: true }], [100, { phone: false, gazeX: 0.5, gazeY: 0.5, idle: false }]],

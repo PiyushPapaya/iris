@@ -1,13 +1,14 @@
+import { faceRow, FaceSigns, ownFace, peak, type FaceRow, type OwnFace } from '../../engine/face'
 import { handSize, ownHands } from '../../engine/hand'
 import { HabitBook, HABITS, HabitSense, isPhone, setHabits, type Habit, type HabitSample } from '../../engine/habits'
-import { HABIT_STEPS, lesson, signName, type LessonId, type Take } from '../../engine/lesson'
+import { FACE_STEPS, HABIT_STEPS, lesson, signName, type LessonId, type Take } from '../../engine/lesson'
 import { cut, MotionBook, motionBook, seen, setMotions, type Motion } from '../../engine/motion'
 import { HABIT_PHONE } from '../../engine/phone'
 import { limits, netPose, ownHand, setOwnHand, type Pose } from '../../engine/nets'
 import { OwnHand, shapeOf, TAUGHT, type HandSample, type Taught } from '../../engine/personal'
 import { runAir } from '../../replay/air'
 import { GESTURE_NAMES } from '../../shared/labels'
-import { defaultSettings, type GestureId, type LipCommand } from '../../shared/settings'
+import { defaultSettings, FACE_SIGNS, type FaceSign, type GestureId, type LipCommand } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
 import type { TeachResult, Trained } from '../../shared/state'
 import type { Core } from '../core'
@@ -94,6 +95,7 @@ const pieces = (frames: VisionFrame[]): Motion[] => {
   }
   return out
 }
+const rows = (frames: VisionFrame[]): FaceRow[] => frames.flatMap((f) => { const r = f.face ? faceRow(f.face) : null; return r ? [r] : [] })
 const rounded = (v: number[]) => v.map((x) => Math.round(x * 1e4) / 1e4)
 const slim = (m: Motion): Motion => ({ ...m, rows: m.rows.map(rounded) })
 
@@ -115,6 +117,7 @@ export class Teacher {
     this.useHands(store.hands())
     this.useMotions(store.motions())
     this.useHabits(store.habits())
+    this.core.state.faceTaught = store.face() !== null
   }
   private useHabits(all: HabitSample[]): void {
     setHabits(all.length ? new HabitBook(all) : null)
@@ -136,6 +139,14 @@ export class Teacher {
     this.keepHabits([])
     this.core.changed()
   }
+  forgetFace(): void {
+    this.store.saveFace(null)
+    this.onFace(null)
+    this.core.state.faceTaught = false
+    this.core.changed()
+  }
+  /** Told when the signs of the face are measured anew. */
+  onFace: (own: OwnFace | null) => void = () => {}
   /** Kept whatever comes out, so the next step can start from real numbers. */
   private log(t: NonNullable<Core['state']['teach']>): void {
     if (!t.result?.length) return
@@ -215,7 +226,7 @@ export class Teacher {
       }
       if (f.face !== undefined) frames.push(f)
       if (ran >= take.ms) this.cue()
-    } else if (f.hands !== undefined) {
+    } else if (t.lesson === 'face' ? f.face !== undefined : f.hands !== undefined) {
       if (cues.length < take.cues && ran >= (take.ms / take.cues) * cues.length) {
         cues.push(f.t)
         t.cue = cues.length
@@ -241,6 +252,20 @@ export class Teacher {
       t.step++
       if (t.step < t.total) return this.show()
       this.habits(t)
+      this.log(t)
+      t.phase = 'done'
+      this.done = []
+      return
+    }
+    if (t.lesson === 'face') {
+      if (rows(taken.frames).length < taken.frames.length * 0.7 || taken.frames.length < ENOUGH) {
+        t.problem = 'Your face was hardly visible. Try this one again'
+        return
+      }
+      this.done.push(taken)
+      t.step++
+      if (t.step < t.total) return this.show()
+      this.face(t)
       this.log(t)
       t.phase = 'done'
       this.done = []
@@ -295,6 +320,29 @@ export class Teacher {
     // The lap matters most. Work that is taken for the phone would be worse than asking.
     t.kept = t.result.find((r) => r.id === 'lap')!.after >= 0.7 && Math.min(...of(false)) >= 0.85
     if (t.kept) this.keepHabits([...first, ...second])
+  }
+
+  /** The first round says how far the brows, the mouth and the lids go. The second one only measures. */
+  private face(t: NonNullable<Core['state']['teach']>): void {
+    const shown = (id: FaceSign) => this.of('teach').filter((d) => d.take.id === id).flatMap((d) => d.cues.map((_, i) => { const { from, to } = between(d, i); return peak(rows(d.frames.filter((f) => f.t >= from && f.t < to))) }))
+    const own = ownFace(rows(this.of('teach').find((d) => d.take.id === 'rest')!.frames), { brows: [...shown('browsUp'), ...shown('browsTwice')], jaw: shown('mouthOpen'), lids: shown('longBlink') })
+    const fired = (d: Taken) => {
+      const e = new FaceSigns(own)
+      return d.frames.flatMap((f) => { const id = e.frame(f.face ?? null, f.t, new Set(FACE_SIGNS)); return id ? [{ id, t: f.t }] : [] })
+    }
+    const free = this.of('others').flatMap(fired)
+    t.result = this.of('test').map((d) => {
+      const id = d.take.id as FaceSign
+      const all = fired(d)
+      // A long blink counts when the eyes open again, which may be after the next sound.
+      const right = d.cues.filter((_, i) => { const { from, to } = between(d, i); return all.some((e) => e.id === id && e.t >= from && e.t < to + 300) }).length
+      return { id, name: FACE_STEPS[id][0], before: null, after: right / d.cues.length, wrong: free.filter((e) => e.id === id).length }
+    })
+    t.kept = t.result.some((r) => r.after >= 0.8 && r.wrong === 0)
+    if (!t.kept) return
+    this.store.saveFace(own)
+    this.onFace(own)
+    this.core.state.faceTaught = true
   }
 
   private signs(t: NonNullable<Core['state']['teach']>): void {

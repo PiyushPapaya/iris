@@ -1,12 +1,13 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron'
 import { rm, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { FaceSigns, NO_FACE } from '../engine/face'
 import { DARK, LossWatch } from '../engine/loss'
 import { Observer } from '../engine/observe'
 import { APP_ID, APP_NAME } from '../shared/app'
 import { allowed, calls, type CallArg, type CallName, type WindowRole } from '../shared/ipc'
 import { pillKind } from '../shared/pill'
-import { migrateSettings, type Action, type Settings } from '../shared/settings'
+import { FACE_SIGNS, migrateSettings, type Action, type Settings } from '../shared/settings'
 import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
 import type { Trained, BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
@@ -29,7 +30,7 @@ import { ALSO, ANSWERS_SAID, type Target } from '../engine/commands'
 import { download, FIXED_SPEECH_MODEL, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
-import { THING_NAMES } from '../shared/labels'
+import { FACE_NAMES, THING_NAMES } from '../shared/labels'
 import { Recorder } from './recorder/controller'
 import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
@@ -113,7 +114,7 @@ function main(): void {
   let hintTimer: ReturnType<typeof setTimeout> | undefined
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
-    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, habitsTaught: false, trained: lastOfEach(store.trainings()), speechTest: null, thoughts: store.thoughts(),
+    air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, habitsTaught: false, faceTaught: false, trained: lastOfEach(store.trainings()), speechTest: null, thoughts: store.thoughts(),
     gaze: { calibrated: false, errorCm: null, touchUp: false, outdated: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
@@ -243,7 +244,7 @@ function main(): void {
     const maybePhone = session && core.idleMs() > 3000 && (core.live.phoneLike || core.live.headDown === true || core.live.zone === 'none' || core.live.zone === 'phone')
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
-      face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
+      face: state.calibration || lipsOn || state.teach?.lesson === 'face' || (FACE_SIGNS.some((id) => settings.face.signs[id] !== null) && !state.paused && !state.suspended) ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
       // While the eyes are set up the graphics chip belongs to them.
       hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
       body: vision.viewing ? 8 : session || airOn ? 5 : 0,
@@ -569,6 +570,21 @@ function main(): void {
     core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? core.windows.find((w) => w.state === 'visible') ?? null
   }
 
+  const faces = new FaceSigns(store.face() ?? NO_FACE)
+  teacher.onFace = (own) => (faces.own = own ?? NO_FACE)
+  const mapped = () => new Set(FACE_SIGNS.filter((id) => settings.face.signs[id] !== null))
+  /** Signs of the face only work next to a quiet mouth, and never while words are read from it. */
+  const watchFace = (f: VisionFrame) => {
+    if (f.face === undefined || (mapped().size === 0 && !vision.viewing)) return
+    if (state.paused || state.suspended || state.teach || state.calibration || state.training || state.lips.phase !== 'idle') return faces.reset()
+    const id = faces.frame(f.face, f.t, vision.viewing && mapped().size === 0 ? new Set(FACE_SIGNS) : mapped())
+    if (!id) return
+    const action = settings.face.signs[id]
+    observer.log(Date.now(), `${FACE_NAMES[id][0]}${action ? '' : ', nothing chosen for it'}`)
+    if (!action) return
+    journal.add(core.now(), { k: 'face', id })
+    run(action)
+  }
   const losses = new LossWatch()
   /** Since when it has been too dark for the hand, and when that was said last. */
   let dim = { since: 0, said: -1e9 }
@@ -596,6 +612,7 @@ function main(): void {
     // Nothing reacts to the hands, eyes or lips that are being recorded.
     if (state.recorder) return
     teacher.onFrame(f)
+    watchFace(f)
     gaze.onFrame(f)
     if (settings.features.air || state.air.practice || vision.viewing) air.onFrame(f)
     speech.onFrame(f)
@@ -632,6 +649,13 @@ function main(): void {
     if (said) return said[0]!.toUpperCase() + said.slice(1)
     return slouch === null && lean === null && reach === null ? 'Shoulders not in the picture' : slouch === null ? 'Not known yet. Iris learns it while you type' : 'Sitting as usual'
   }
+  const looks = (): string => {
+    const v = faces.view
+    if (!core.live.face) return 'Not in the picture'
+    if (v.busy) return { talking: 'Talking, so no sign counts', laughing: 'Laughing, so no sign counts', moving: 'Looking around, so no sign counts' }[v.busy]
+    const far = ([['Brows', v.brows], ['Mouth', v.jaw], ['Eyes closed', v.lids]] as const).filter(([, x]) => x > 0.25).map(([n, x]) => `${n} ${Math.min(100, Math.round(x * 100))} %`)
+    return far.length > 0 ? far.join(', ') : 'Resting'
+  }
   const watch = (): Watch => {
     const v = state.session
     const said = !v ? 'No session is running, so Guard does nothing.' : `${{ FOCUSED: 'Focused', DRIFTING: 'Drifting', SLACKING: 'Off goal', AWAY: 'Away', BREAK: 'On a break', UNKNOWN: 'Not clear, so nothing happens' }[v.state]}${v.reason ? `: ${v.reason.text}` : ''}`
@@ -639,7 +663,7 @@ function main(): void {
     return {
       gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
       look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
-      body: sits(core.live.body),
+      body: sits(core.live.body), face: looks(),
       phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
   }
@@ -909,7 +933,7 @@ function main(): void {
       syncAll()
     },
     'air.teach': (c) => {
-      const opens = c === 'signs' || c === 'motion' || c === 'habits'
+      const opens = c === 'signs' || c === 'motion' || c === 'habits' || c === 'face'
       if (opens && state.recorder) return core.hint('Close the recorder first')
       if (state.paused && (opens || c === 'record')) return core.hint('Iris is paused')
       if (opens) teacher.open(c)

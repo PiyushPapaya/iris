@@ -33,7 +33,7 @@ export function synthHand(h: HandPose): HandPoints {
 
 export type SynthFace = NonNullable<VisionFrame['face']>
 export function synthFace(over: Partial<SynthFace> = {}): SynthFace {
-  return { confidence: 0.95, x: 0.8, y: 0.4, size: 0.3, gaze: gazeFeatures(0.5, 0.5), lips: new Array<number>(30).fill(0), blink: 0.05, browRaise: 0, jawOpen: 0, ...over }
+  return { confidence: 0.95, x: 0.8, y: 0.4, size: 0.3, gaze: gazeFeatures(0.5, 0.5), lips: new Array<number>(30).fill(0), blink: 0.05, browRaise: 0, jawOpen: 0, signs: { brows: [0.05, 0.08, 0.08], lids: [0.1, 0.1], smile: 0.02, up: 0.05 }, ...over }
 }
 
 /** Eye and head features for a look at screen position x/y (0 to 1; outside is off screen). */

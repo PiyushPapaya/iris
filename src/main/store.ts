@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { OwnFace } from '../engine/face'
 import { GAZE_FEATURES, type GazeProfile } from '../engine/gaze'
 import type { LipTemplate } from '../engine/lips'
 import type { Motion } from '../engine/motion'
@@ -50,6 +51,9 @@ export class Store {
   /** Results of every training, so that it can be seen what helped. Numbers only. */
   trainings = (): Trained[] => this.read('trainings.json', [])
   addTraining = (t: Trained): void => this.write('trainings.json', [...this.trainings(), t].slice(-60))
+  /** The resting face of the user and how far it goes when they make a sign. Eighteen numbers. */
+  face = (): OwnFace | null => this.read<OwnFace | null>('face.json', null)
+  saveFace = (f: OwnFace | null): void => this.write('face.json', f)
   motions = (): Motion[] => this.read('motions.json', [])
   saveMotions = (m: Motion[]): void => this.write('motions.json', m)
   thoughts = (): Thought[] => this.read('thoughts.json', [])
@@ -57,9 +61,9 @@ export class Store {
   /** Numbers of the dictation test, newest last. */
   speechTests = (): unknown[] => this.read('speech-tests.json', [])
   addSpeechTest = (t: unknown): void => this.write('speech-tests.json', [...this.speechTests(), t].slice(-50))
-  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), habits: this.habits(), trainings: this.trainings(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
+  exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), habits: this.habits(), face: this.face(), trainings: this.trainings(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
   deleteAll(): void {
-    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'habit-rounds.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
+    for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'habit-rounds.json', 'face.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
     for (const d of ['recordings', 'journal']) rmSync(join(this.dir, d), { recursive: true, force: true })
   }
 }

@@ -31,12 +31,14 @@ export class CalmBody {
   }
 }
 
-interface Track { t: number; hand: Hand; past: { t: number; x: number; y: number; size: number }[]; side: 'left' | 'right' | null; own: boolean | null; against: number }
+interface Track { t: number; hand: Hand; past: { t: number; x: number; y: number; size: number }[]; side: 'left' | 'right' | null; own: boolean | null; against: number; /** When it was last found at an arm. */ sure: number }
 const size = (h: Hand) => Math.max(Math.hypot(h.points[0]![0] - h.points[9]![0], h.points[0]![1] - h.points[9]![1]), 1e-3)
 /** Hand sizes between the wrist of the body and that of the hand. The body network is not exact there. */
 const NEAR = 1.3
 /** One look at the body may be wrong. This many in a row are not. */
 const AGAINST = 3
+/** Being the user's hand has to be seen again within this time. */
+const CONFIRMED_MS = 2000
 
 /**
  * Joins hands and body: the wrist of the hand is the end of an arm. So a hand keeps its side when the arms cross, and a
@@ -59,9 +61,9 @@ export class Sides {
       const best = old.map((o) => ({ o, way: Math.hypot(o.hand.points[9]![0] - hand.points[9]![0], o.hand.points[9]![1] - hand.points[9]![1]) / s })).filter((q) => q.way < 2.5).sort((a, b) => a.way - b.way)[0]?.o
       if (best) old.splice(old.indexOf(best), 1)
       const past = [...(best?.past ?? []).filter((p) => t - p.t < OLD_MS), { t, x, y, size: s }]
-      return { t, hand, past, side: best?.side ?? null, own: best?.own ?? null, against: best?.against ?? 0 }
+      return { t, hand, past, side: best?.side ?? null, own: best?.own ?? null, against: best?.against ?? 0, sure: best?.sure ?? -1e9 }
     })
-    const out = this.tracks.map((k): Hand => ({ ...k.hand, ...(k.side ? { side: k.side } : {}), ...(k.own === null ? {} : { own: k.own }) }))
+    const out = this.tracks.map((k): Hand => ({ ...k.hand, ...(k.side ? { side: k.side } : {}), ...(k.own === null || (k.own && t - k.sure > CONFIRMED_MS) ? {} : { own: k.own }) }))
     // Kept for a moment, so a hand that blinks does not lose its side.
     this.tracks.push(...old)
     return out
@@ -90,6 +92,7 @@ export class Sides {
           k.against = 0
         }
         k.own = true
+        k.sure = t
       } else if (!side && wrists.length === 2) {
         // Both arms end somewhere else.
         k.against++

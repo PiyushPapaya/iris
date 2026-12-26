@@ -112,10 +112,12 @@ export function ownHands(frame: VisionFrame): HandPoints[] {
   const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5 && !h.guessed && h.own !== false)
   const f = frame.face ?? frame.user
   return hands.filter(({ own, points: h }) => {
-    if (!f || own) return true
+    if (!f) return true
+    // At the user's own arm a hand may be further out, but never anywhere.
+    const far = own ? 1.5 : 1
     const x = (h[5]![0] + h[9]![0]) / 2
     const y = (h[5]![1] + h[9]![1]) / 2
-    return Math.abs(x - f.x) < f.size * 3.2 && y > f.y - f.size * 2
+    return Math.abs(x - f.x) < f.size * 3.2 * far && y > f.y - f.size * 2 * far
   }).map((h) => h.points)
 }
 

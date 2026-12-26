@@ -421,7 +421,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         confidence: Math.min(1, w / 0.12) * (Math.abs(Math.atan2(m.data[8]!, m.data[10]!)) > 1.25 ? 0.4 : 1),
         x: flip(best.l[1]!.x), y: best.l[1]!.y, size: w,
         gaze: gazeOf(l, s, m.data), lips: lipsOf(l, s),
-        blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0
+        blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0,
+        signs: { brows: [s['browInnerUp'] ?? 0, s['browOuterUpLeft'] ?? 0, s['browOuterUpRight'] ?? 0], lids: [s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0], smile: ((s['mouthSmileLeft'] ?? 0) + (s['mouthSmileRight'] ?? 0)) / 2, up: ((s['eyeLookUpLeft'] ?? 0) + (s['eyeLookUpRight'] ?? 0)) / 2 }
       }
     }
     if (face) user = { t: p.t0, x: face.x, y: face.y, size: face.size }
@@ -440,7 +441,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     if (b && user && p.t0 - user.t < USER_MS && b[0]![2] >= SEEN && b[1]![2] >= SEEN && Math.abs((b[0]![0] + b[1]![0]) / 2 - user.x) > user.size * 1.6) b = null
     if (b) b = still.add(b, p.t0)
     else still.reset()
-    sides.body(b, p.t0)
+    // Without the user's face above both shoulders nobody knows whose body it is, so it says nothing about hands.
+    sides.body(b && user && p.t0 - user.t < USER_MS && b[0]![2] >= SEEN && b[1]![2] >= SEEN ? b : null, p.t0)
     ran('body', ms, p.t0)
     take({ body: b })
     send(p, { body: b })

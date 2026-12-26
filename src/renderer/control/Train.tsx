@@ -35,6 +35,10 @@ export function Train({ go }: PageProps) {
         <button className="btn" disabled={!camera} onClick={() => void call('air.teach', 'signs')}>Start</button>
       </Setting>
       <Setting name="Movements" about={said('motion', 'Five minutes, after the signs. Swipes stay off until they pass.')}><button className="btn" disabled={!camera} onClick={() => void call('air.teach', 'motion')}>Start</button></Setting>
+      <Setting name="Face signs" about={said('face', 'Three minutes. Your resting face, brows, mouth and a long blink.')}>
+        {s.faceTaught && <button className="link" onClick={() => void call('air.teach', 'forgetFace')}>Forget</button>}
+        <button className="btn" disabled={!camera} onClick={() => void call('air.teach', 'face')}>Start</button>
+      </Setting>
       <Setting name="Voice" about={said('speech', 'Four minutes. Read 20 sentences, then add the words that went wrong.')}><button className="btn" disabled={!speech} onClick={() => void call('speech.test', 'quiet')}>Start</button></Setting>
       <Setting name="Mouthed words" about={`Say a command without a sound. ${mouthed}`}><button className="btn" disabled={!camera} onClick={() => void call('lips.trainAll')}>Start</button></Setting>
       <Setting name="Eyes" about={s.gaze.surfaces.length === 0 ? 'Not done yet.' : s.gaze.surfaces.map((x) => `${x.name || 'Display'} ${x.errorCm === null ? 'not set up' : `${x.errorCm.toFixed(1)} cm off`}`).join(', ')}><button className="btn" onClick={() => go('gaze')}>Open</button></Setting>

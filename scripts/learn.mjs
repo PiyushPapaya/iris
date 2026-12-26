@@ -99,7 +99,7 @@ if (signs > 1 && runs.length >= signs * 2) {
 }
 const trained = json('trainings.json', [])
 title('Trainings')
-for (const kind of ['signs', 'motion', 'habits', 'speech']) {
+for (const kind of ['signs', 'motion', 'habits', 'face', 'speech']) {
   const t = trained.filter((x) => x.kind === kind).at(-1)
   console.log(`${kind.padEnd(8)} ${t ? `${new Date(t.at).toLocaleDateString('en-GB')}, ${pct(t.score, 1)} right${t.kept ? '' : ', not kept: do it again'}` : 'never done'}`)
 }

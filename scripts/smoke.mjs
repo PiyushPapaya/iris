@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|fist|teach|own|teachPause|posture|lap|gaze|displays|lips|dictation|voice|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|face|fist|teach|own|teachPause|posture|lap|gaze|displays|lips|dictation|voice|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -64,6 +64,20 @@ const parts = {
     const log = (await t.log()).log
     ok('pausing in a drag lets go', log.lastIndexOf('left up') > log.lastIndexOf('left down'), log.slice(-6))
     await t.call('pause.toggle')
+  },
+  async face(t) {
+    const did = async (name) => { const n = (await t.log()).log.length; await t.run(name); await wait(2400); return (await t.log()).log.slice(n).filter((l) => l.includes('ctrl+shift+')) }
+    const none = [...await did('browsUp'), ...await did('mouthOpen')]
+    ok('a face sign does nothing until it has an action', none.length === 0, none)
+    await t.set('face.signs.browsUp', { type: 'hotkey', keys: 'ctrl+shift+b' })
+    const up = await did('browsUp')
+    ok('and then does it once', up.length === 1 && up[0].includes('ctrl+shift+b'), up)
+    const other = await did('mouthOpen')
+    ok('another sign stays quiet', other.length === 0, other)
+    await t.control.evaluate(() => window.iris.call('air.teach', 'face'))
+    ok('the training opens', (await t.state()).teach?.lesson === 'face')
+    if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'face.png') })
+    await t.call('air.teach', 'close')
   },
   async gaze(t) {
     await t.sim({ app: 'sheet', beside: 'notes' })

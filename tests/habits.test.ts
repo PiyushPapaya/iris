@@ -23,7 +23,7 @@ function rig() {
   let saved: HabitSample[] = []
   const log: Trained[] = []
   const core = { settings: defaultSettings(), state: { teach: null, handTaught: false, habitsTaught: false, trained: [] }, now: () => t, changed: () => {} } as unknown as Core
-  const store = { hands: () => [], motions: () => [], habits: () => saved, saveHabits: (h: HabitSample[]) => (saved = h), saveHabitRounds: () => {}, addTraining: (r: Trained) => log.push(r) } as unknown as Store
+  const store = { hands: () => [], motions: () => [], habits: () => saved, face: () => null, saveHabits: (h: HabitSample[]) => (saved = h), saveHabitRounds: () => {}, addTraining: (r: Trained) => log.push(r) } as unknown as Store
   const teacher = new Teacher(core, store)
   const all = (look: (h: Habit, round: number) => ReturnType<typeof face> | null) => {
     teacher.open('habits')

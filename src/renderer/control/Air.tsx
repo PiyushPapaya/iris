@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ACTION_NAMES, GESTURE_NAMES, SIGN_NAMES } from '../../shared/labels'
+import { ACTION_NAMES, FACE_NAMES, GESTURE_NAMES, SIGN_NAMES } from '../../shared/labels'
 import { ALLOWED_ACTIONS, GESTURES, type GestureId } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
 import { Select, Setting, Slider, Switch } from '../ui/controls'
@@ -45,6 +45,11 @@ export function Air({ go: _ }: PageProps) {
         <p className="dim">Each can do anything you choose. They are off until then.</p>
         <SignActions names={SIGN_NAMES} chosen={a.signs} path="air.signs" />
       </section>
+      <section>
+        <h2>Face signs</h2>
+        <p className="dim">For when your hands are busy. Off until you choose an action. Talking, laughing and looking around do not count. {s.faceTaught ? 'Iris knows your face.' : 'Show Iris your face on the Training page first, then they fit you.'}</p>
+        <SignActions names={FACE_NAMES} chosen={s.settings.face.signs} path="face.signs" />
+      </section>
       <Own />
       <section>
         <h2>Quick wheel</h2>
@@ -62,6 +67,7 @@ const RESULT = {
   signs: ['Iris learned your hand', 'How often each sign was read right in your second round, before and now.', 'Nothing changed', 'Your examples did not read your hand better than before, so they were not kept.'],
   motion: ['Iris learned your movements', 'How often each gesture was read right, before and now. What stays below 95 % or fired for nothing is off.', 'Measured, but nothing learned', 'Your examples did not help, so they were not kept. What stays below 95 % or fired for nothing is off.'],
   habits: ['Iris knows how you look at your phone', 'How often the second round was read right as phone or no phone. Guard uses it from now on.', 'Phone and work look too much alike', 'Nothing was kept. Guard asks instead when you look down for long. Move the tablet further to the side, or hold the phone as you really do, and try again.'],
+  face: ['Iris knows your face', 'How many signs of your second round were read. Choose what they do on the Air page.', 'Not clear enough', 'Nothing was kept. Make the signs larger, sit so that the light comes from the front, and try again.'],
   own: ['Iris knows your gesture', 'It was read right often enough and never fired for nothing.', 'Not clear enough', 'It was missed too often, or it fired when you did something else. Try one that looks less like other movements.']
 } as const
 
@@ -99,7 +105,7 @@ export function Teach() {
     <div style={{ height: '100%', display: 'grid', placeContent: 'center', justifyItems: 'center', textAlign: 'center' }}>
       <h1>{working ? 'Measuring' : t.title}</h1>
       <p className="dim" style={{ marginTop: 8, minHeight: 60, maxWidth: 440 }} role="status">
-        {working ? 'Iris runs everything you showed through the hand engine, without and with what it learned. A few seconds.' : s.camera !== 'on' ? 'Waiting for the camera.' : recording ? (t.cues === 0 ? t.lesson === 'signs' ? 'Hold the sign. Turn and move your hand slowly.' : t.how : t.cue === 0 ? 'Get ready.' : `Now, ${t.cue} of ${t.cues}`) : t.problem ?? `${t.how} Then press Space${t.lesson === 'habits' ? ' and do it until the bar is full' : ' with your other hand'}.`}
+        {working ? 'Iris runs everything you showed through the hand engine, without and with what it learned. A few seconds.' : s.camera !== 'on' ? 'Waiting for the camera.' : recording ? (t.cues === 0 ? t.lesson === 'signs' ? 'Hold the sign. Turn and move your hand slowly.' : t.how : t.cue === 0 ? 'Get ready.' : `Now, ${t.cue} of ${t.cues}`) : t.problem ?? `${t.how} Then press Space${t.lesson === 'habits' ? ' and do it until the bar is full' : t.lesson === 'face' ? '' : ' with your other hand'}.`}
       </p>
       <progress aria-label="Recorded" value={t.progress} style={{ width: 280, marginTop: 24 }} />
       <div className="row" style={{ marginTop: 24 }}>

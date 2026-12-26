@@ -286,6 +286,19 @@ Price: a resting hand of somebody else is taken for a pinch in 0.3 % instead of 
 
 **Voice.** Not done yet with the new microphone settings.
 
+### Milestone 5: signs of the face
+
+Both brows up, twice up, mouth open, long blink. All off until an action is chosen (Air page). The Training page teaches them: ten seconds of resting face, one round that says how far your brows, mouth and lids go, one that only measures.
+
+| Check | Result | Whose data |
+|---|---|---|
+| Wrong signs while talking, all four on | 0 in 13.4 minutes, 5 speakers | Public videos of speeches and an astronaut, the real face network |
+| The same without the rules against talking, laughing and looking around | 13 in 13.4 minutes, all "mouth open" | The same videos |
+| Talking, laughing, yawning, looking up, 10 minutes each | at most 1 each | Made up in `tests/face.test.ts` |
+| Each sign at 12, 20 and 30 pictures per second | read once each | Made up |
+
+Not known: how many of 10 brow raises are read for Piyush. No video of somebody who raises the brows on purpose was found. The second round of the training answers it. A sixth video was left out, the face in it was too small.
+
 ### Needs Piyush
 
 1. Restart Iris. It still runs the old code.

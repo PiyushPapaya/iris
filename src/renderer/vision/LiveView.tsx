@@ -94,6 +94,8 @@ function Now({ w }: { w: Watch | null }) {
       {w.gesture.checks.length > 0 && <ul className="checks">{w.gesture.checks.map((c) => <li key={c.text} data-ok={c.ok}>{c.text}<span>{c.ok ? 'yes' : 'no'}</span></li>)}</ul>}
       <h2>Looking at</h2>
       <p>{w.look}</p>
+      <h2>Face</h2>
+      <p>{w.face}</p>
       <h2>Body</h2>
       <p>{w.body}</p>
       <h2>Phone</h2>

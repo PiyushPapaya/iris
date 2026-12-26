@@ -160,3 +160,12 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The neck is calculated from the jaw and the shoulders, and `body.ts` says so. No network finds it.
 - Slouching and the like are learned while the user types, like the usual tilt of the head. They never make Guard sure of a phone.
 - No outline of hair and clothes: it cost a third of the hands per second.
+
+## Signs of the face
+
+- Brows are measured from the own resting face and need both outer brows. The inner value alone also rises when somebody looks worried or up.
+- Nothing counts for 0.7 seconds after the jaw moved up and down, a smile, a turn of the head or a look up. These rules took wrong signs in 13 minutes of talking from 13 to 0.
+- A mouth only counts when it opens within a third of a second. A yawn opens slowly.
+- A long blink counts when the eyes open again, up to 2.5 seconds. Longer is resting.
+- "Twice" fires on the second raise, so "once" needs to be held for half a second. Otherwise each "twice" would begin with a "once".
+- A hand at the user's arm may be further away from the face than other hands, but not anywhere, and the arm has to confirm it every two seconds.

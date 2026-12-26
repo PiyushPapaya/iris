@@ -1,8 +1,8 @@
-import type { GestureId } from '../shared/settings'
+import type { FaceSign, GestureId } from '../shared/settings'
 import { HABITS, type Habit } from './habits'
 import { TAUGHT, type Taught } from './personal'
 
-export type LessonId = 'signs' | 'motion' | 'own' | 'habits'
+export type LessonId = 'signs' | 'motion' | 'own' | 'habits' | 'face'
 /** One thing to show. `cues` asks for it several times, once per sound. `use` says what the take is for. */
 export interface Take { id: string; title: string; how: string; cues: number; ms: number; use: 'teach' | 'test' | 'others' }
 
@@ -45,8 +45,24 @@ export const HABIT_STEPS: Record<Habit, [name: string, how: string]> = {
   lap: ['Phone in your lap', 'Hold your phone in your lap or under the desk and scroll, as you really would.'],
   aside: ['Phone beside the laptop', 'Hold your phone up or beside the laptop and scroll.']
 }
+export const FACE_STEPS: Record<FaceSign, [name: string, how: string]> = {
+  browsUp: ['Both brows up', 'Raise your brows, hold them for a second, let them go.'],
+  browsTwice: ['Brows up twice', 'Raise your brows twice, quickly one after the other.'],
+  mouthOpen: ['Mouth open', 'Open your mouth wide, hold it for a second, close it.'],
+  longBlink: ['Long blink', 'Close both eyes for a second and open them again.']
+}
 export function lesson(id: LessonId, name = ''): Take[] {
   if (id === 'habits') return (['teach', 'test'] as const).flatMap((use) => HABITS.map((h) => hold(h, HABIT_STEPS[h][0], HABIT_STEPS[h][1], use, 10_000)))
+  if (id === 'face') {
+    const all = (use: 'teach' | 'test') => (Object.keys(FACE_STEPS) as FaceSign[]).map((s): Take => {
+      const n = use === 'test' && s === 'browsUp' ? 10 : 5
+      return { id: s, title: FACE_STEPS[s][0], how: `${FACE_STEPS[s][1]} Once per sound.`, cues: n, ms: n * 3200, use }
+    })
+    return [
+      hold('rest', 'Your resting face', 'Read something on this display and do nothing with your face.', 'teach', 10_000), ...all('teach'), ...all('test'),
+      hold('others', 'Everything else', 'Talk, laugh, yawn, look up at the ceiling and down at the keys. No sign.', 'others', 45_000)
+    ]
+  }
   if (id === 'signs') return (['teach', 'test'] as const).flatMap((use) => TAUGHT.map((s) => hold(s, ...SIGNS[s], use)))
   if (id === 'own') {
     const mine: Shown = ['own' as GestureId, name, 'Make your gesture, then go back to a loose hand.']

@@ -122,6 +122,8 @@ export interface UiState {
   handTaught: boolean
   /** Iris knows how the head is held at work and on the phone. */
   habitsTaught: boolean
+  /** Iris knows the resting face and the signs of the user. */
+  faceTaught: boolean
   /** The last result of every training. */
   trained: Trained[]
   speechTest: SpeechTestView | null

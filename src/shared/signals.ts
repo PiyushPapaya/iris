@@ -33,7 +33,9 @@ const seenFace = z.object({
   ray: z.array(num).length(6).optional(),
   /** Lip features, see engine/lips.ts. */
   lips: z.array(num).length(30),
-  blink: num, browRaise: num, jawOpen: num
+  blink: num, browRaise: num, jawOpen: num,
+  /** What the signs of the face need: inner and both outer brows, both lids, smile and looking up. Missing in old recordings. */
+  signs: z.object({ brows: z.tuple([num, num, num]), lids: z.tuple([num, num]), smile: num, up: num }).optional()
 })
 
 /**

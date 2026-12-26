@@ -45,7 +45,7 @@ export const calls = {
   'gaze.cancel': none,
   'gaze.remove': id,
   'air.practice': z.boolean(),
-  'air.teach': z.enum(['signs', 'motion', 'habits', 'forgetHabits', 'record', 'close', 'forget']),
+  'air.teach': z.enum(['signs', 'motion', 'habits', 'face', 'forgetHabits', 'forgetFace', 'record', 'close', 'forget']),
   'air.own': commandSchema,
   'air.removeOwn': id,
   'lips.dictate': z.boolean(),

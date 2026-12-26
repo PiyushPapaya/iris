@@ -69,6 +69,10 @@ export const HAND_SIGNS = ['thumbUp', 'thumbDown', 'victory'] as const
 export type HandSign = (typeof HAND_SIGNS)[number]
 const chosen = actionSchema.nullable().default(null)
 
+/** Signs of the face. All of them do nothing until the user connects them to an action. */
+export const FACE_SIGNS = ['browsUp', 'browsTwice', 'mouthOpen', 'longBlink'] as const
+export type FaceSign = (typeof FACE_SIGNS)[number]
+
 const secs = (d: number, max = 600) => z.number().min(0).max(max).default(d)
 
 const rule = (field: Rule['field'], pattern: string, cls: ActivityClass): Rule => ({ id: `${field}:${pattern}`, field, pattern, cls, source: 'default' })
@@ -230,6 +234,7 @@ export const settingsSchema = z.object({
     own: z.array(commandSchema).max(6).default([]),
     signs: z.object({ thumbUp: chosen, thumbDown: chosen, victory: chosen }).prefault({})
   }).prefault({}),
+  face: z.object({ signs: z.object({ browsUp: chosen, browsTwice: chosen, mouthOpen: chosen, longBlink: chosen }).prefault({}) }).prefault({}),
   gaze: z.object({
     autoFocus: z.boolean().default(false),
     dwellMs: z.number().min(150).max(2000).default(350),

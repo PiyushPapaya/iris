@@ -1,4 +1,4 @@
-import type { GestureAction, GestureId, GuardMode, HandSign, Place } from './settings'
+import type { FaceSign, GestureAction, GestureId, GuardMode, HandSign, Place } from './settings'
 import type { ThingKind } from './signals'
 
 export const MODES: [GuardMode, string, string][] = [
@@ -26,6 +26,12 @@ export const SIGN_NAMES: Record<HandSign, [name: string, how: string]> = {
   thumbUp: ['Thumb up', 'Hold it for half a second.'],
   thumbDown: ['Thumb down', 'Hold it for half a second.'],
   victory: ['Victory', 'Index and middle finger up and spread. Scrolling then needs both fingers close together.']
+}
+export const FACE_NAMES: Record<FaceSign, [name: string, how: string]> = {
+  browsUp: ['Both brows up', 'Hold them for half a second.'],
+  browsTwice: ['Brows up twice', 'Two short raises, one after the other.'],
+  mouthOpen: ['Mouth open', 'Open it at once and hold it for a second. A yawn does not count.'],
+  longBlink: ['Long blink', 'Both eyes closed for a second. It counts when you open them.']
 }
 export const THING_NAMES: Record<ThingKind, string> = { tablet: 'Tablet', paper: 'Paper', drink: 'Bottle or cup', food: 'Food', book: 'Book', remote: 'Remote control', laptop: 'Laptop' }
 export const ACTION_NAMES: Record<GestureAction, string> = {

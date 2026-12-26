@@ -35,7 +35,7 @@ function rig() {
   const settings = defaultSettings()
   const core = { settings, state: { teach: null, handTaught: false, habitsTaught: false, trained: [] }, now: () => t, changed: () => {} } as unknown as Core
   let poses: HabitSample[] = []
-  const teacher = new Teacher(core, { hands: () => saved, saveHands: (h: HandSample[]) => (saved = h), motions: () => moves, habits: () => poses, saveHabits: (h: HabitSample[]) => (poses = h), addTraining: () => {}, saveMotions: (m: Motion[]) => (moves = m) } as unknown as Store)
+  const teacher = new Teacher(core, { hands: () => saved, saveHands: (h: HandSample[]) => (saved = h), motions: () => moves, habits: () => poses, face: () => null, saveHabits: (h: HabitSample[]) => (poses = h), addTraining: () => {}, saveMotions: (m: Motion[]) => (moves = m) } as unknown as Store)
   const take = (points: (i: number) => HandPoints | null) => {
     teacher.record()
     for (let i = 0; i < 165 && core.state.teach?.phase === 'recording'; i++) {

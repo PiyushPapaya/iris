@@ -28,6 +28,8 @@ export type Happened =
   | { k: 'wrong'; why: string }
   /** The hand was gone for a moment although it was there. */
   | ({ k: 'lost' } & Loss)
+  /** A sign of the face ran its action. */
+  | { k: 'face'; id: string }
   /** `undone`: the mouse or keyboard was used right after it. `x` is the shape of the hand. */
   | { k: 'air'; id: string; undone: boolean; x: number[] | null; pose: Record<string, number> | null }
 

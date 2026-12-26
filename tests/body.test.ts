@@ -60,6 +60,19 @@ describe('hands and arms', () => {
     expect(out.map((h) => h.own)).toEqual([true, false])
     expect(ownHands(frame(0, out))).toHaveLength(1)
   })
+  it('an arm does not bring in a hand from anywhere', () => {
+    const f = { ...frame(0, [{ ...hand(0.5), own: true }]), user: { x: 1.5, y: 0.3, size: 0.1 } }
+    expect(ownHands(f)).toHaveLength(0)
+    expect(ownHands({ ...f, user: { ...f.user, size: 0.22 } })).toHaveLength(1)
+  })
+  it('forgets whose hand it is when no arm confirms it', () => {
+    const s = new Sides()
+    s.hands([hand(0.5)], 0)
+    s.body(person(near(hand(0.5)), null), 0)
+    let last: Hand | undefined
+    for (let t = 0; t <= 2500; t += 100) last = s.hands([hand(0.5)], t)[0]
+    expect(last!.own).toBeUndefined()
+  })
   it('compares with where the hand was in the picture of the body', () => {
     const s = new Sides()
     const from = hand(0.5)
