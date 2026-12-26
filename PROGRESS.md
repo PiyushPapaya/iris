@@ -299,6 +299,21 @@ Both brows up, twice up, mouth open, long blink. All off until an action is chos
 
 Not known: how many of 10 brow raises are read for Piyush. No video of somebody who raises the brows on purpose was found. The second round of the training answers it. A sixth video was left out, the face in it was too small.
 
+### Milestone 6: places in the room
+
+The Gaze page has a part "In the room": add a window, a TV or any name, look at it from three head positions, done. Iris then says which place you look at, says nothing when it is not clear, and offers to join two places that lie too close. A test names ten places. The live view has a map from above and one button that starts the setup of the eyes.
+
+| Check | Right | Wrong | Unknown | Whose data |
+|---|---|---|---|---|
+| Five places, 15 to 18 degrees apart, head turned as in the setup | 97 % | 0 % | 3 % | 28 people of Columbia Gaze, one picture per look |
+| The same, head turned twice as far as in the setup | 85 % | 0.4 % | 15 % | The same people |
+| Four places, 10 degrees apart | 85 % | 0.9 % | 14 % | The same people |
+| Four places, 10 degrees apart, head turned twice as far | 66 % | 8.9 % | 25 % | The same people |
+
+These people turned the head but did not lean, and everything was done on one day. The goals "on another day" need Piyush.
+
+Found on the way: MediaPipe takes a laptop camera for a wider one than it is and puts everybody too close. On 2,975 pictures of 15 people the factor was 1.5. Iris uses that and corrects it with your own setup of the displays.
+
 ### Needs Piyush
 
 1. Restart Iris. It still runs the old code.

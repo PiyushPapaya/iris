@@ -1,6 +1,7 @@
 import { arrangement, buildSurface, type GazeProfile, type Surface } from '../../engine/gaze'
 import { prepare } from '../../engine/lips'
 import { gazeFeatures, lipFrames, synthFace, synthHand, type HandPose } from '../../engine/synth'
+import { LENS, rayFor, type V3 } from '../../engine/room'
 import { DEFAULT_COMMANDS } from '../../shared/settings'
 import type { Body, CameraStatus, Rect, ThingKind, Verdict, VisionFrame } from '../../shared/signals'
 import { displayId } from '../gaze/controller'
@@ -19,6 +20,9 @@ export interface SimInput {
   face: boolean
   gazeX: number
   gazeY: number
+  /** What is looked at in the room, as "x,y,z" in centimetres from the camera, and where the head is. Empty: no line of sight. */
+  aim: string
+  headX: number
   /** How far the brows are up, the mouth is open and the lids are closed, 0 to 1. */
   brows: number
   jaw: number
@@ -35,7 +39,7 @@ export interface SimInput {
   idle: boolean
 }
 export const SIM_START: SimInput = {
-  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, brows: 0, jaw: 0, lids: 0, light: 0.5, phone: false, held: 'none',
+  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, aim: '', headX: 0, brows: 0, jaw: 0, lids: 0, light: 0.5, phone: false, held: 'none',
   camera: 'on', mouth: '', app: 'sheet', beside: 'none', verdict: 'yes', idle: false
 }
 
@@ -119,9 +123,10 @@ export class Simulator implements ScreenJudge {
       points: synthHand({ pose, x: x + jitter(), y: i.handY + jitter(), ...(i.pinch === 'none' ? {} : { pinch: i.pinch }) })
     })
     const lips = this.mouth.shift() ?? new Array<number>(30).fill(0)
+    const face = i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.max(i.jaw, Math.abs(lips[21] ?? 0) * 3)), signs: { brows: [0.05 + i.brows, 0.08 + i.brows, 0.08 + i.brows], lids: [0.1 + i.lids, 0.1 + i.lids], smile: 0.02, up: 0.05 } }) : null
     return {
-      t: now, latency: 12, fps: 30, light: i.light,
-      face: i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.max(i.jaw, Math.abs(lips[21] ?? 0) * 3)), signs: { brows: [0.05 + i.brows, 0.08 + i.brows, 0.08 + i.brows], lids: [0.1 + i.lids, 0.1 + i.lids], smile: 0.02, up: 0.05 } }) : null,
+      t: now, latency: 12, fps: 30, light: i.light, face,
+      ...(face && i.aim ? { sight: { at: Date.now(), face: this.aimed(face) } } : {}),
       hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
       phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 },
       ...(i.face ? { body: [[0.62, 0.72, 1], [1.16, 0.72, 1], [0.56, 0.98, 0.9], [1.22, 0.98, 0.9], [0.6, 1.2, 0.1], i.hand === 'none' ? [1.2, 1.2, 0.1] : [i.handX, i.handY + 0.1, 0.9], [0.74, 1.4, 0], [1.04, 1.4, 0]] as Body } : { body: null }),
@@ -129,6 +134,12 @@ export class Simulator implements ScreenJudge {
     }
   }
 
+  private aimed(face: ReturnType<typeof synthFace>): ReturnType<typeof synthFace> {
+    const h: V3 = [this.input.headX, 0, -60]
+    const { side, up } = rayFor(h, this.input.aim.split(',').map(Number) as V3)
+    const n = () => (this.random() - 0.5) * 3
+    return { ...face, gaze: face.gaze.map((v, k) => (k === 13 ? 1 - 60 / LENS / 50 : v)), ray: [side + n(), up + n(), -h[0] * 0.3, 0, 0, 0] }
+  }
   /** Where simulated eyes go for a place on a surface, in shares of the main display. */
   look(dip: Rect, kind: Surface['kind'], at: { x: number; y: number }): Pick<SimInput, 'gazeX' | 'gazeY'> {
     const p = this.screen().dip

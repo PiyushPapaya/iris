@@ -1,4 +1,5 @@
 import { arrangement, buildSurface, DriftWatch, GAZE_FEATURES, GazeModel, hasRay, plain, raysIn, robustMean, Steady, type GazeProfile, type GazeResult, type Spot, type Surface } from '../../engine/gaze'
+import { LENS, lensOf } from '../../engine/room'
 import type { DeviceKind } from '../../shared/settings'
 import type { Point, Rect, VisionFrame, Zone } from '../../shared/signals'
 import type { CalibrationView, SurfaceView } from '../../shared/state'
@@ -111,6 +112,17 @@ export class GazeController {
     this.rest = null
     this.recent = []
     this.core.looked = null
+  }
+  /** The angle of this camera, learned from the dots on the first display. */
+  private lensFor: { of: GazeModel; is: number } | null = null
+  get lens(): number {
+    const m = this.model
+    if (!m) return LENS
+    if (this.lensFor?.of !== m) {
+      const s = m.profile.surfaces.find((x) => x.kind === 'display')
+      this.lensFor = { of: m, is: s ? lensOf(s.samples.map((a) => ({ f: a.f, cm: (a.target.x - s.rect.x) / s.pxPerCm }))) : LENS }
+    }
+    return this.lensFor.is
   }
   /** Used by the simulator. */
   install(p: GazeProfile): void {

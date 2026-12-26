@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|face|fist|teach|own|teachPause|posture|lap|gaze|displays|lips|dictation|voice|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|face|fist|teach|own|teachPause|posture|lap|room|gaze|displays|lips|dictation|voice|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -78,6 +78,48 @@ const parts = {
     ok('the training opens', (await t.state()).teach?.lesson === 'face')
     if (process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'face.png') })
     await t.call('air.teach', 'close')
+  },
+  async room(t) {
+    const lies = { Window: '-150,40,120', TV: '60,50,250' }
+    const room = async () => (await t.state()).room
+    const space = () => t.call('room.step', 'go')
+    const recorded = async (n) => until(async () => { const r = (await room()).run; return r === null || r.over || r.index > n || r.problem !== null }, 8000)
+    // Beside every display.
+    await t.sim({ gazeX: 2.6, gazeY: 0.4 })
+    for (const [name, kind] of [['Window', 'window'], ['TV', 'tv']]) {
+      await t.call('room.add', { kind, name })
+      await t.sim({ aim: lies[name] })
+      for (const [i, headX] of [0, -20, 20].entries()) {
+        await t.sim({ headX })
+        if (name === 'TV' && i === 0) { await t.sim({ aim: '' }); await space(); ok('without eyes it asks again', await until(async () => (await room()).run.problem !== null, 8000)); await t.sim({ aim: lies[name] }) }
+        await space()
+        await recorded(i)
+      }
+      ok(`${name} is learned from three head positions`, (await room()).run?.over === true && (await room()).places.some((p) => p.name === name), await room())
+      await space()
+    }
+    await t.sim({ headX: 6 })
+    const named = async () => { const id = await t.control.evaluate(() => new Promise((r) => { const off = window.iris.on('live', (l) => { off(); r(l.room.place) }) })); return (await room()).places.find((p) => p.id === id)?.name ?? null }
+    await wait(1200)
+    ok('a look at the TV is named', await until(async () => (await named()) === 'TV', 3000), await named())
+    await t.sim({ aim: '20,-60,10' })
+    await wait(1200)
+    ok('a look at nothing known is not', (await named()) === null, await named())
+    await t.sim({ aim: lies.TV })
+    await t.control.click('text=Gaze')
+    await wait(500)
+    if (process.env.SHOT) { await t.control.screenshot({ path: join(process.env.SHOT, 'room.png'), fullPage: true }); await t.control.locator('text=In the room').scrollIntoViewIfNeeded(); await t.control.screenshot({ path: join(process.env.SHOT, 'room2.png') }) }
+    const display = (await t.state()).gaze.surfaces.find((s) => s.kind === 'display').name
+    await t.call('room.test')
+    for (let i = 0; i < 10; i++) {
+      const { run } = await room()
+      await t.sim(run.name === display ? { gazeX: 0.5, gazeY: 0.5, aim: '0,-10,0' } : { gazeX: 2.6, gazeY: 0.4, aim: lies[run.name] })
+      await space()
+      if (i === 0 && process.env.SHOT) await t.control.screenshot({ path: join(process.env.SHOT, 'roomrun.png') })
+      await recorded(i)
+    }
+    ok('ten named places are measured', (await room()).test?.right >= 9, (await room()).test)
+    ok('and saved', existsSync(join(t.data, 'room.json')))
   },
   async gaze(t) {
     await t.sim({ app: 'sheet', beside: 'notes' })

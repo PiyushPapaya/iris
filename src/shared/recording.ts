@@ -87,9 +87,18 @@ export interface RecorderView {
 }
 
 /** What the live view shows besides the picture. */
+/** The room from above in centimetres, x to the right of the user, z away from them. The camera is at 0, 0. */
+export interface RoomMap {
+  me: [x: number, z: number]; seen: boolean
+  displays: [left: number, right: number][]
+  places: { name: string; way: [x: number, z: number]; far: number | null; on: boolean }[]
+  things: { name: string; at: [x: number, z: number] }[]
+  sight: { way: [x: number, z: number]; /** Degrees. */ error: number } | null
+}
 export interface Watch {
   gesture: { name: string; score: number | null; checks: { text: string; ok: boolean }[] }
   look: string
+  map: RoomMap | null
   body: string
   face: string
   phone: { seen: boolean | null; score: number }

@@ -61,7 +61,7 @@ export const visionFrame = z.object({
   hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), guessed: z.boolean().optional(), side: z.enum(['left', 'right']).optional(), own: z.boolean().optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
   body: body.nullable().optional(),
   /** `inHand` is missing when no hand was looked for. */
-  phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional(),
+  phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional(), /** Like the boxes of the things. */ box: z.tuple([num, num, num, num]).optional() }).optional(),
   /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
   things: z.array(z.object({ kind: z.enum(Object.keys(THINGS) as [ThingKind, ...ThingKind[]]), score: num, held: z.boolean(), box: z.tuple([num, num, num, num]) })).max(12).optional()
 })

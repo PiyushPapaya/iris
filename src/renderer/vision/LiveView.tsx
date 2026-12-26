@@ -7,6 +7,7 @@ import { useDevices } from '../control/Settings'
 import { call, connect, useUi } from '../store'
 import { Select, Switch } from '../ui/controls'
 import { beep } from '../ui/sound'
+import { RoomMap } from './RoomMap'
 import { drawPicture, stage, stats, take } from './view'
 import '../styles.css'
 
@@ -84,9 +85,11 @@ function Speed() {
 const time = (t: number) => new Date(t).toLocaleTimeString('en-GB')
 
 function Now({ w }: { w: Watch | null }) {
+  const s = useUi()
   const [sure, setSure] = useState(false)
   if (!w) return null
   const p = Math.round(w.phone.score * 100)
+  const open = s.gaze.surfaces.filter((x) => x.kind === 'display' && x.errorCm === null).length
   return (
     <>
       <h2>Hand</h2>
@@ -94,6 +97,8 @@ function Now({ w }: { w: Watch | null }) {
       {w.gesture.checks.length > 0 && <ul className="checks">{w.gesture.checks.map((c) => <li key={c.text} data-ok={c.ok}>{c.text}<span>{c.ok ? 'yes' : 'no'}</span></li>)}</ul>}
       <h2>Looking at</h2>
       <p>{w.look}</p>
+      {(open > 0 || s.gaze.outdated) && <button className="btn main" style={{ flexShrink: 0, margin: '8px 0', alignSelf: 'start' }} disabled={s.camera !== 'on'} onClick={() => void call('view.setup')}>{s.gaze.calibrated ? 'Set up the rest, 40 s per display' : 'Set up your eyes, 40 s per display'}</button>}
+      {w.map && <RoomMap m={w.map} />}
       <h2>Face</h2>
       <p>{w.face}</p>
       <h2>Body</h2>

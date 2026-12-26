@@ -17,6 +17,7 @@ import { OWN_LIMIT, Teacher } from './air/teach'
 import { Bridge, newToken } from './bridge'
 import { emptyLive, type Core } from './core'
 import { GazeController } from './gaze/controller'
+import { RoomController } from './gaze/room'
 import { focusedToday, GuardController } from './guard/controller'
 import { modeRules, subjectOf } from './guard/rules'
 import { Schedule } from './guard/schedule'
@@ -115,7 +116,7 @@ function main(): void {
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
     air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, habitsTaught: false, faceTaught: false, trained: lastOfEach(store.trainings()), speechTest: null, thoughts: store.thoughts(),
-    gaze: { calibrated: false, errorCm: null, touchUp: false, outdated: false, surfaces: [] }, calibration: null,
+    gaze: { calibrated: false, errorCm: null, touchUp: false, outdated: false, surfaces: [] }, room: { places: [], close: [], test: null, run: null }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
@@ -244,13 +245,13 @@ function main(): void {
     const maybePhone = session && core.idleMs() > 3000 && (core.live.phoneLike || core.live.headDown === true || core.live.zone === 'none' || core.live.zone === 'phone')
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
-      face: state.calibration || lipsOn || state.teach?.lesson === 'face' || (FACE_SIGNS.some((id) => settings.face.signs[id] !== null) && !state.paused && !state.suspended) ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
+      face: state.calibration || room.busy || lipsOn || state.teach?.lesson === 'face' || (FACE_SIGNS.some((id) => settings.face.signs[id] !== null) && !state.paused && !state.suspended) ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
       // While the eyes are set up the graphics chip belongs to them.
-      hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
+      hands: state.calibration || room.busy ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
       body: vision.viewing ? 8 : session || airOn ? 5 : 0,
       phone: maybePhone || vision.viewing ? 3 : session ? 1 : 0,
       // With the line of sight, pictures without it only tell about the lids. Reading the line of sight takes 45 ms of the graphics chip, so it runs only as often as somebody notices.
-      look: state.calibration ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
+      look: state.calibration || room.busy ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
     }
   }, () => micOn || (settings.features.lips && installed(chosenSpeech())), (on) => {
     if (!on) takes.close()
@@ -296,6 +297,7 @@ function main(): void {
     calibration = d ? windows.calibration(d.dip) : null
     calibrationAt = d?.id ?? null
   })
+  const room = new RoomController(core, store, densityOf, () => gaze.lens, () => sendTo(control, 'cue', { name: 'cue' }))
   gaze.onLearn = (r) => journal.add(core.now(), { k: 'click', want: r.want, got: r.got, cm: r.errorCm, used: r.used, g: r.f })
   guard.onHappened = air.onHappened = (h) => journal.add(core.now(), h)
   let apps: InstalledApp[] = sim ? [{ name: 'Notepad', id: 'notepad' }, { name: 'Zen Browser', id: 'zen' }] : []
@@ -478,6 +480,7 @@ function main(): void {
     if (state.paused) {
       speech.abort()
       if (state.calibration) gaze.cancel()
+      room.close()
       teacher.close()
       speechTest.close()
     }
@@ -576,7 +579,7 @@ function main(): void {
   /** Signs of the face only work next to a quiet mouth, and never while words are read from it. */
   const watchFace = (f: VisionFrame) => {
     if (f.face === undefined || (mapped().size === 0 && !vision.viewing)) return
-    if (state.paused || state.suspended || state.teach || state.calibration || state.training || state.lips.phase !== 'idle') return faces.reset()
+    if (state.paused || state.suspended || state.teach || state.calibration || room.busy || state.training || state.lips.phase !== 'idle') return faces.reset()
     const id = faces.frame(f.face, f.t, vision.viewing && mapped().size === 0 ? new Set(FACE_SIGNS) : mapped())
     if (!id) return
     const action = settings.face.signs[id]
@@ -614,6 +617,7 @@ function main(): void {
     teacher.onFrame(f)
     watchFace(f)
     gaze.onFrame(f)
+    room.onFrame(f)
     if (settings.features.air || state.air.practice || vision.viewing) air.onFrame(f)
     speech.onFrame(f)
     if (vision.viewing) observer.frame(f, Date.now(), air.view)
@@ -662,7 +666,8 @@ function main(): void {
     observer.state('guard', Date.now(), `Guard: ${said}`)
     return {
       gesture: state.paused ? { name: 'Control is paused', score: null, checks: [] } : observer.gesture,
-      look: !state.gaze.calibrated ? 'Unknown. Gaze has no calibration, so everything that needs your eyes is off.' : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
+      map: room.map(),
+      look: core.live.room.thing ? `${core.live.room.thing} in your hand` : core.live.room.place ? (state.room.places.find((p) => p.id === core.live.room.place)?.name ?? '') : !state.gaze.calibrated ? `Unknown. Your displays are not set up${state.room.places.length > 0 ? '' : ', and no place in the room is'}.` : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
       body: sits(core.live.body), face: looks(),
       phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
@@ -685,6 +690,7 @@ function main(): void {
       tickSecond()
     }
     gaze.tick()
+    room.tick()
     takes.tick()
     speech.tick()
     if (vision.viewing && n % 2 === 0) vision.post('watch', watch())
@@ -818,6 +824,12 @@ function main(): void {
 
   const downloads = new Map<string, AbortController>()
   type Handlers = { [K in CallName]: (arg: CallArg<K>, sender: Electron.WebContents) => unknown }
+  const roomDo = (start: () => void) => {
+    if (state.recorder) return core.hint('Close the recorder first')
+    if (state.camera !== 'on') return core.hint('The camera is off')
+    start()
+    vision.sync()
+  }
   const handlers: Handlers = {
     'state.get': () => state,
     'settings.set': ({ path, value }) => setSetting(path, value),
@@ -927,6 +939,16 @@ function main(): void {
       vision.sync()
     },
     'gaze.remove': (id) => gaze.remove(id),
+    'room.add': ({ kind, name }) => roomDo(() => room.add(kind, name)),
+    'room.again': (id) => roomDo(() => room.again(id)),
+    'room.test': () => roomDo(() => room.test()),
+    'room.remove': (id) => room.remove(id),
+    'room.join': ([a, b]) => room.join(a, b),
+    'room.step': (c) => {
+      if (c === 'stop') room.close()
+      else room.step()
+      vision.sync()
+    },
     'air.practice': (on) => {
       state.air.practice = on
       state.air.lastGesture = null
@@ -992,6 +1014,14 @@ function main(): void {
       saveSettings()
     },
     'view.open': () => vision.view(true),
+    'view.setup': () => {
+      if (state.camera !== 'on') return core.hint('The camera is off')
+      if (guard.engine.running) return core.hint('End the session first')
+      if (!settings.features.gaze) setSetting('features.gaze', true)
+      const open = state.gaze.surfaces.filter((s) => s.kind === 'display' && (s.errorCm === null || state.gaze.outdated))
+      gaze.start('full', open.map((s) => s.id))
+      vision.sync()
+    },
     'view.camera': (id) => setSetting('devices.cameraId', id),
     'rec.run': (c) => {
       if (c === 'open' && guard.engine.running) return core.hint('End the session first')

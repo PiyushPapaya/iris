@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ROOM_KINDS } from '../engine/room'
 import { recCommand, recFrame } from './recording'
 import { actionSchema, commandSchema, modeSchema, placeSchema, ruleSchema } from './settings'
 import { cameraStatus, visionFrame } from './signals'
@@ -44,6 +45,12 @@ export const calls = {
   'gaze.step': z.enum(['next', 'back', 'stop']),
   'gaze.cancel': none,
   'gaze.remove': id,
+  'room.add': z.object({ kind: z.enum(ROOM_KINDS), name: z.string().trim().min(1).max(40) }),
+  'room.again': id,
+  'room.remove': id,
+  'room.join': z.tuple([id, id]),
+  'room.test': none,
+  'room.step': z.enum(['go', 'stop']),
   'air.practice': z.boolean(),
   'air.teach': z.enum(['signs', 'motion', 'habits', 'face', 'forgetHabits', 'forgetFace', 'record', 'close', 'forget']),
   'air.own': commandSchema,
@@ -59,6 +66,8 @@ export const calls = {
   'lips.removeCommand': id,
   'view.open': none,
   'view.camera': id,
+  /** Starts the setup of the eyes from the live view. */
+  'view.setup': none,
   'rec.run': recCommand,
   'rec.goTo': id,
   'data.export': none,
@@ -86,7 +95,7 @@ export type WindowRole = (typeof WINDOW_ROLES)[number]
 const UI: WindowRole[] = ['pill', 'control', 'blocker', 'calibration', 'dev']
 export function allowed(role: WindowRole, name: CallName): boolean {
   if (name === 'state.get') return true
-  if (name.startsWith('rec.') || name === 'view.camera') return role === 'vision' || UI.includes(role)
+  if (name.startsWith('rec.') || name === 'view.camera' || name === 'view.setup') return role === 'vision' || UI.includes(role)
   if (name.startsWith('vision.') || name.startsWith('audio.')) return role === 'vision'
   if (name.startsWith('model.')) return role === 'model'
   if (name.startsWith('sim.')) return role === 'dev'

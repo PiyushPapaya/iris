@@ -4,6 +4,7 @@ import { call, set, useUi } from '../store'
 import { Segment, Setting, Slider, Switch } from '../ui/controls'
 import type { PageProps } from './Control'
 import { Desk } from './Desk'
+import { Room, RoomRun } from './Room'
 
 const KINDS: [DeviceKind, string][] = [['tablet', 'Tablet'], ['paper', 'Paper'], ['phone', 'Phone']]
 
@@ -53,6 +54,7 @@ export function Places() {
 export function Gaze(_: PageProps) {
   const s = useUi()
   const g = s.settings.gaze
+  if (s.room.run) return <RoomRun run={s.room.run} />
   return (
     <>
       <header><h1>Gaze</h1><p>Iris sees which display you look at and roughly where. Looking alone never clicks, types or closes anything.</p></header>
@@ -64,6 +66,7 @@ export function Gaze(_: PageProps) {
         {s.gaze.outdated && <p>Iris now reads your line of sight, which stays right when you move or turn your head. Set up every display and device above once more to use it.</p>}
         {s.gaze.calibrated && <Setting name="Touch-up" about={s.gaze.touchUp ? 'Your last clicks were further off than usual. Five dots per display fix that.' : 'Five dots per display, for when it feels a little off.'}><button className={s.gaze.touchUp ? 'btn main' : 'btn'} disabled={s.camera !== 'on'} onClick={() => void call('gaze.calibrate', { kind: 'touchup', surfaces: [] })}>Start</button></Setting>}
       </section>
+      <Room />
       <section>
         <h2>Behaviour</h2>
         <Setting name="Focus without a pinch" about="The looked-at window comes forward by itself. Never while you type or drag."><Switch label="Focus without a pinch" on={g.autoFocus} onChange={(v) => set('gaze.autoFocus', v)} /></Setting>

@@ -172,7 +172,7 @@ input[type="number"]::-webkit-inner-spin-button { display: none; }
 .lv canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
 /* Solid enough to read on any picture. */
 .lv aside, .lv footer { position: absolute; background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(24px); border-radius: 20px; }
-.lv aside { top: 20px; right: 20px; bottom: 20px; display: flex; flex-direction: column; width: 360px; padding: 20px; }
+.lv aside { top: 20px; right: 20px; bottom: 20px; display: flex; flex-direction: column; width: 360px; padding: 20px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.2) transparent; }
 .lv footer { left: 20px; right: 400px; bottom: 20px; display: flex; align-items: center; gap: 16px; min-height: 64px; padding: 12px 20px; overflow: hidden; }
 .lv aside h2 { margin-top: 16px; font-size: 12px; line-height: 16px; letter-spacing: 0; font-weight: 400; color: var(--dim); }
 .lv aside h2:first-child { margin-top: 0; }

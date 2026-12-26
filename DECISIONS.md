@@ -169,3 +169,12 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - A long blink counts when the eyes open again, up to 2.5 seconds. Longer is resting.
 - "Twice" fires on the second raise, so "once" needs to be held for half a second. Otherwise each "twice" would begin with a "once".
 - A hand at the user's arm may be further away from the face than other hands, but not anywhere, and the arm has to confirm it every two seconds.
+
+## Places in the room
+
+- Only directions are compared, never points on the plane of the display. That plane breaks down at large angles.
+- A distance is only used when the three looks leave little choice, in practice below about 1.5 m. Beyond that a lean of 20 cm changes the direction less than the network is off.
+- A place counts up to twice its own error, and the next one has to be clearly worse. Otherwise Iris says nothing.
+- A display wins over a place behind it. A phone in the hand wins over a display only when the line of sight goes right through it.
+- Places are kept away from Guard. Looking out of the window is thinking, not slacking.
+- Where a thing in the hand is follows from the size of the hand, 9.5 cm from the wrist to the middle knuckle.

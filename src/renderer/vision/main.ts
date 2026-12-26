@@ -458,7 +458,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     const kept = tracker.add(now, closely ? box(area) : null, p.t0)
     const out: Partial<VisionFrame> = {
       things: kept.flatMap(({ kind, ...x }) => (kind === 'phone' ? [] : [{ kind, ...x }])).slice(0, 12),
-      phone: { visible: score >= 0.5, confidence: score, ...(hands && found[0] ? { inHand: hands.some((x) => touches(found[0]!, x)) } : {}) }
+      phone: { visible: score >= 0.5, confidence: score, ...(found[0] ? { box: found[0].slice(0, 4) as [number, number, number, number] } : {}), ...(hands && found[0] ? { inHand: hands.some((x) => touches(found[0]!, x)) } : {}) }
     }
     take(out, undefined, kept.filter((x) => x.kind === 'phone').map((x): Box => [...x.box, x.score]))
     // Recordings keep the whole picture and the closer look apart.

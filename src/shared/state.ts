@@ -1,4 +1,5 @@
 import type { LessonId } from '../engine/lesson'
+import type { RoomKind } from '../engine/room'
 import type { RecorderView } from './recording'
 import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings, StudyTime } from './settings'
 import type { Thing, ThingKind, CameraStatus, Point, Rect, Verdict, Zone } from './signals'
@@ -59,6 +60,22 @@ export interface LipView {
 
 /** A display or device as the setup page draws it, on one common desk in DIP. */
 export interface SurfaceView { id: string; kind: 'display' | DeviceKind; name: string; rect: Rect; /** Null: not calibrated, so nobody knows when it is looked at. */ errorCm: number | null; distraction: boolean }
+
+export interface RoomTest { at: number; of: number; right: number; unknown: number; wrong: string[] }
+export interface RoomRunView {
+  kind: 'place' | 'test'; name: string
+  /** Where the head should be. */
+  side: 'middle' | 'left' | 'right' | null
+  index: number; total: number; recording: boolean; problem: string | null; over: boolean
+}
+/** Places beside the desk, see engine/room.ts. `far` in centimetres, `error` in degrees. */
+export interface RoomView {
+  places: { id: string; kind: RoomKind; name: string; far: number | null; error: number }[]
+  /** Pairs that cannot be told apart. */
+  close: { ids: [string, string]; names: [string, string]; deg: number }[]
+  test: RoomTest | null
+  run: RoomRunView | null
+}
 
 export interface CalibrationView {
   kind: 'full' | 'touchup'
@@ -130,6 +147,7 @@ export interface UiState {
   /** Thoughts the user parked, newest first. Stored until they are deleted. */
   thoughts: Thought[]
   gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; /** Set up before Iris could read the line of sight. */ outdated: boolean; surfaces: SurfaceView[] }
+  room: RoomView
   calibration: CalibrationView | null
   lips: LipView
   /** How long the last dictation was, and how long its text took after the keys were let go. */
@@ -158,6 +176,8 @@ export interface Live {
   zone: Zone | null
   /** The surface looked at and where on it, 0 to 1. */
   spot: { id: string; x: number; y: number } | null
+  /** What the line of sight meets beside displays and devices: a place, or a thing in the hand. */
+  room: { place: string | null; thing: string | null; phone: boolean }
   pinch: number
   hand: { present: boolean; engageProgress: number }
   mouth: number
