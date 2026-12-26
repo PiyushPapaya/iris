@@ -1,5 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import type { Loss } from '../engine/loss'
 
 const FLUSH_MS = 10_000
 const KEEP_DAYS = 45
@@ -25,6 +26,8 @@ export type Happened =
   | { k: 'asked'; about: string; answer: string }
   /** "That was wrong" about a warning. */
   | { k: 'wrong'; why: string }
+  /** The hand was gone for a moment although it was there. */
+  | ({ k: 'lost' } & Loss)
   /** `undone`: the mouse or keyboard was used right after it. `x` is the shape of the hand. */
   | { k: 'air'; id: string; undone: boolean; x: number[] | null; pose: Record<string, number> | null }
 

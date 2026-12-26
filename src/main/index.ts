@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, powerMonitor, screen, systemPreferences, Tray } from 'electron'
 import { rm, writeFile } from 'node:fs/promises'
 import { join, sep } from 'node:path'
+import { DARK, LossWatch } from '../engine/loss'
 import { Observer } from '../engine/observe'
 import { APP_ID, APP_NAME } from '../shared/app'
 import { allowed, calls, type CallArg, type CallName, type WindowRole } from '../shared/ipc'
@@ -47,6 +48,9 @@ import { exclusiveFullscreen, frameOf, idleMs, isProtected, keyDown, leftOut, li
 const argv = process.argv
 /** Newer results stand further back in the list. */
 const lastOfEach = (all: Trained[]): Trained[] => [...new Map(all.map((t) => [t.kind, t])).values()]
+/** As often as any camera gives pictures. */
+const EVERY_PICTURE = 60
+const LOSSES = { edge: 'at the edge of the picture', dark: 'too dark', fast: 'too fast', small: 'too far away', unclear: 'fingers covered', other: 'no clear reason' } as const
 const SIM = argv.includes('--sim') || process.env['IRIS_SIM'] === '1'
 /** Lets design reviews take screenshots of Iris. Never on by default. */
 const CAPTURE_ALLOWED = argv.includes('--allow-capture') || process.env['IRIS_ALLOW_CAPTURE'] === '1'
@@ -241,7 +245,7 @@ function main(): void {
     return {
       face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
       // While the eyes are set up the graphics chip belongs to them.
-      hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : maybePhone ? 10 : 0,
+      hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
       phone: maybePhone || vision.viewing ? 3 : session ? 1 : 0,
       // With the line of sight, pictures without it only tell about the lids. Reading the line of sight takes 45 ms of the graphics chip, so it runs only as often as somebody notices.
       look: state.calibration ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
@@ -564,8 +568,28 @@ function main(): void {
     core.front = core.windows.find((w) => w.state === 'front') ?? core.windows.find((w) => w.hwnd === core.front?.hwnd && w.state !== 'minimized') ?? core.windows.find((w) => w.state === 'visible') ?? null
   }
 
+  const losses = new LossWatch()
+  /** Since when it has been too dark for the hand, and when that was said last. */
+  let dim = { since: 0, said: -1e9 }
+  const watchHand = (f: VisionFrame) => {
+    const loss = losses.frame(f, f.t)
+    if (loss) {
+      journal.add(core.now(), { k: 'lost', ...loss })
+      observer.log(Date.now(), `Hand lost for ${Math.round(loss.ms)} ms: ${LOSSES[loss.why]}`)
+    }
+    if (!f.hands?.length || state.paused || !(settings.features.air || state.air.practice)) return
+    if (f.light >= DARK) dim.since = 0
+    else {
+      dim.since ||= core.now()
+      if (core.now() - dim.since < 3000 || core.now() - dim.said < 600_000) return
+      dim = { since: 0, said: core.now() }
+      core.hint('Too dark to see your fingers exactly. Turn on a light')
+    }
+  }
+
   const onFrame = (f: VisionFrame) => {
     applyFrame(core, f)
+    if (!state.recorder) watchHand(f)
     vision.onFrame()
     if (sim && vision.viewing) vision.post('view.frame', f)
     // Nothing reacts to the hands, eyes or lips that are being recorded.

@@ -13,6 +13,9 @@ for n,g in dict(palm='palm',fist='fist',two='two_up',point='one').items():
     if n=='point':a=a[(gap(a,8)>.6)&(gap(a,12)>.52)&(gap(a,20)>.52)]
     if n=='two':a=a[gap(a,8)>.6]
     print(n,len(a));out[n]=mean(a)
+# The way they point is what they are, so these are not turned upright.
+for n,g in dict(thumbUp='like',thumbDown='dislike',victory='peace').items():
+    a=x[y==g];m=np.median(a,0);out[n]=norm(a[np.argsort(np.abs(a-m).sum((1,2)))[:len(a)//4]].mean(0)[None])[0]
 out['index']=mean(x[y=='ok'])
 for f,n in((1,'middle'),(2,'pinky')):out[n]=mean(synth(x,y,4000,f))
 for n,a in out.items():print(n,[round(float(np.linalg.norm(a[4]-a[t])),2) for t in(8,12,20)])

@@ -1,3 +1,4 @@
+// `IRIS_OUT` names another folder with a build, for checks while the built program itself runs.
 // Small driver for checks in the simulator: starts it beside the desktop and hands out call/sim/state helpers.
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -9,7 +10,7 @@ export async function open({ scale = 1, args = [], env: extra = {}, sim: simulat
   const data = mkdtempSync(join(tmpdir(), 'iris-sim-'))
   const env = { ...process.env, IRIS_ASIDE: '1', IRIS_DATA: data, ...extra }
   delete env.ELECTRON_RUN_AS_NODE
-  const app = await electron.launch({ executablePath: 'node_modules/electron/dist/electron.exe', args: [...(scale ? [`--force-device-scale-factor=${scale}`] : []), 'out/main/index.js', ...(simulated ? ['--sim'] : []), ...(capture ? ['--allow-capture'] : []), '--open', ...args], env })
+  const app = await electron.launch({ executablePath: 'node_modules/electron/dist/electron.exe', args: [...(scale ? [`--force-device-scale-factor=${scale}`] : []), join(process.env.IRIS_OUT ?? 'out', 'main/index.js'), ...(simulated ? ['--sim'] : []), ...(capture ? ['--allow-capture'] : []), '--open', ...args], env })
   const errors = []
   const watched = new WeakSet()
   const watch = (p) => {

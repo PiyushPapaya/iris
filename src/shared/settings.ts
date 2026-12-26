@@ -64,6 +64,11 @@ export const ALLOWED_ACTIONS: Record<GestureId, readonly GestureAction[]> = {
   twoHandZoom: ['zoom', 'none']
 }
 
+/** Signs that are held for a moment. Each one does nothing until the user connects it to an action. */
+export const HAND_SIGNS = ['thumbUp', 'thumbDown', 'victory'] as const
+export type HandSign = (typeof HAND_SIGNS)[number]
+const chosen = actionSchema.nullable().default(null)
+
 const secs = (d: number, max = 600) => z.number().min(0).max(max).default(d)
 
 const rule = (field: Rule['field'], pattern: string, cls: ActivityClass): Rule => ({ id: `${field}:${pattern}`, field, pattern, cls, source: 'default' })
@@ -145,7 +150,9 @@ export const settingsSchema = z.object({
   devices: z.object({
     cameraAllowed: z.boolean().default(false),
     cameraId: z.string().default(''),
-    micId: z.string().default('')
+    micId: z.string().default(''),
+    /** Less blur, but a darker picture. Only for cameras that let a program set it. */
+    shortExposure: z.boolean().default(false)
   }).prefault({}),
   hotkeys: z.object({
     lips: z.string().min(3).default('Ctrl+Alt+L'),
@@ -220,7 +227,8 @@ export const settingsSchema = z.object({
     /** Gestures that missed their target when they were measured. They do nothing until they pass or the user wants them anyway. */
     unsure: z.array(z.enum(GESTURES)).max(GESTURES.length).default(['swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown']),
     /** Gestures the user recorded, and what they do. */
-    own: z.array(commandSchema).max(6).default([])
+    own: z.array(commandSchema).max(6).default([]),
+    signs: z.object({ thumbUp: chosen, thumbDown: chosen, victory: chosen }).prefault({})
   }).prefault({}),
   gaze: z.object({
     autoFocus: z.boolean().default(false),

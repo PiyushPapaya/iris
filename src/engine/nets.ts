@@ -1,3 +1,4 @@
+import { HAND_SIGNS, type HandSign } from '../shared/settings'
 import type { HandPoints } from '../shared/signals'
 import { limitAt } from './pace'
 import { shapeOf, type OwnHand } from './personal'
@@ -14,6 +15,7 @@ const unpack = (list: unknown): Tensor[] => (list as [number[], string][]).map((
 })
 const POSE = unpack(raw.pose)
 const SWIPE = unpack(raw.swipe)
+const SIGNS = unpack(raw.signs)
 
 function linear(x: Float32Array, w: Tensor, b: Tensor, relu: boolean): Float32Array {
   const [n, m] = w.shape as [number, number]
@@ -45,17 +47,33 @@ function softmax(x: Float32Array): number[] {
   return e.map((v) => v / sum)
 }
 
+/** Both hands are looked at as if they were the same one, without their place and size. */
+function flat(p: HandPoints, size: number): Float32Array {
+  const cx = (p[5]![0] + p[9]![0]) / 2
+  const cy = (p[5]![1] + p[9]![1]) / 2
+  const side = p[5]![0] > p[17]![0] ? -1 : 1
+  return Float32Array.from(p.flatMap((q) => [((q[0] - cx) / size) * side, (q[1] - cy) / size]))
+}
+
 export type Pose = Record<'palm' | 'fist' | 'two' | 'point' | 'index' | 'middle' | 'pinky', number>
 /** How much a hand looks like each known shape, 0 to 1. `index`, `middle` and `pinky` are that finger touching the thumb. The rest is "something else". */
 export function netPose(p: HandPoints, size: number): Pose {
-  const cx = (p[5]![0] + p[9]![0]) / 2
-  const cy = (p[5]![1] + p[9]![1]) / 2
-  // Both hands are looked at as if they were the same one.
-  const side = p[5]![0] > p[17]![0] ? -1 : 1
-  const x = Float32Array.from(p.flatMap((q) => [((q[0] - cx) / size) * side, (q[1] - cy) / size]))
-  const [w1, b1, w2, b2, w3, b3] = POSE as [Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]
-  const o = softmax(linear(linear(linear(x, w1, b1, true), w2, b2, true), w3, b3, false))
+  const o = layers(POSE, flat(p, size))
   return { palm: o[1]!, fist: o[2]!, two: o[3]!, point: o[4]!, index: o[5]!, middle: o[6]!, pinky: o[7]! }
+}
+
+const layers = (net: Tensor[], x: Float32Array): number[] => {
+  const [w1, b1, w2, b2, w3, b3] = net as [Tensor, Tensor, Tensor, Tensor, Tensor, Tensor]
+  return softmax(linear(linear(linear(x, w1, b1, true), w2, b2, true), w3, b3, false))
+}
+
+/** From here on a thumb or a victory sign counts. On HaGRID 94 to 97 % of them got here, and 2 of 10,000 other signs. */
+export const SIGN_LIMIT = 0.9
+/** Signs that need a network of their own, so that the shapes everything else depends on stay as they were measured. */
+export function signOf(p: HandPoints, size: number): { id: HandSign; score: number } {
+  const o = layers(SIGNS, flat(p, size)).slice(1)
+  const score = Math.max(...o)
+  return { id: HAND_SIGNS[o.indexOf(score)]!, score }
 }
 
 let own: OwnHand | null = null

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { AirEngine, handShape, handSize, ownHands, type AirEvent, type Button } from '../../engine/hand'
 import { shapeOf } from '../../engine/personal'
 import type { AirView } from '../../engine/observe'
-import { ALLOWED_ACTIONS, GESTURES, type Action, type GestureAction, type GestureId } from '../../shared/settings'
+import { ALLOWED_ACTIONS, GESTURES, type Action, type GestureAction, type GestureId, type HandSign } from '../../shared/settings'
 import type { Point, VisionFrame } from '../../shared/signals'
 import { warnIfAdmin } from '../actions'
 import type { Core } from '../core'
@@ -206,8 +206,9 @@ export class AirController {
           break
         }
         case 'own': {
-          const own = this.core.settings.air.own.find((o) => o.id === e.id)
-          if (own) this.run(own.action)
+          const { own, signs } = this.core.settings.air
+          const action = own.find((o) => o.id === e.id)?.action ?? signs[e.id as HandSign]
+          if (action) this.run(action)
           break
         }
         case 'engage':

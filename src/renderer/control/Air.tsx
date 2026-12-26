@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ACTION_NAMES, GESTURE_NAMES } from '../../shared/labels'
+import { ACTION_NAMES, GESTURE_NAMES, SIGN_NAMES } from '../../shared/labels'
 import { ALLOWED_ACTIONS, GESTURES, type GestureId } from '../../shared/settings'
 import { call, set, useLive, useUi } from '../store'
 import { Select, Setting, Slider, Switch } from '../ui/controls'
 import { DotField, type Figure } from '../ui/DotField'
 import { hand } from '../ui/shapes'
 import { beep } from '../ui/sound'
-import { ActionForm, describe } from './Actions'
+import { ActionForm, describe, SignActions } from './Actions'
 import type { PageProps } from './Control'
 
 const times = (v: number) => `${v.toFixed(1)}x`
@@ -33,11 +33,17 @@ export function Air({ go: _ }: PageProps) {
         <Setting name="Cursor speed" about="Slow hands are always precise; this changes the fast part most."><Slider label="Cursor speed" value={a.sensitivity} min={0.2} max={3} step={0.1} format={times} onChange={(v) => set('air.sensitivity', v)} /></Setting>
         <Setting name="Scroll speed"><Slider label="Scroll speed" value={a.scrollSpeed} min={0.2} max={3} step={0.1} format={times} onChange={(v) => set('air.scrollSpeed', v)} /></Setting>
         <Setting name="Wait for an open palm" about="Nothing reacts until you have shown your open palm once. For when gestures start by accident."><Switch label="Wait for an open palm" on={a.palmFirst} onChange={(v) => set('air.palmFirst', v)} /></Setting>
+        <Setting name="Short exposure" about="Less blur when your hand is quick, but a darker picture. Does nothing on cameras that do not offer it."><Switch label="Short exposure" on={s.settings.devices.shortExposure} onChange={(v) => set('devices.shortExposure', v)} /></Setting>
         {a.palmFirst && <Setting name="Palm time" about="How long the open palm has to be shown."><Slider label="Palm time" value={a.engageMs} min={200} max={1500} step={50} format={(v) => `${(v / 1000).toFixed(2)} s`} onChange={(v) => set('air.engageMs', v)} /></Setting>}
       </section>
       <section>
         <h2>Gestures</h2>
         {GESTURES.map((g) => <Setting key={g} name={GESTURE_NAMES[g][0]} about={a.unsure.includes(g) ? 'Off, because it is not reliable enough yet. Teach my movements measures it with your hand.' : GESTURE_NAMES[g][1]}>{a.unsure.includes(g) && <button className="link" onClick={() => set('air.unsure', a.unsure.filter((x) => x !== g))}>Use anyway</button>}<Select label={GESTURE_NAMES[g][0]} width={150} value={a.mapping[g]} options={ALLOWED_ACTIONS[g].map((x) => [x, ACTION_NAMES[x]])} onChange={(v) => set(`air.mapping.${g}`, v)} /></Setting>)}
+      </section>
+      <section>
+        <h2>Signs</h2>
+        <p className="dim">Each can do anything you choose. They are off until then.</p>
+        <SignActions names={SIGN_NAMES} chosen={a.signs} path="air.signs" />
       </section>
       <Own />
       <section>

@@ -99,7 +99,7 @@ Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone res
 
 ## Version 6
 
-Follows `PROMPT-v6.md`. Milestones 1 and 2 are built. **Milestone 3 waits until the user has tried the speed with their own hand.** All numbers here come from a composed test video as the camera (a still portrait, a phone, a cut-out hand that moves and swipes), not from the user.
+Follows `PROMPT-v6.md`. The user asked for milestones 3 to 9 in one go, so nothing waits for a trial in between. **No number here comes from the user.** The camera is a composed test video (a still portrait, a phone, a cut-out hand that moves and swipes), or the data of other people is named.
 
 ### Milestone 1, screenshots
 
@@ -156,6 +156,31 @@ Runs differ. Straight after a build the graphics chip was up to twice as slow; t
 - The first start of the neural processor took up to 12 s for the line of sight. Until then the old way stands in.
 - WebNN is experimental in Chromium. An update of Electron can break it; `chip.ts` then falls back to the graphics chip.
 
+### Milestone 3, hands
+
+| Goal | State |
+| --- | --- |
+| At most 1 loss per minute in 3 minutes of normal use | **Not known.** Every loss is now logged with its reason, `npm run learn` counts them |
+| Swipes 95 % in the user's second round | **Not known**, needs the Movements training. Other people: see below |
+| Less than 1 wrong gesture in 10 minutes | **Not known** for the user |
+
+- **Why a hand is lost.** Logged: speed, brightness, size, place, score, reason. The user's journal so far has no losses in it, because older versions did not write them. On the test video the reasons were a fast hand (gaps of 220 ms, just above what is bridged) and a tiny one at the edge of what counts.
+- **A gap up to 200 ms is bridged.** The hand goes on where it was heading, marked as guessed and drawn faintly. The cursor glides on, everything else waits. A held button is still let go after 200 ms.
+- **Tried and dropped:** looking for a quick hand where it should be by now. In place of the last position: 9 and 5 gaps above 200 ms instead of 2 and 3 in 12 s. As a second try after the last position: 0 and 4 instead of 3 and 1. No gain to be seen.
+- **60 pictures per second:** asked for, but this camera offers only 30 in every format. So there was nothing to compare. **Short exposure** is a switch, off at first: whether this camera allows it shows only when it is open, and the blur was not compared.
+- **Too dark:** the test video made darker step by step. Finer joints were surely seen in 39 % of the pictures at brightness 0.2, 20 % at 0.1, none at 0.06, and at 0.01 no hand was found at all. The pill says so below 0.12, after 3 s, at most every 10 minutes. The user's own light today was 0.49 to 0.72, so darkness is not the usual problem.
+- **Swipes at the new speed**, 208 swipes of other people (IPN Hand), no network or limit changed:
+
+| Pictures per second | Left | Right | Up | Down | Wrong per minute |
+| --- | --- | --- | --- | --- | --- |
+| 10, about the speed before milestone 2 | 46 of 52 | 44 | 42 | 43 | 0.5 |
+| 15 | 48 | 46 | 44 | 43 | 0.7 |
+| 30, now | 46 | 48 | 46 | 42 | 0.7 |
+
+- **Signs** on people of HaGRID that were not trained on: thumb up 94 %, thumb down 97 %, victory 94 %, other signs taken for one of them 2 in 10,000 single pictures. Held signs that fired in 76 minutes of other people pointing and swiping: one thumb up. Off until an action is chosen.
+- **Surface of the hand** in the live view: calculated from the joints, no network.
+- Speed with the user's own Iris running beside it, before and after this milestone: hands 19.4 and 18.7 per second, face 13.0 and 12.1, sight 8.0 and 7.4, things 2.0 and 2.1. A second Iris takes a third of the graphics chip, so these cannot be compared with the table of milestone 2.
+
 ### Needs Piyush
 
 1. Restart Iris, open the live view and move a hand quickly and slowly. Is it quick enough?
@@ -164,7 +189,7 @@ Runs differ. Straight after a build the graphics chip was up to twice as slow; t
 
 ### Next
 
-Milestone 3 of `PROMPT-v6.md`. The hand engine still counts from the moment a result arrives, not from the time of its picture.
+The hand engine still counts from the moment a result arrives, not from the time of its picture.
 
 ## Version 5
 

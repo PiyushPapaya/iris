@@ -8,3 +8,4 @@ resources/ort/
 resources/runtime/
 resources/wasm/
 shots/
+out-check/

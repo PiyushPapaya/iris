@@ -2,6 +2,7 @@ import { FilesetResolver, GestureRecognizer, ObjectDetector, type ObjectDetector
 import { FACE_POINTS, RECOGNIZED, SHAPES, type RecFrame } from '../../shared/recording'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import { THINGS, type ThingKind } from '../../shared/signals'
+import { Keep } from '../../engine/keep'
 import { ThingTracker } from '../../engine/things'
 import { gazeOf, lipsOf, rayOf } from './features'
 import { Calm, CLEAR, same, type Joint } from './fine'
@@ -13,7 +14,7 @@ import { drawPicture, ran, setView, take, trace, type Box } from './view'
 
 /** Owns the camera. Frames are looked at and dropped here; only numbers leave this window. */
 const RES = 'iris://app/res'
-let rates: VisionRates = { camera: false, face: 0, hands: 0, phone: 0, look: 0, deviceId: '', record: false, extra: '' }
+let rates: VisionRates = { camera: false, face: 0, hands: 0, phone: 0, look: 0, deviceId: '', crisp: false, record: false, extra: '' }
 let stream: MediaStream | null = null
 let opened = ''
 let epoch = 0
@@ -90,17 +91,31 @@ async function open(): Promise<void> {
   const mine = epoch
   opened = rates.deviceId || 'default'
   try {
-    const s = await navigator.mediaDevices.getUserMedia({ video: { ...(rates.deviceId ? { deviceId: { ideal: rates.deviceId } } : {}), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } })
+    const s = await navigator.mediaDevices.getUserMedia({ video: { ...(rates.deviceId ? { deviceId: { ideal: rates.deviceId } } : {}), width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 60 } } })
     if (mine !== epoch) return s.getTracks().forEach((t) => t.stop())
     stream = s
     const track = s.getVideoTracks()[0]!
     track.onended = () => mine === epoch && again('missing')
+    await expose(track)
+    if (mine !== epoch) return
     void read(track, mine)
   } catch (e) {
     if (mine !== epoch) return
     const name = e instanceof DOMException ? e.name : ''
     again(name === 'NotAllowedError' ? 'denied' : name === 'NotFoundError' ? 'missing' : 'busy')
   }
+}
+
+/** Counted in tenths of a millisecond: 10 ms, one beat of the lamps, so the picture does not flicker. */
+const SHORT = 100
+/** A short exposure blurs less and takes light away. Cameras keep this setting, so it is always put back to automatic otherwise. */
+async function expose(track: MediaStreamTrack): Promise<void> {
+  const can = track.getCapabilities() as { exposureMode?: string[]; exposureTime?: { min: number; max: number } }
+  if (!can.exposureMode?.includes('continuous')) return
+  const t = can.exposureTime
+  const short = rates.crisp && t && can.exposureMode.includes('manual')
+  const want = short ? { exposureMode: 'manual', exposureTime: Math.max(t.min, Math.min(t.max, SHORT)) } : { exposureMode: 'continuous' }
+  await track.applyConstraints({ advanced: [want as MediaTrackConstraintSet] }).catch((e: unknown) => console.error('exposure', String(e)))
 }
 
 /** Another app may hold the camera, or it was unplugged. Keep trying quietly. */
@@ -245,6 +260,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   const tracker = new ThingTracker<Kind>()
   let turn = 0
   const calm = new Calm()
+  const keep = new Keep()
+  let wide = 16 / 9
   let fineMs = 0
   let sightMs = 0
   let spotMs = 0
@@ -264,6 +281,8 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     times = times.filter((t) => t >= now - 1000)
     const out: VisionFrame = { t: p.at, latency: now - p.t0, fps: times.length, light: lum.mean, ...found }
     void window.iris.call('vision.frame', out)
+    // Checks ask for this list, like irisTrace.
+    ;(globalThis as { irisFrames?: VisionFrame[] }).irisFrames?.push(out)
     if (rates.record) void window.iris.call('vision.record', { ...out, ...raw, t: Date.now(), at: p.at, ms })
   }
   const failed = (e: unknown) => console.error('frame failed', e)
@@ -287,8 +306,9 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     handsAt = p.t0
     if (found.length > 0) handSeen = p.t0
     ran('hands', ms, p.t0)
-    take({ hands: found })
-    send(p, { hands: found, ...(user && p.t0 - user.t < USER_MS ? { user: { x: user.x, y: user.y, size: user.size } } : {}) }, raw, { hands: ms })
+    const all = keep.add(found, p.t0, wide)
+    take({ hands: all })
+    send(p, { hands: all, ...(user && p.t0 - user.t < USER_MS ? { user: { x: user.x, y: user.y, size: user.size } } : {}) }, raw, { hands: ms })
   }
   type Spots = (readonly [x: number, y: number])[]
   const pixels = ({ points }: Hand, { displayWidth: W, displayHeight: H }: VideoFrame): Spots => points.map(([u, v]) => [W - u! * H, v! * H])
@@ -446,6 +466,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         }
         report(flatSince !== null && t0 - flatSince > 1500 ? 'covered' : 'on', detail)
       }
+      wide = frame.displayWidth / frame.displayHeight
       const f = face.want(rates.face > 0)
       const h = hands.want(rates.hands > 0)
       const exact = fine.want(rates.hands > 0 && fineMs < FINE_MS)
@@ -468,6 +489,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       if (!h) {
         lastHands = known = []
         lost = true
+        keep.reset()
       }
       if (h && !finding && (lost ? due('hands', t0 - handSeen > SEARCH_AFTER_MS ? Math.min(SEARCH, rates.hands) : rates.hands) : t0 - last.find >= FIND_MS)) {
         last.find = t0
@@ -553,7 +575,10 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
 }
 
 window.iris.on('vision.rates', (r: VisionRates) => {
+  const crisp = r.crisp !== rates.crisp
   rates = r
+  const track = stream?.getVideoTracks()[0]
+  if (crisp && track) void expose(track)
   if (!r.camera) {
     if (stream || opened) close()
     face.want(false)

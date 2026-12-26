@@ -52,7 +52,7 @@ export class VisionController {
     return {
       camera, face: n.face * k,
       // A slow hand rate is what makes gestures fail, so the battery does not touch it.
-      hands: n.hands, phone: n.phone * k, look: (n.look ?? 0) * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? ''
+      hands: n.hands, phone: n.phone * k, look: (n.look ?? 0) * k, deviceId: settings.devices.cameraId, crisp: settings.devices.shortExposure, record: n.record !== undefined, extra: n.record ?? ''
     }
   }
 

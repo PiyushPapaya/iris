@@ -50,6 +50,13 @@ const parts = {
     const zoom = await play('zoom', 3000)
     ok('two hands zoom', has(zoom, 'zoom'), zoom)
     await wait(2300)
+    const thumbs = async () => { const n = (await t.log()).log.length; await t.sim({ hand: 'thumbUp', handX: 0.8, handY: 0.6 }); await wait(1500); await t.sim({ hand: 'none' }); return (await t.log()).log.slice(n) }
+    ok('a thumb up does nothing until it has an action', (await thumbs()).every((l) => l.startsWith('move')))
+    await t.set('air.signs.thumbUp', { type: 'hotkey', keys: 'ctrl+shift+t' })
+    await wait(1200)
+    const thumb = await thumbs()
+    ok('and then does it once', thumb.filter((l) => l.includes('ctrl+shift+t')).length === 1, thumb)
+    await wait(2300)
     await t.run('drag')
     await wait(1500)
     await t.call('pause.toggle')

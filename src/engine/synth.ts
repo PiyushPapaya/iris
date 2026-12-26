@@ -4,7 +4,7 @@ import raw from './hands.json' with { type: 'json' }
 /** Synthetic landmarks for the simulator and the tests. They go through the same engines as real ones. */
 
 export interface HandPose {
-  pose: 'palm' | 'point' | 'fist' | 'two'
+  pose: 'palm' | 'point' | 'fist' | 'two' | 'thumbUp' | 'thumbDown' | 'victory'
   pinch?: 'index' | 'middle' | 'pinky'
   /** Thumb to finger distance in hand sizes while pinching. */
   gap?: number

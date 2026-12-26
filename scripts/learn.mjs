@@ -73,6 +73,15 @@ for (const [id, n] of count(air.map((r) => r.id))) {
   console.log(`${id.padEnd(12)} ${String(n).padStart(4)}  undone ${undone} (${pct(undone, n)})`)
 }
 
+const lost = rows.filter((r) => r.k === 'lost')
+title('Hands that were lost although they were there')
+if (lost.length === 0) console.log('none')
+for (const [why, n] of count(lost.map((r) => r.why))) {
+  const mine = lost.filter((r) => r.why === why)
+  const mid = (k) => mine.map((r) => r[k]).sort((a, b) => a - b)[mine.length >> 1].toFixed(2)
+  console.log(`${why.padEnd(8)} ${String(n).padStart(4)}  middle: ${mid('ms').split('.')[0]} ms, ${mid('speed')} hands per second, light ${mid('light')}, size ${mid('size')}`)
+}
+
 const hands = json('hands.json', [])
 const runs = []
 for (const h of hands) (runs.at(-1)?.sign === h.sign ? runs.at(-1).rows : runs[runs.push({ sign: h.sign, rows: [] }) - 1].rows).push(h)

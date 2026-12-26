@@ -50,8 +50,9 @@ export const visionFrame = z.object({
   sight: z.object({ at: num, face: seenFace }).optional(),
   /** Comes with the hands: where the face of the user was last, so the hands of other people can be left out. */
   user: z.object({ x: num, y: num, size: num }).optional(),
-  /** `sure` is how clearly the joints were seen. It is missing when only MediaPipe looked at this hand. */
-  hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+  /** `sure` is how clearly the joints were seen. It is missing when only MediaPipe looked at this hand. `guessed` hands were not
+   * seen in this picture at all: they go on for a moment where they were heading, and nothing may click with them. */
+  hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), guessed: z.boolean().optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
   /** `inHand` is missing when no hand was looked for. */
   phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional(),
   /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
@@ -72,6 +73,8 @@ export interface VisionRates {
   /** How often the slower network reads the line of sight. */
   look: number
   deviceId: string
+  /** Asks the camera for a short exposure, if it can. */
+  crisp: boolean
   /** Sends the full numbers for a recording, and runs the comparison models named in `extra`. */
   record: boolean
   extra: '' | 'phone' | 'gesture'

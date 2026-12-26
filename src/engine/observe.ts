@@ -1,8 +1,8 @@
-import { GESTURE_NAMES } from '../shared/labels'
+import { GESTURE_NAMES, SIGN_NAMES } from '../shared/labels'
 import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
-import { handShape, ownHands, PINCH_RELEASE, PINCH_START, type AirEvent, type HandShape } from './hand'
-import { limits, type Pose, type Swipe } from './nets'
+import { handShape, handSize, ownHands, PINCH_RELEASE, PINCH_START, type AirEvent, type HandShape } from './hand'
+import { limits, SIGN_LIMIT, signOf, type Pose, type Swipe } from './nets'
 
 /** Says in words what the hand engine saw and how sure it was. It only watches. */
 const SIGNS: Record<keyof Pose, string> = { palm: 'Open hand', two: 'Two fingers', point: 'Pointing', fist: 'Fist', index: 'Thumb and index finger', middle: 'Thumb and middle finger', pinky: 'Thumb and little finger' }
@@ -39,6 +39,7 @@ export class Observer {
     for (const e of all) {
       if (e.type === 'engage') this.log(now, 'Hand recognized, control on')
       else if (e.type === 'disengage') this.log(now, 'Hand control off')
+      else if (e.type === 'own' && e.id in SIGN_NAMES) this.log(now, SIGN_NAMES[e.id as keyof typeof SIGN_NAMES][0])
       else if (e.type === 'gesture') this.log(now, e.id === 'scroll' ? 'Scroll started' : GESTURE_NAMES[e.id][0])
       if (e.type === 'gesture') {
         this.dip = 1
@@ -65,6 +66,8 @@ export class Observer {
     const s = handShape(hand)
     const score = Math.max(0, ...f.hands.map((h) => h.score))
     this.shape(s, now, air, score)
+    const sign = signOf(hand, handSize(hand))
+    if (sign.score > SIGN_LIMIT) this.gesture = { ...this.gesture, name: SIGN_NAMES[sign.id][0] }
   }
 
   private shape(s: HandShape, now: number, air: AirView, score: number): void {

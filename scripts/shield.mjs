@@ -118,7 +118,7 @@ try {
     const from = Date.now()
     for (let i = 0; i < 20; i++) await shield.without(() => captureScreens(i % 2 ? 1024 : 320))
     return { ms: (Date.now() - from) / 20, plain: globalThis.seen[0], guarded: globalThis.seen.slice(1) }
-  }, [bundle, resolve('out/main/index.js')])
+  }, [bundle, resolve(process.env.IRIS_OUT ?? 'out', 'main/index.js')])
   ok('switch off: a capture without the protection sees them', Object.keys(COLOURS).every((k) => shots.plain[k] > 0), shots.plain)
   ok(`switch off: Guard's capture sees none of them, 20 times, ${Math.round(shots.ms)} ms each`, shots.guarded.length === 20 && shots.guarded.every(none), shots.guarded.find((x) => !none(x)) ?? shots.guarded[1])
   if (process.argv.includes('--guard')) {

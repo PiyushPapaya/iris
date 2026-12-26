@@ -1,6 +1,7 @@
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { THING_NAMES } from '../../shared/labels'
 import type { Thing, VisionFrame } from '../../shared/signals'
+import { drawHand } from './skin'
 
 /**
  * The live view is drawn in the window that owns the camera. A picture goes from the camera to the
@@ -52,7 +53,6 @@ const EYES = [[33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]]
 const LIPS = [61, 39, 0, 269, 291, 405, 17, 181]
 /** The iris centre and four points on its edge. */
 const IRIS = [468, 473]
-const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
 
 /** Models run at different rates, so the last result of each stays until the next one. `aim` is the line of sight, right and down, 0 into the camera. */
 const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [] }
@@ -132,14 +132,8 @@ export function drawPicture(frame: VideoFrame | null): void {
       path([[x, y], [x + seen.aim[0]! * 160 * u, y + seen.aim[1]! * 160 * u]], false)
     }
   } else if (!frame && seen.plain) path(circle(seen.plain.x * H, seen.plain.y * H, (seen.plain.size * H) * 0.4, (seen.plain.size * H) / 2), true)
-  for (const h of seen.hands) {
-    const at = (i: number): [number, number] => [h.points[i]![0] * H, h.points[i]![1] * H]
-    // A hand that is seen badly is drawn faintly. Iris learns nothing from it.
-    g.globalAlpha = h.sure === undefined ? 1 : Math.min(1, 0.3 + h.sure)
-    for (const b of BONES) path(b.map(at), false)
-    for (let i = 0; i < 21; i++) dot(...at(i), 2.5)
-    g.globalAlpha = 1
-  }
+  // A hand that is seen badly or only guessed is drawn faintly. Iris learns nothing from it.
+  for (const h of seen.hands) drawHand(g, h.points, H, h.guessed ? 0 : h.sure === undefined ? 1 : 0.3 + h.sure)
   const p = seen.phones[0]
   const named: [string, number, number[]][] = [...seen.things.map((x): [string, number, number[]] => [THING_NAMES[x.kind], x.score, x.box]), ...(p && p[4] >= 0.35 ? [['Phone', p[4], p] as [string, number, number[]]] : [])]
   for (const [name, score, box] of named) {

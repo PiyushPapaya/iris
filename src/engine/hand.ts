@@ -1,7 +1,7 @@
-import type { GestureAction, GestureId } from '../shared/settings'
+import type { GestureAction, GestureId, HandSign } from '../shared/settings'
 import type { HandPoints, Point, VisionFrame } from '../shared/signals'
 import { MotionDetector } from './motion'
-import { limits, poseOf, SwipeDetector, SWIPES, type Pose, type Swipe } from './nets'
+import { limits, poseOf, SIGN_LIMIT, signOf, SwipeDetector, SWIPES, type Pose, type Swipe } from './nets'
 import { OneEuro } from './oneEuro'
 import { Pace } from './pace'
 
@@ -25,6 +25,9 @@ const CALM = 2.5
 const FIST_MS = 180
 const FIST_KEEP = 0.4
 const FIST_GAP_MS = 150
+/** A thumb or a victory sign has to be held this long, and be gone this long before it counts again. */
+const SIGN_MS = 400
+const SIGN_REST_MS = 500
 
 export type Button = 'left' | 'right' | 'middle'
 export type AirEvent =
@@ -40,7 +43,7 @@ export type AirEvent =
   | { type: 'wheelMove'; index: number | null }
   | { type: 'wheelRun'; index: number | null }
   | { type: 'gesture'; id: GestureId }
-  /** A gesture that the user recorded. */
+  /** A gesture that the user recorded, or a sign that was connected to an action. */
   | { type: 'own'; id: string }
 
 export interface AirConfig {
@@ -50,6 +53,8 @@ export interface AirConfig {
   /** Wait for an open palm before anything reacts. */
   palmFirst: boolean
   mapping: Record<GestureId, GestureAction>
+  /** Only signs with an action are looked for. */
+  signs?: Record<HandSign, unknown>
 }
 
 type Finger = 'index' | 'middle' | 'pinky'
@@ -102,7 +107,7 @@ export const pinchStrength = (ratio: number) => Math.min(1, Math.max(0, (0.7 - r
 
 /** Keeps only hands that belong to the calibrated person: near their face, relative to its size. */
 export function ownHands(frame: VisionFrame): HandPoints[] {
-  const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5).map((h) => h.points)
+  const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5 && !h.guessed).map((h) => h.points)
   const f = frame.face ?? frame.user
   if (!f) return hands
   return hands.filter((h) => {
@@ -150,6 +155,10 @@ export class AirEngine {
   /** The last time this hand was clearly no fist. */
   private openAt = -1e9
   private tickAt = 0
+  /** The sign that is held right now. */
+  private sign: { id: HandSign; since: number; seen: number; done: boolean } | null = null
+  /** The last picture moved the cursor, so a short gap may go on with it. */
+  private steering = false
 
   constructor(private cfg: AirConfig) {}
 
@@ -189,6 +198,8 @@ export class AirEngine {
   private clearMotion(): void {
     this.last = null
     this.fist = null
+    this.sign = null
+    this.steering = false
     this.openAt = -1e9
     this.swipes.reset()
     this.motions.reset()
@@ -236,20 +247,23 @@ export class AirEngine {
       const swipe = this.swipes.add(null, handSize, now)
       this.palmSince = null
       this.state = { ...this.state, engageProgress: 0 }
+      this.glide(frame, now, out)
       if (swipe && !this.active && (this.state.engaged || !this.cfg.palmFirst)) this.swiped(swipe, out)
       return [...out, ...this.tick(now)]
     }
+    this.steering = false
     if (!this.last || now - this.last.t > 250) this.shownAt = now
     const shape = handShape(main)
     for (const f of FINGERS) if (shape.pinch[f] > PINCH_APPROACH) this.apart[f] = now
     const motion = this.motions.add(main, shape.size, now)
     const taught = SWIPES.find((s) => s === motion)
     const swipe = this.swipes.add(main, handSize, now) ?? (taught ? this.swipes.take(taught, now) : null)
+    const sign = this.watchSign(main, shape.size, now)
 
     if (!this.state.engaged) {
       this.track(shape, now)
       if (this.cfg.palmFirst) this.tryEngage(shape.palmOpen, this.cfg.engageMs, now, out)
-      else this.tryEngage(shape.raised && Math.max(shape.pose.palm, shape.pose.two, shape.pose.point) > limits().sign, READY_MS, now, out, swipe !== null || motion !== null || (shape.raised && this.closing(shape, now) !== null))
+      else this.tryEngage(shape.raised && Math.max(shape.pose.palm, shape.pose.two, shape.pose.point) > limits().sign, READY_MS, now, out, sign?.done === true || swipe !== null || motion !== null || (shape.raised && this.closing(shape, now) !== null))
       if (!this.state.engaged || this.cfg.palmFirst) return out
     }
 
@@ -273,6 +287,14 @@ export class AirEngine {
       this.scrolling = false
       this.scrollVel = 0
       out.push({ type: 'own', id: motion })
+      return out
+    }
+    if (sign && !this.active) {
+      // Two fingers also scroll and a thumb closes the rest of the hand, so nothing else may start meanwhile.
+      this.fist = null
+      this.scrolling = false
+      this.scrollVel = 0
+      if (sign.now && !this.suppressScroll) out.push({ type: 'own', id: sign.id })
       return out
     }
     if (this.active) {
@@ -314,8 +336,40 @@ export class AirEngine {
 
     const e = shape.extended
     // A closing pinch holds the cursor still, so clicks do not slip.
-    if (e.index && !(e.middle && e.ring) && gap > PINCH_APPROACH * 0.9) this.move(dx, dy, speed.v, out)
+    if (e.index && !(e.middle && e.ring) && gap > PINCH_APPROACH * 0.9) {
+      this.steering = true
+      this.move(dx, dy, speed.v, out)
+    }
     return out
+  }
+
+  /** A hand that was not seen for a moment: the cursor goes on, everything else waits. */
+  private glide(frame: VisionFrame, now: number, out: AirEvent[]): void {
+    const guess = frame.hands?.find((h) => h.guessed)
+    if (!guess || !this.steering || !this.state.engaged || this.active || this.zoom) return
+    const { dx, dy, speed } = this.track(handShape(guess.points), now)
+    this.move(dx, dy, speed.v, out)
+  }
+
+  /** `now` in the one picture in which the sign has been held long enough. */
+  private watchSign(p: HandPoints, size: number, now: number): { id: HandSign; done: boolean; now: boolean } | null {
+    const { signs } = this.cfg
+    if (!signs || Object.values(signs).every((x) => x === null)) return null
+    const s = signOf(p, size)
+    const seen = signs[s.id] !== null && s.score > SIGN_LIMIT
+    const l = this.sign
+    if (!seen || (l && l.id !== s.id)) {
+      if (l && now - l.seen > this.pace.limit(l.done ? SIGN_REST_MS : AGAIN_MS)) this.sign = null
+      if (!seen || this.sign) return null
+    }
+    this.sign ??= { id: s.id, since: now, seen: now, done: false }
+    const held = this.sign
+    held.seen = now
+    // A hand on its way to somewhere else passes many signs.
+    if (this.speed > CALM && !held.done) held.since = now
+    const fires = !held.done && now - held.since >= SIGN_MS
+    held.done ||= fires
+    return { id: s.id, done: held.done, now: fires }
   }
 
   private swiped(id: Swipe, out: AirEvent[]): void {

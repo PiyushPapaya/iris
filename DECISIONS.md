@@ -142,3 +142,11 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Not done, because it would not help: reading fewer pixels back and cutting on the graphics chip (0.1 to 0.5 ms), a rate for the line of sight that follows the load (it has a chip of its own now).
 - The line of sight is used only if every display and device was set up with it. Scores of the two ways cannot be compared.
 - Points of the finer network tremble where a joint is hidden. Such a joint follows slower, the less surely it was seen.
+
+## Signs, gaps and light
+
+- Thumb up, thumb down and victory have a small network of their own beside the one for the other signs. Training that one again would change limits that were measured. It is asked only for signs that have an action.
+- A sign has to be held for 0.4 s with a calm hand and counts once. Meanwhile nothing else starts, because two fingers also scroll.
+- A guessed hand moves the cursor and does nothing else. All of Iris sees it as "no hand", so nothing can click with it by accident.
+- Short exposure is off at first: it makes the picture darker, and cameras remember it. Iris puts the camera back to automatic whenever it opens it without this switch.
+- The surface of the hand is drawn from the 21 joints with fixed thicknesses. It is for the eye only and nothing decides by it.
