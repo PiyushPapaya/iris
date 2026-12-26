@@ -257,16 +257,16 @@ export class GuardEngine {
     const tablet = this.s!.places.includes('tablet')
     const habit = f.habit ?? null
     // Eating, drinking and reading a book bend the head as well.
-    const held = f.held ?? null
+    // A tablet that is not part of this session is no work.
+    const held = f.held === 'tablet' && !tablet ? null : (f.held ?? null)
     const lap = habit !== null && habit >= HABIT_PHONE
     const busy = held !== null && !lap
-    // A tablet that is not part of this session is no work.
     if (f.eyes === 'tablet' && !tablet) f = { ...f, eyes: 'none' }
     const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit, held }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
     if (score < MAYBE_PHONE && f.eyes !== 'tablet' && f.headDown !== true) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),
-      face: h.face.update(f.camera === 'ok' && f.face === false && f.headDown !== true, now),
+      face: h.face.update(f.camera === 'ok' && f.face === false && f.headDown !== true && f.eyes !== 'tablet' && f.eyes !== 'paper', now),
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
       phone: h.phone.update(score >= SURE_PHONE || this.admitted, now),
       // Writing on paper bends the head as well. A tablet of this session is known by its calibration.

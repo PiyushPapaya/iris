@@ -61,6 +61,7 @@ export function Gaze(_: PageProps) {
       <section>
         <h2>Your desk</h2>
         <Places />
+        {s.gaze.outdated && <p>Iris now reads your line of sight, which stays right when you move or turn your head. Set up every display and device above once more to use it.</p>}
         {s.gaze.calibrated && <Setting name="Touch-up" about={s.gaze.touchUp ? 'Your last clicks were further off than usual. Five dots per display fix that.' : 'Five dots per display, for when it feels a little off.'}><button className={s.gaze.touchUp ? 'btn main' : 'btn'} disabled={s.camera !== 'on'} onClick={() => void call('gaze.calibrate', { kind: 'touchup', surfaces: [] })}>Start</button></Setting>}
       </section>
       <section>

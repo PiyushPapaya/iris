@@ -6,6 +6,11 @@ import type { Point, Rect } from '../shared/signals'
  * points to, and the angles times the distance to the screen.
  */
 export const GAZE_FEATURES = 28
+/** Behind them, on pictures that the network for the line of sight looked at, the six numbers of `rayOf` in renderer/vision/features.ts. */
+export const RAY_FEATURES = 6
+export const hasRay = (f: number[]) => f.length === GAZE_FEATURES + RAY_FEATURES
+const rayIn = (f: number[]) => f.slice(GAZE_FEATURES)
+export const plain = (f: number[]) => (hasRay(f) ? f.slice(0, GAZE_FEATURES) : f)
 
 export type SurfaceKind = 'display' | 'tablet' | 'paper' | 'phone'
 export interface GazeSample { f: number[]; target: Point }
@@ -68,7 +73,7 @@ const LENGTH = 7
 const NOISE = 12
 
 /** Gaussian process regression: a straight fit plus a smooth correction near the calibrated places. */
-class Fit {
+class Fit implements Guess {
   private readonly mu: number[]
   private readonly sd: number[]
   private readonly x: number[][]
@@ -113,60 +118,164 @@ class Fit {
   }
 }
 
-const cm = (s: Surface, p: Point) => [(p.x - s.rect.x) / s.pxPerCm, (p.y - s.rect.y) / s.pxPerCm]
-const fitOf = (s: Surface) => {
-  const all = [...s.samples, ...s.clicks]
-  return new Fit(all.map((a) => a.f), all.map((a) => cm(s, a.target)))
+/** A fit from numbers to numbers. */
+interface Guess { at(row: number[]): number[]; far(row: number[]): number }
+
+/**
+ * The same kind of fit on the line of sight. Its numbers are centimetres already, so nothing is scaled: a head that moves
+ * further than it did in the calibration stays right. Pictures of 15 people who looked at known points of their laptop:
+ * 1.8 to 2.0 cm off instead of 3.9 to 4.4, the right third of the screen in 82 to 89 % instead of 65 to 71 %.
+ */
+class RayFit implements Guess {
+  private readonly mu: number[]
+  private readonly x: number[][]
+  private readonly base: number[]
+  private readonly w: number[][]
+  constructor(rows: number[][], y: number[][], private readonly linear = 0.05, private readonly curved = 8, private readonly length = 12, noise = 1) {
+    this.mu = rows[0]!.map((_, i) => rows.reduce((s, r) => s + r[i]!, 0) / rows.length)
+    this.x = rows.map((r) => this.move(r))
+    this.base = y[0]!.map((_, i) => y.reduce((s, r) => s + r[i]!, 0) / y.length)
+    this.w = solve(this.x.map((a, i) => this.x.map((b, j) => this.kernel(a, b) + (i === j ? noise : 0))), y.map((r) => r.map((v, i) => v - this.base[i]!)))
+  }
+  private move(r: number[]): number[] {
+    return r.map((v, i) => v - this.mu[i]!)
+  }
+  private kernel(a: number[], b: number[]): number {
+    let dot = 0
+    let d = 0
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i]! * b[i]!
+      d += (a[i]! - b[i]!) ** 2
+    }
+    return this.linear * dot + this.curved * Math.exp(-d / (2 * this.length * this.length))
+  }
+  at(row: number[]): number[] {
+    const r = this.move(row)
+    const out = [...this.base]
+    this.x.forEach((x, i) => {
+      const k = this.kernel(r, x)
+      this.w[i]!.forEach((w, c) => (out[c]! += k * w))
+    })
+    return out
+  }
+  /** In units of `STRANGE_CM` between the line of sight and the nearest calibrated one. */
+  far(row: number[]): number {
+    const r = this.move(row)
+    return Math.min(...this.x.map((x) => Math.hypot(x[0]! - r[0]!, x[1]! - r[1]!))) / STRANGE_CM * TOO_FAR
+  }
 }
-const pointOn = (s: Surface, fit: Fit, f: number[]): Point => {
-  const [x, y] = fit.at(f) as [number, number]
+/** A line of sight this far from every calibrated one looks at something else. */
+const STRANGE_CM = 25
+const TOO_FAR = 2
+
+const cm = (s: Surface, p: Point) => [(p.x - s.rect.x) / s.pxPerCm, (p.y - s.rect.y) / s.pxPerCm]
+const rowsOf = (s: Surface, rays: boolean) => [...s.samples, ...s.clicks].filter((a) => !rays || hasRay(a.f))
+const cut = (f: number[], rays: boolean) => (rays ? rayIn(f) : plain(f))
+const fitOf = (s: Surface, rays: boolean): Guess => {
+  const all = rowsOf(s, rays)
+  const [x, y] = [all.map((a) => cut(a.f, rays)), all.map((a) => cm(s, a.target))]
+  return rays ? new RayFit(x, y) : new Fit(x, y)
+}
+/** One surface that was set up without the line of sight is enough to do without it everywhere: the two cannot be compared. */
+export const raysIn = (surfaces: Surface[]) => surfaces.length > 0 && surfaces.every((s) => s.samples.length > 0 && s.samples.every((a) => hasRay(a.f)))
+const pointOn = (s: Surface, fit: Guess, f: number[], rays: boolean): Point => {
+  const [x, y] = fit.at(cut(f, rays)) as [number, number]
   return { x: s.rect.x + x * s.pxPerCm, y: s.rect.y + y * s.pxPerCm }
 }
 /** How far beyond an edge a look still counts as being on the surface. */
 const EDGE_CM = 5
-const TOO_FAR = 2
+/** Clicks kept per display. */
+const CLICKS = 100
+/** More pictures than one dot gives: the person moved while looking at it. */
+const MOVED = 60
 
 export class GazeModel {
-  private fits = new Map<string, Fit>()
-  private which: Fit | null = null
-  private near!: Fit
+  private fits = new Map<string, Guess>()
+  private which: Guess | null = null
+  private near!: Guess
+  private fresh = 0
+  /** It was set up with the line of sight, so only pictures that have one say something. */
+  readonly rays: boolean
 
-  constructor(readonly profile: GazeProfile) {
-    for (const s of profile.surfaces) this.fits.set(s.id, fitOf(s))
-    const rows = profile.surfaces.flatMap((s, i) => s.samples.map((a) => ({ f: a.f, y: profile.surfaces.map((_, k) => (k === i ? 1 : 0)) })))
+  constructor(readonly profile: GazeProfile, rays = true) {
+    this.rays = rays && raysIn(profile.surfaces)
+    for (const s of profile.surfaces) this.fits.set(s.id, fitOf(s, this.rays))
+    this.choose()
+  }
+
+  /**
+   * Clicks count here as well: a calibration is one way of sitting, clicks are all the others. On the user's own clicks
+   * the second display was picked in 27 of 40 cases without them, and in 18 of 20 later ones with the first 20.
+   */
+  private choose(): void {
+    const { surfaces } = this.profile
+    const rows = surfaces.flatMap((s, i) => rowsOf(s, this.rays).map((a) => ({ f: cut(a.f, this.rays), y: surfaces.map((_, k) => (k === i ? 1 : 0)) })))
     // One surface or many: this one also knows how far a look is from everything that was calibrated.
-    this.near = new Fit(rows.map((r) => r.f), rows.map((r) => r.y), 0.05, 1, 0.15)
-    if (profile.surfaces.length > 1) this.which = this.near
+    const [x, y] = [rows.map((r) => r.f), rows.map((r) => r.y)]
+    this.near = this.rays ? new RayFit(x, y, 0.0005, 1, 12, 0.15) : new Fit(x, y, 0.05, 1, 0.15)
+    if (surfaces.length > 1) this.which = this.near
+  }
+
+  /**
+   * Clicks must earn their place: the older half has to make the newer half better, or at least not worse, than the
+   * calibration alone. Otherwise somebody else sat there, or the camera stood elsewhere, and it is dropped.
+   */
+  audit(): boolean {
+    let dropped = false
+    for (const s of this.profile.surfaces) {
+      const all = s.clicks.filter((c) => !this.rays || hasRay(c.f))
+      const half = all.length >> 1
+      if (half < 10) continue
+      const off = (clicks: GazeSample[]) => {
+        const t = { ...s, clicks }
+        const fit = fitOf(t, this.rays)
+        const errs = all.slice(half).map((c) => { const p = pointOn(s, fit, c.f, this.rays); return Math.hypot(p.x - c.target.x, p.y - c.target.y) }).sort((a, b) => a - b)
+        return errs[errs.length >> 1]!
+      }
+      if (off(all.slice(0, half)) <= off([]) * 1.1) continue
+      s.clicks = all.slice(half)
+      this.fits.set(s.id, fitOf(s, this.rays))
+      dropped = true
+    }
+    if (dropped) this.choose()
+    return dropped
   }
 
   /** Scores per surface, so they can be averaged over a few pictures before one is chosen. */
   scores(f: number[]): number[] {
-    return this.which ? this.which.at(f) : [1]
+    return this.which ? this.which.at(cut(f, this.rays)) : [1]
   }
 
   at(f: number[], scores = this.scores(f)): GazeResult {
     const best = scores.indexOf(Math.max(...scores))
     const surface = this.profile.surfaces[best]!
-    const point = pointOn(surface, this.fits.get(surface.id)!, f)
+    const point = pointOn(surface, this.fits.get(surface.id)!, f, this.rays)
     const second = Math.max(0, ...scores.filter((_, i) => i !== best))
     const sure = this.which ? Math.max(0, Math.min(1, 0.5 + (scores[best]! - second) / 2)) : 1
     const [x, y] = cm(surface, point) as [number, number]
     const off = Math.max(-x, -y, x - surface.rect.width / surface.pxPerCm, y - surface.rect.height / surface.pxPerCm)
-    return { surface: off > EDGE_CM || this.near.far(f) > TOO_FAR ? null : surface, point, sure }
+    return { surface: off > EDGE_CM || this.near.far(cut(f, this.rays)) > TOO_FAR ? null : surface, point, sure }
   }
 
   /** Learns from a real mouse click. Returns the error it saw, and null when the click does not look like it was being watched. */
-  learn(f: number[], target: Point): { errorCm: number; used: boolean } | null {
+  learn(f: number[], target: Point): { errorCm: number; used: boolean; want: string; got: string | null } | null {
     const s = this.profile.surfaces.find((x) => x.kind === 'display' && target.x >= x.rect.x && target.y >= x.rect.y && target.x < x.rect.x + x.rect.width && target.y < x.rect.y + x.rect.height)
-    if (!s) return null
-    const p = pointOn(s, this.fits.get(s.id)!, f)
+    if (!s || (this.rays && !hasRay(f))) return null
+    const p = pointOn(s, this.fits.get(s.id)!, f, this.rays)
     const errorCm = Math.hypot(p.x - target.x, p.y - target.y) / s.pxPerCm
     const used = errorCm <= Math.max(s.errorCm * 2.5, 4)
+    // Asked before it learns, so this is an honest measure.
+    const got = this.at(f).surface?.id ?? null
     if (used) {
-      s.clicks = [...s.clicks.slice(-39), { f, target }]
-      this.fits.set(s.id, fitOf(s))
+      s.clicks = [...s.clicks.slice(1 - CLICKS), { f, target }]
+      // Fitting again takes a moment, so a few clicks are learned together. A wrong display cannot wait.
+      if (++this.fresh >= 5 || got !== s.id) {
+        this.fresh = 0
+        this.fits.set(s.id, fitOf(s, this.rays))
+        this.choose()
+      }
     }
-    return { errorCm, used }
+    return { errorCm, used, want: s.id, got }
   }
 }
 
@@ -178,20 +287,23 @@ export function buildSurface(base: Pick<Surface, 'id' | 'kind' | 'name' | 'rect'
   const usable = spots.filter(seen)
   if (usable.length < spots.length * 0.7) throw new Error('Your eyes were not visible often enough. Check the light and try again.')
   const from = (list: Spot[]) => list.flatMap((d) => {
-    // Four robust means per spot keep the natural spread without the jitter of single pictures.
-    const q = Math.max(1, Math.floor(d.rows.length / 4))
-    return [0, 1, 2, 3].map((i) => d.rows.slice(i * q, (i + 1) * q)).filter((r) => r.length > 0).map((r) => ({ f: robustMean(r), target: d.target }))
+    // Four robust means per spot keep the natural spread without the jitter of single pictures. Moving gives one for every short moment.
+    const n = d.rows.length > MOVED ? Math.floor(d.rows.length / 12) : 4
+    const q = Math.max(1, Math.floor(d.rows.length / n))
+    return Array.from({ length: n }, (_, i) => i).map((i) => d.rows.slice(i * q, (i + 1) * q)).filter((r) => r.length > 0).map((r) => ({ f: robustMean(r), target: d.target }))
   })
   const s: Surface = { ...base, samples: from(usable), clicks: [], errorCm: 0 }
   const test = checks.filter(seen)
   if (checks.length > 0 && test.length < 2) throw new Error('The check dots were not seen. Please try again.')
-  const off = (fit: Fit, c: Spot) => {
-    const p = pointOn(s, fit, robustMean(c.rows))
+  const rays = raysIn([s])
+  const off = (fit: Guess, c: Spot) => {
+    const p = pointOn(s, fit, robustMean(c.rows), rays)
     return Math.hypot(p.x - c.target.x, p.y - c.target.y) / s.pxPerCm
   }
-  const whole = fitOf(s)
+  const whole = fitOf(s, rays)
   // Without check dots every spot is left out once and guessed from the others.
-  const errs = test.length > 0 ? test.map((c) => off(whole, c)) : usable.length < 3 ? [] : usable.map((c) => off(fitOf({ ...s, samples: from(usable.filter((u) => u !== c)) }), c))
+  const still = usable.filter((u) => u.rows.length <= MOVED)
+  const errs = test.length > 0 ? test.map((c) => off(whole, c)) : still.length < 3 ? [] : still.map((c) => off(fitOf({ ...s, samples: from(usable.filter((u) => u !== c)) }, rays), c))
   s.errorCm = errs.length ? errs.reduce((a, b) => a + b, 0) / errs.length : 0
   return s
 }
@@ -204,8 +316,9 @@ export class Steady {
     this.rows = []
     this.p = null
   }
-  add(raw: Point, pxPerCm: number): Point {
-    this.rows = [...this.rows.slice(-4), raw]
+  /** `few`: the pictures come slowly, but each one says more. */
+  add(raw: Point, pxPerCm: number, few = false): Point {
+    this.rows = [...this.rows.slice(few ? -2 : -4), raw]
     const mid = (k: 'x' | 'y') => {
       const c = this.rows.map((r) => r[k]).sort((a, b) => a - b)
       return c[Math.floor(c.length / 2)]!

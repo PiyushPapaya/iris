@@ -36,7 +36,7 @@ export class Store {
     this.write('sessions.json', [...this.sessions(), r])
   }
   /** Calibrations of older versions measured other things and cannot be converted. */
-  gaze = (): GazeProfile[] => this.read<GazeProfile[]>('gaze.json', []).filter((p) => Array.isArray(p.surfaces) && p.surfaces.every((s) => s.samples[0]?.f.length === GAZE_FEATURES))
+  gaze = (): GazeProfile[] => this.read<GazeProfile[]>('gaze.json', []).filter((p) => Array.isArray(p.surfaces) && p.surfaces.every((s) => (s.samples[0]?.f.length ?? 0) >= GAZE_FEATURES))
   saveGaze = (p: GazeProfile[]): void => this.write('gaze.json', p)
   lips = (): LipTemplate[] => this.read('lips.json', [])
   saveLips = (t: LipTemplate[]): void => this.write('lips.json', t)
@@ -60,6 +60,6 @@ export class Store {
   exportAll = (): string => JSON.stringify({ settings: this.settings(), sessions: this.sessions(), gaze: this.gaze(), lips: this.lips(), hands: this.hands(), motions: this.motions(), habits: this.habits(), trainings: this.trainings(), speechTests: this.speechTests(), thoughts: this.thoughts() }, null, 2)
   deleteAll(): void {
     for (const f of ['settings.json', 'sessions.json', 'gaze.json', 'lips.json', 'hands.json', 'motions.json', 'habits.json', 'habit-rounds.json', 'trainings.json', 'speech-tests.json', 'thoughts.json']) for (const s of ['', '.tmp', '.damaged']) rmSync(join(this.dir, f + s), { force: true })
-    rmSync(join(this.dir, 'recordings'), { recursive: true, force: true })
+    for (const d of ['recordings', 'journal']) rmSync(join(this.dir, d), { recursive: true, force: true })
   }
 }

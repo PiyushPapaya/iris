@@ -1,6 +1,60 @@
 # Progress
 
-State: 25 December 2026. Version 1 failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
+State: 26 December 2026. Version 1 failed with a real person in front of the camera. Version 2 follows `PROMPT-v2.md`.
+
+## Learning
+
+Every one or two days, `PROMPT-learn.md`: `npm run learn` reads the journal, the weakest points are changed and measured again.
+
+| Date | What | Before | After | Measured on |
+| --- | --- | --- | --- | --- |
+| 25 December | Right display, second display | 27 of 40 | 18 of 20 | The user's clicks, first 20 learned, last 20 tested |
+| 25 December | Right display, both | 80 % | 95 % | Newer half of the clicks, older half learned |
+| 25 December | Hand signs | 76 % | 82 % | The user's two rounds, one taught, the other measured, both ways |
+| 26 December | Eyes, head turned after a straight calibration | 11.1° off | 3.6° off | Columbia Gaze, 28 people, 2,940 pictures |
+| 26 December | Eyes, right third of a laptop screen, set up on another day | 65 % | 85 % | MPIIFaceGaze with Iris' own code. The network was probably trained with these people, so this is too good |
+| 26 December | Eyes, distance inside the right third | 4.2 cm | 2.1 cm | Same |
+| 26 December | Hand joints, mean error in hand sizes | 0.168 | 0.116 | FreiHAND, 715 hands |
+| 26 December | Hands that were found completely wrong | 9.2 % | 2.4 % | Same |
+| 26 December | Fist recognized | 88 % | 96 % | HaGRID, 2,522 hands of people not trained with |
+| 26 December | Phones found in the whole picture, score above 0.5 | 18 % | 71 % | COCO, 114 phones that are not tiny, 516 pictures |
+| 26 December | Bottles and cups / books / laptops, above 0.4 | 22 / 10 / 40 % | 79 / 30 / 74 % | Same |
+| 26 December | A tablet called a tablet | never | 50 of 118 | Open Images, tablets with people. 22 were called a phone, 6 of 435 phones a tablet |
+| 26 December | Clicks as teachers: error on another day | 2.0 cm | 1.7 cm | MPIIFaceGaze, 2,228 clicks, each judged before it was learned |
+| 25 December | Relaxed hand taken for a pinch, single pictures | 7 of 120 | 10 of 120 | Same. A pinch now needs two pictures unless it is very clear |
+
+Only clicks that fitted the display were stored, and the way of reading signs was picked on the same two rounds, so both are a little too good.
+
+### What the first two long sessions showed (25 December)
+
+- 63 and 76 % of the time was "Not sure". Reasons were not stored, so the share of each is not known. The journal stores them from now on.
+- Iris named the window with the keyboard, not the one looked at. Now it says "Looking at".
+- Calibration was one way of sitting. Every surface now ends with 8 seconds of moving while looking at one place, and clicks also teach which display it is. **Displays and devices have to be set up once more for the moving step.**
+- Lowered lids over a tablet were thrown away as a blink, also during its setup. In 95 of 109 stored answers the face had left the picture. Now lowered lids count, and a face that bent out of the picture stays on the tablet for up to 3 minutes. The question "Tablet or phone?" still comes.
+- Every second look of the detector only sees the area of a hand, and the rest flickered. `src/engine/things.ts` keeps things over several looks. **Not tried with real things yet.**
+- Swipes did nothing because the training "Movements" was never done. Iris now says so once. Scrolling was also off whenever the eyes were not clear in a session with a tablet.
+
+### Better networks (26 December)
+
+- **Eyes:** a second network (UniGaze) looks at the whole face and gives the line of sight. It is followed to the plane of the display, so moving and turning the head hardly changes it. 5 looks per second, 10 with the tracker, as many as possible during the setup.
+- **Hands:** MediaPipe finds the hand, a second network (RTMPose-hand) places the 21 joints and says how sure it is. Every second picture reuses the last correction, and fast hands go without it. 20 to 23 pictures per second, 19 to 22 ms.
+- **Things:** a third network (D-FINE) finds phones, tablets, paper and what lies on the desk. In 3 % of the pictures it saw a phone that is not in the labels. Of the 18 boxes, nearly all were real phones or remote controls of a game console. It looks once per second, three times when something hints at a phone, 70 to 80 ms each. A tablet in the hands counts as work if the session has a tablet; "Tablet or phone?" stays for everything that is not clear.
+- **Crash found and fixed:** setting up one network while another one worked broke all of them. They now wait for each other. Seven minutes with 100 changes of the active networks: no crash, no growing memory.
+- The whole gesture rule on 11,083 hands of other people: index pinch 97 %, open hand 99.8 %, fist 96.5 %, two fingers 94 %. Other signs read as a click: 0 to 0.6 %. Most of these people were also in the training.
+- Tried and left out: a cut-down eye network (17 to 28 % faster, 10 % less exact), sizes of hand and face to tell tablet from phone (no gain), weighing the latest clicks more (2 to 4 %).
+- The live view shows the whole net of the face and the line of sight.
+- If the graphics chip is too slow, Iris goes back to the old way by itself.
+- **Learning only from good data:** a click counts only if at least two looks in the half second before it agree within 4 cm. Every 50 clicks and at every start the older half must not make the newer half worse, or it is dropped. A setup dot is repeated if the eyes left it. A hand that is seen badly is no example when teaching.
+- Dropping examples of hand signs that contradict their neighbours was tried and left out: 81.8 to 82.1 %, within chance.
+- Old calibrations still work, but only the old way. The Gaze page says so.
+- **Not tried with the user's own eyes and hands.** Load on mains: the graphics chip is at 40 to 50 % while gaze is on, 34 of that for the line of sight, the processor at 5 to 11 %. The camera window and the graphics process need about 2.7 GB with everything on. On battery the eyes are read 3 instead of 5 times per second.
+
+### Needs Piyush
+
+1. Restart Iris.
+2. Gaze: set up **all** displays, tablet, phone and paper again. About 5 minutes. One that is left out keeps all of them on the old way.
+3. Training: Movements, 5 minutes. Then Head and phone, 3 minutes.
+4. Work as usual for a day or two, then send `PROMPT-learn.md`.
 
 ## Version 2
 

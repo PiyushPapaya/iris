@@ -23,7 +23,7 @@ Both work when the camera process has crashed, and when another program already 
 Needs Windows 11 and Node.js 24 or newer.
 
 ```
-npm install        # also fetches MediaPipe models and WASM, checked against assets.lock.json
+npm install        # also fetches the models and WASM (about 480 MB), checked against assets.lock.json
 npm run dev        # Iris with your camera
 npm run dev:sim    # simulator: no camera, no real clicks, panel with scripted signals
 ```
@@ -103,6 +103,7 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 - Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
+- The journal: numbers about eyes, head and gestures and the names of the apps in use, every second of a session, in `%APPDATA%\Iris\journal`. No pictures, sound, window titles or typed text. Kept for 45 days. Turn it off under Settings, Your data. `npm run learn` reads it and says where Iris is weakest. It is not part of the export.
 - Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, what you taught about your head (numbers), results of every training, the dictation test with what was written instead of its 20 fixed sentences, and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.

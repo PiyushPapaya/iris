@@ -5,6 +5,7 @@ import { Assessor, CheckTimer, CONFIRM_MS } from '../judge/assess'
 import { mayCapture, SHOT_WIDTH } from '../judge/capture'
 import { blackShare, hashDistance, SAME_SCREEN } from '../judge/image'
 import type { Shot } from '../judge/judge'
+import type { Happened } from '../journal'
 import type { Store } from '../store'
 import type { Tabs } from '../tabs/controller'
 import { displayId } from '../gaze/controller'
@@ -14,7 +15,7 @@ import { GuardEngine, videoKey, type Facts, type SessionStart } from './engine'
 import type { Habit } from '../../engine/habits'
 import { ANSWERS, checkSentence, COMPANION, companionPrompt, fixedSentence, isMoment, parseTitle, REPLIES, TITLE, titlePrompt } from './companion'
 import { describe, type Hints } from './activity'
-import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, type Classified, type TabInfo, type WindowInfo } from './rules'
+import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, nameOf, type Classified, type TabInfo, type WindowInfo } from './rules'
 
 export type Capture = (width: number) => Promise<{ shots: Shot[]; hash: Uint8Array }>
 
@@ -49,6 +50,8 @@ export class GuardController {
   /** Told when Iris asks about the phone, and what the answer was. Null means that nothing can be learned from it. */
   phoneAsked: { asked(): void; answered(h: Habit | null): void } = { asked: () => {}, answered: () => {} }
   private askedAt: string | null = null
+  /** Told what happened, for the journal. */
+  onHappened: (h: Happened) => void = () => {}
 
   constructor(
     private readonly core: Core,
@@ -75,6 +78,7 @@ export class GuardController {
     const now = this.core.now()
     this.extra = extra
     this.engine.start(o, now)
+    this.onHappened({ k: 'start', mode: o.mode, places: o.places })
     this.epoch++
     this.assessor.reset()
     this.timer.start(now, this.core.state.onBattery)
@@ -142,7 +146,8 @@ export class GuardController {
         front, beside, askVideo: front ? this.askVideo(front) : false,
         sensitive: w ? (isPrivateWindow(w) ? 'private' : isExcluded(w, excl) ? 'excluded' : null) : null,
         offGoal: corrected ? null : this.assessor.offGoal(front),
-        onGoal: corrected || unjudged || this.assessor.onGoal(front),
+        // Reading in a study app counts, also while another window has the keyboard.
+        onGoal: corrected || unjudged || this.assessor.onGoal(front) || (front?.cls !== 'distracting' && this.lookedAt()?.cls === 'work'),
         eyes: trust && live.face !== null && core.state.gaze.calibrated ? live.zone : null,
         face: trust ? live.face : null,
         phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, habit: trust ? live.habit : null, held: trust ? live.held : null,
@@ -181,13 +186,29 @@ export class GuardController {
     return { watched: displayId(displayAt(this.core.displays, { x: w.rect.x + w.rect.width / 2, y: w.rect.y + w.rect.height / 2 }, 'physical')) === s.id }
   }
 
+  /** The window the eyes rest on, if it is another one than the window in front. */
+  private lookedAt(): Classified | null {
+    const w = this.core.looked
+    if (!w || w.hwnd === this.core.front?.hwnd || isProtected(w.process)) return null
+    return isPrivateWindow(w) || isExcluded(w, this.core.settings.guard.exclusions) ? null : this.classify(w)
+  }
+
+  /** Names of the window in front and of the one looked at. A private window has none. */
+  apps(): { app: string | null; look: string | null } {
+    const w = this.core.front
+    const open = w && !isProtected(w.process) && !isPrivateWindow(w) && !isExcluded(w, this.core.settings.guard.exclusions)
+    // The name of a site is taken from the title of a page, so only known sites are named.
+    const name = (c: Classified | null) => c && (c.browser && (!c.rule || c.rule.field === 'process') ? nameOf(c.process) : c.rule?.source === 'correction' ? nameOf(c.process) : c.label)
+    return { app: open ? name(this.classify(w)) : null, look: name(this.lookedAt()) }
+  }
+
   private hints(front: Classified | null): Hints {
     const spot = this.core.live.spot
     const place = spot ? (this.core.state.gaze.surfaces.find((x) => x.id === spot.id)?.name.toLowerCase() ?? null) : null
     if (!front) return { place, because: null }
     const said = this.engine.answerFor(front.key) ?? this.engine.answerFor(`video:${front.title}`) ?? this.engine.answerFor(`goal:${front.title}`)
     const because = front.rule?.source === 'correction' || said ? 'you said it belongs to your goal' : this.assessor.onGoal(front) ? 'the screen check says it fits' : front.cls === 'work' ? `${front.label} counts as work` : !this.slot.judge.ready() ? 'nothing speaks against it' : null
-    return { place, because }
+    return { place, because, looking: this.lookedAt()?.label ?? null }
   }
 
   /** Every window that has to go: the reason itself, and whatever else distracts next to it. */
@@ -332,6 +353,7 @@ export class GuardController {
 
   wrong(): void {
     const r = this.engine.wrong(this.core.now())
+    if (r) this.onHappened({ k: 'wrong', why: r.why.source })
     if (r?.allowed && r.why.target) {
       this.learn(correctionRule(r.why.target, this.engine.subject, 'work'))
       this.assessor.decide(true, r.why.target)
@@ -341,6 +363,7 @@ export class GuardController {
 
   answer(choice: string): void {
     const r = this.engine.answer(choice, this.core.now())
+    if (r) this.onHappened({ k: 'asked', about: r.question.kind, answer: choice })
     // An answer about the phone is an example of how the head was held when Iris asked.
     if (r?.question.kind === 'phone') this.phoneAsked.answered(choice === 'Yes' || choice === 'Phone' ? 'lap' : choice === 'Tablet' ? 'tablet' : null)
     const w = this.core.front
@@ -370,6 +393,7 @@ export class GuardController {
 
   finish(answer: SessionRecord['finished']): void {
     const r = this.engine.close(answer, this.core.now())
+    this.onHappened({ k: 'end' })
     this.epoch++
     if (r) {
       this.store.addSession(r)

@@ -49,7 +49,7 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The user's head habits are compared with examples (seven nearest), not with a trained network. 60 to 180 examples are too few for one, and a pose unlike all of them gets no answer. They count as a full sign from 0.7 on and as work below 0.25.
 - "Tablet" as an answer quiets the question and "head down" for ten minutes, never a phone that is seen.
 
-- EfficientDet-Lite2 looks for the phone and for bottle, cup, food, book, remote control and laptop at once. On 400 pictures it took another thing for a doubtful phone in 1 % instead of 15 % with the small model, found about as many phones, and needs twice the time per look (56 instead of 27 ms).
+- Until 26 December: EfficientDet-Lite2 looks for the phone and for bottle, cup, food, book, remote control and laptop at once. On 400 pictures it took another thing for a doubtful phone in 1 % instead of 15 % with the small model, found about as many phones, and needs twice the time per look (56 instead of 27 ms).
 - A cup, food or a book in the hand cancels weak signs only. A remote control does not, because phones are often called one.
 
 ## Camera
@@ -114,3 +114,19 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The dictation test stores what was written instead of its own fixed sentences. They are not the user's words.
 - Every recording of the microphone has a number, and opening and closing wait for each other. Sound or an end from an older one is dropped.
 - Two mouthed commands count as alike only if a take was really mixed up. The old comparison called all ten pairs of the user alike.
+
+## Learning from use
+
+- The journal is one line of numbers per second of a session, and every fifth second outside of one, in `%APPDATA%\Iris\journal`. App names, never titles; the name of an unknown site is part of a title, so the browser is named instead. Private and excluded windows have no name. 45 days, 400 MB at most, off under Settings, Your data.
+- Eyes learn by themselves from clicks, the head from answers. Hand signs do not: a gesture followed by the mouse is only a hint that it was wrong, so it is written down and judged by `npm run learn`.
+- What is looked at decides what the activity is called. It never counts against the user; only the window in front and visible distractions do.
+- A face that vanished over the tablet counts as the tablet only if it was well inside the picture. At the edge it is somebody who leaves.
+
+## The larger networks
+
+- **UniGaze** (ViT-B/16) reads the line of sight. Smaller ones (L2CS, MobileGaze) were only 4 to 9 % better than MediaPipe's numbers and were rejected. Its licence forbids commercial use (ModelGo MG-NC-RAI-2.0): **if Iris is ever sold, it has to go.** Without it Iris works the old way. The weights are not in git; `npm install` downloads them and checks them.
+- **RTMPose-hand** (Apache 2.0) places the joints. It is in `assets/models`.
+- **D-FINE** medium, trained on Objects365 (Apache 2.0), finds things. It knows tablets and paper, which the 80 names of COCO do not. The small size found fewer phones and books, half precision was not faster. EfficientDet-Lite2 stands in where it does not run.
+- All run in the camera window on the graphics chip with onnxruntime-web. Only their numbers leave it. The runtime does one thing at a time: loading, freeing and running go through one queue in `main.ts`.
+- The line of sight is used only if every display and device was set up with it. Scores of the two ways cannot be compared.
+- Points of the finer network tremble where a joint is hidden. Such a joint follows slower, the less surely it was seen.

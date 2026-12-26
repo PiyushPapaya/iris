@@ -22,7 +22,7 @@ export const GESTURE_NAMES: Record<GestureId, [name: string, how: string]> = {
   pinkyPinch: ['Little finger pinch', 'Hold thumb and little finger together, then point at an action.'],
   twoHandZoom: ['Two hands', 'Pinch with both hands and pull them apart.']
 }
-export const THING_NAMES: Record<ThingKind, string> = { drink: 'Bottle or cup', food: 'Food', book: 'Book', remote: 'Remote control', laptop: 'Laptop' }
+export const THING_NAMES: Record<ThingKind, string> = { tablet: 'Tablet', paper: 'Paper', drink: 'Bottle or cup', food: 'Food', book: 'Book', remote: 'Remote control', laptop: 'Laptop' }
 export const ACTION_NAMES: Record<GestureAction, string> = {
   click: 'Click', rightClick: 'Right click', middleClick: 'Middle click', scroll: 'Scroll', previousApp: 'Previous app', nextApp: 'Next app',
   back: 'Back', forward: 'Forward', pageUp: 'Page up', pageDown: 'Page down', taskView: 'Task view', showDesktop: 'Show desktop', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'

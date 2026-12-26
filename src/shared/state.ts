@@ -67,7 +67,7 @@ export interface CalibrationView {
   step:
     | { type: 'intro'; index: number; total: number }
     /** The place as a share of the surface. */
-    | { type: 'dot'; at: Point; index: number; total: number; recording: boolean }
+    | { type: 'dot'; at: Point; index: number; total: number; recording: boolean; /** Keep looking there and move. */ move: boolean }
     | { type: 'done'; results: { name: string; errorCm: number }[]; /** How often the right display was picked, if there was a choice. */ right: number | null }
     | { type: 'failed'; message: string }
   /** 0 to 1: how much of this step has been recorded. */
@@ -127,7 +127,7 @@ export interface UiState {
   speechTest: SpeechTestView | null
   /** Thoughts the user parked, newest first. Stored until they are deleted. */
   thoughts: Thought[]
-  gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; surfaces: SurfaceView[] }
+  gaze: { calibrated: boolean; errorCm: number | null; touchUp: boolean; /** Set up before Iris could read the line of sight. */ outdated: boolean; surfaces: SurfaceView[] }
   calibration: CalibrationView | null
   lips: LipView
   /** How long the last dictation was, and how long its text took after the keys were let go. */

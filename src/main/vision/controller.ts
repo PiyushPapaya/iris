@@ -3,9 +3,10 @@ import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signal
 import type { Core } from '../core'
 import { PhoneSense } from '../../engine/phone'
 
-export interface Needs { face: number; hands: number; phone: number; record?: VisionRates['extra'] }
-const SILENT_MS = 6000
-const START_MS = 10_000
+export interface Needs { face: number; hands: number; phone: number; look?: number; record?: VisionRates['extra'] }
+/** Setting up the larger networks stops the page for up to a few seconds. */
+const SILENT_MS = 12_000
+const START_MS = 15_000
 const OFF_MS = 1500
 
 /** Ends the window with its process. Otherwise the next window may get the old process while it is still shutting down. */
@@ -51,7 +52,7 @@ export class VisionController {
     return {
       camera, face: n.face * k,
       // A slow hand rate is what makes gestures fail, so the battery does not touch it.
-      hands: n.hands, phone: n.phone * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? ''
+      hands: n.hands, phone: n.phone * k, look: (n.look ?? 0) * k, deviceId: settings.devices.cameraId, record: n.record !== undefined, extra: n.record ?? ''
     }
   }
 

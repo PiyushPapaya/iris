@@ -9,12 +9,15 @@ export type CameraStatus = z.infer<typeof cameraStatus>
 
 /** Things the detector knows that say what somebody is doing. The names are the ones of the COCO pictures. */
 export const THINGS = {
+  // Only the larger network knows these two.
+  tablet: [],
+  paper: [],
   drink: ['bottle', 'cup', 'wine glass'],
   food: ['banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'fork', 'spoon', 'bowl'],
   book: ['book'],
   remote: ['remote'],
   laptop: ['laptop', 'keyboard', 'mouse']
-} as const
+} as const satisfies Record<string, readonly string[]>
 export type ThingKind = keyof typeof THINGS
 
 /** What the vision window sends. Numbers only: no pixels ever leave that window. */
@@ -31,11 +34,14 @@ export const visionFrame = z.object({
     x: num, y: num, size: num,
     /** Raw gaze features, see engine/gaze.ts. */
     gaze: z.array(num).length(28),
+    /** Where the line of sight goes, see renderer/vision/features.ts. Only on pictures that the slower network looked at. */
+    ray: z.array(num).length(6).optional(),
     /** Lip features, see engine/lips.ts. */
     lips: z.array(num).length(30),
     blink: num, browRaise: num, jawOpen: num
   }).nullable().optional(),
-  hands: z.array(z.object({ score: num, right: z.boolean(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
+  /** `sure` is how clearly the joints were seen. It is missing when only MediaPipe looked at this hand. */
+  hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
   /** `inHand` is missing when no hand was looked for. */
   phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional() }).optional(),
   /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
@@ -53,6 +59,8 @@ export interface VisionRates {
   face: number
   hands: number
   phone: number
+  /** How often the slower network reads the line of sight. */
+  look: number
   deviceId: string
   /** Sends the full numbers for a recording, and runs the comparison models named in `extra`. */
   record: boolean

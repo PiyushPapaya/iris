@@ -57,6 +57,24 @@ export function gazeOf(l: P[], s: Shapes, m: ArrayLike<number>): number[] {
   ]
 }
 
+const flat = (a: number) => Math.tan(Math.max(-1.2, Math.min(1.2, a)))
+/**
+ * The line of sight that `look.ts` found, followed to the plane of the camera, in centimetres from the camera: the network
+ * measures from the line between face and camera, so moving the head hardly changes it. Then where the
+ * head is and how it is turned, scaled so that the fit in engine/gaze.ts can weigh all six alike.
+ */
+export function rayOf([pitch, yaw]: readonly [number, number], m: ArrayLike<number>): number[] {
+  // The face was levelled for the network.
+  const roll = -Math.atan2(m[1]!, m[5]!)
+  const [c, s] = [Math.cos(roll), Math.sin(roll)]
+  const z = -m[14]!
+  const deg = 180 / Math.PI
+  return [
+    z * flat(yaw * c - pitch * s), z * flat(yaw * s + pitch * c), m[12]! * 0.3, m[13]! * 0.3,
+    Math.atan2(m[8]!, m[10]!) * deg * 0.2, Math.asin(Math.max(-1, Math.min(1, -m[9]!))) * deg * 0.2
+  ]
+}
+
 const LIPS = [61, 291, 0, 17, 13, 14, 39, 269, 181, 405]
 const MOUTH = ['jawOpen', 'mouthClose', 'mouthFunnel', 'mouthPucker', 'mouthStretchLeft', 'mouthStretchRight', 'mouthSmileLeft', 'mouthRollLower', 'mouthRollUpper', 'mouthUpperUpLeft']
 

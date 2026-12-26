@@ -265,6 +265,17 @@ describe('gaze', () => {
     for (let i = 0; i < 20; i++) w.add(6)
     expect(w.needsTouchUp(1)).toBe(true)
   })
+  it('learns from clicks which display a new way of sitting belongs to', () => {
+    const { profile, r } = make(13, true)
+    const m = new GazeModel(profile)
+    // Another posture: the head sits elsewhere and is turned less, so the second display looks like the first.
+    const sat = (x: number, y: number) => gazeFeatures(x, y, r).map((v, i) => (i === 8 ? v * 0.4 : i === 12 ? v - 0.35 : v))
+    const at = () => Array.from({ length: 10 }, (_, i) => m.at(sat(1.25 + i * 0.05, 0.5)).surface?.id).filter((id) => id === 'right').length
+    const before = at()
+    for (let i = 0; i < 20; i++) m.learn(sat(1.2 + (i % 5) * 0.15, 0.3 + (i % 3) * 0.2), { x: 1536 * (1.2 + (i % 5) * 0.15), y: 960 * (0.3 + (i % 3) * 0.2) })
+    expect(at()).toBeGreaterThanOrEqual(Math.max(before, 9))
+    expect(m.at(gazeFeatures(0.4, 0.5, r)).surface?.id).toBe('left')
+  })
   it('rests while the eyes rest and jumps when they jump', () => {
     const s = new Steady()
     const r = rng(2)

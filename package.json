@@ -24,7 +24,8 @@
     "real": "node scripts/real.mjs",
     "block": "node scripts/block.mjs",
     "extension": "node scripts/extension.mjs",
-    "replay": "node scripts/replay.mjs"
+    "replay": "node scripts/replay.mjs",
+    "learn": "node scripts/learn.mjs"
   },
   "dependencies": {
     "koffi": "^3.5.1",
@@ -48,6 +49,7 @@
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "motion": "^15.0.3",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0",
     "playwright-core": "^1.66.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

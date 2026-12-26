@@ -89,8 +89,9 @@ describe('gaze controller', () => {
   })
 
   const second: DisplayMap = { id: 2, dip: { ...screen, x: 1536 }, physical: { x: 1920, y: 0, width: 1920, height: 1200 }, scale: 1.25 }
+  const recording = () => { const s = core.state.calibration?.step; return s?.type === 'dot' && s.recording }
   /** Presses the key at every step and looks where it asks. */
-  const calibrate = (see = true) => {
+  const calibrate = (see = true, ray: (x: number, y: number) => number[] | undefined = () => undefined, every = 33) => {
     for (let n = 0; n < 200; n++) {
       const c = core.state.calibration
       if (!c || c.step.type === 'done' || c.step.type === 'failed') return
@@ -99,8 +100,8 @@ describe('gaze controller', () => {
       if (before.type === 'intro') continue
       const d = page.mock.lastCall![0]!.dip
       const [x, y] = c.surface === 'display' ? [d.x / 1536 + before.at.x, before.at.y] : [0.5 + (before.at.x - 0.5) * 0.3, 1.9 + (before.at.y - 0.5) * 0.3]
-      for (const end = t + 900; t < end; t += 33) {
-        gaze.onFrame({ face: see ? synthFace({ gaze: gazeFeatures(x, y) }) : null, light: 0.5 } as never)
+      for (const end = t + 2900; t < end && (recording() || !see); t += every) {
+        gaze.onFrame({ face: see ? { ...synthFace({ gaze: gazeFeatures(x, y) })!, ray: ray(x, y) } : null, light: 0.5 } as never)
         gaze.tick()
       }
       if (!see) return
@@ -128,6 +129,78 @@ describe('gaze controller', () => {
     expect(gaze.marker()!.x).toBeGreaterThan(1536 + 400)
     core.settings.gaze.distractions = [displayId(second)]
     look(1.5, 0.5, 100)
+    expect(core.live.zone).toBe('none')
+  })
+  it('sets up with the line of sight, starts over when it comes late, and works between its pictures', () => {
+    let on = false
+    // 30 cm wide display, its upper edge at the camera, seen from 55 cm.
+    const ray = (x: number, y: number) => (on ? [(0.5 - x) * 30 + (Math.random() - 0.5), -y * 19 + (Math.random() - 0.5), 0, -1.5, 0, 0] : undefined)
+    gaze.start('full', core.state.gaze.surfaces.map((s) => s.id))
+    gaze.step('next')
+    gaze.step('next')
+    const dot = (x: number, y: number) => { for (let i = 0; i < 40 && recording(); i++, t += 150) { gaze.onFrame({ face: { ...synthFace({ gaze: gazeFeatures(x, y) })!, ray: ray(x, y) }, light: 0.5 } as never); gaze.tick() } }
+    dot(0.5, 0.5)
+    expect(core.state.calibration!.step).toMatchObject({ type: 'dot', index: 1 })
+    on = true
+    gaze.step('next')
+    dot(0.5, 0.5)
+    expect(core.state.calibration).toMatchObject({ step: { type: 'intro' }, problem: expect.stringContaining('better eye model') as string })
+    calibrate(true, ray, 150)
+    expect(core.state.calibration!.step.type).toBe('done')
+    expect(saved.at(-1)!.surfaces[0]!.samples.every((s) => s.f.length === 34)).toBe(true)
+    expect([core.state.gaze.calibrated, core.state.gaze.outdated]).toEqual([true, false])
+    gaze.step('next')
+    // Only every fourth picture has a line of sight. The others do not disturb it.
+    for (let i = 0; i < 40; i++, t += 50) gaze.onFrame({ face: { ...synthFace({ gaze: gazeFeatures(0.1, 0.5) })!, ray: i % 4 ? undefined : ray(0.8, 0.5) }, light: 0.5 } as never)
+    expect(core.live.spot!.x).toBeGreaterThan(0.65)
+    // Without the network, the picture features take over.
+    for (let i = 0; i < 100; i++, t += 50) gaze.onFrame({ face: synthFace({ gaze: gazeFeatures(0.1, 0.5) }), light: 0.5 } as never)
+    expect(core.live.spot!.x).toBeLessThan(0.3)
+  })
+  it('knows which window is looked at while another one has the keyboard', () => {
+    core.lastKey = t
+    look(0.75, 0.5, 300)
+    expect(core.looked ?? null).toBeNull()
+    core.lastKey = t
+    look(0.75, 0.5, 1000)
+    expect([core.looked?.hwnd, core.front?.hwnd]).toEqual([2, 1])
+    look(0.25, 0.5, 1500)
+    expect(core.looked?.hwnd).toBe(1)
+    look(1.9, 0.5, 1000)
+    expect(core.looked).toBeNull()
+  })
+  it('stays on the paper while the face is bent out of the picture, but not when somebody leaves', () => {
+    core.settings.gaze.devices = [{ id: 'paper-1', kind: 'paper', name: 'Paper', x: 0, y: 1000 }]
+    gaze.arrange()
+    gaze.start('full', ['paper-1'])
+    calibrate()
+    gaze.step('next')
+    const gone = (ms: number) => { for (const end = t + ms; t < end; t += 100) gaze.onFrame({ face: null, light: 0.5 } as never) }
+    look(0.5, 1.9, 800)
+    gone(60_000)
+    expect([core.live.zone, core.live.spot?.id]).toEqual(['paper', 'paper-1'])
+    gone(180_000)
+    expect(core.live.zone).toBeNull()
+    look(0.5, 0.5, 800)
+    gone(500)
+    expect(core.live.zone).toBeNull()
+    for (const end = t + 800; t < end; t += 33) gaze.onFrame({ face: { ...synthFace({ gaze: gazeFeatures(0.5, 1.9) })!, x: 0.05 }, light: 0.5 } as never)
+    expect(core.live.zone).toBe('paper')
+    gone(500)
+    expect(core.live.zone).toBeNull()
+  })
+  it('counts lowered lids as looking down, and closed eyes over the display as nothing', () => {
+    core.settings.gaze.devices = [{ id: 'paper-1', kind: 'paper', name: 'Paper', x: 0, y: 1000 }]
+    gaze.arrange()
+    gaze.start('full', ['paper-1'])
+    calibrate()
+    gaze.step('next')
+    const low = (y: number, ms: number) => { for (const end = t + ms; t < end; t += 33) gaze.onFrame({ face: { ...synthFace({ gaze: gazeFeatures(0.5, y) })!, blink: 0.7 }, light: 0.5 } as never) }
+    look(0.5, 0.5, 500)
+    low(1.9, 2500)
+    expect(core.live.zone).toBe('paper')
+    look(0.5, 0.5, 500)
+    low(0.5, 2500)
     expect(core.live.zone).toBe('none')
   })
   it('repeats a dot at which the eyes were not seen, goes back, and keeps nothing half done', () => {

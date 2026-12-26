@@ -4,7 +4,7 @@ import { handSize, ownHands } from './hand'
 import { PITCH, Posture } from './posture'
 
 /** Weaker than a detection, but a hint next to other signs. */
-export const PHONE_LIKE = 0.25
+export const PHONE_LIKE = 0.35
 /** The detector looks a few times per second and blinks. Its best look counts for this long. */
 const LOOK_MS = 1500
 /** A face that vanishes right after it was bent down is still bent down, not away. */

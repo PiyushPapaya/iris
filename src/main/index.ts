@@ -33,6 +33,7 @@ import { Recorder } from './recorder/controller'
 import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
 import { SpeechHost } from './speech/host'
+import { Journal } from './journal'
 import { Store } from './store'
 import { Tabs } from './tabs/controller'
 import { pillBounds, WindowFactory } from './ui/windows'
@@ -105,7 +106,7 @@ function main(): void {
   const state: UiState = {
     settings, sim: SIM, paused: false, suspended: null, camera: 'off', cameraReleased: false, onBattery: powerMonitor.isOnBatteryPower(), reducedMotion: false,
     air: { engaged: false, frozen: false, practice: false, lastGesture: null }, teach: null, handTaught: false, habitsTaught: false, trained: lastOfEach(store.trainings()), speechTest: null, thoughts: store.thoughts(),
-    gaze: { calibrated: false, errorCm: null, touchUp: false, surfaces: [] }, calibration: null,
+    gaze: { calibrated: false, errorCm: null, touchUp: false, outdated: false, surfaces: [] }, calibration: null,
     lips: { phase: 'idle', text: '' }, dictated: null, training: null, lipStats: { counts: {}, report: [], similar: [] },
     judge: { status: 'off', detail: '', checking: false, log: [] },
     models: MODELS.map((m) => ({ id: m.id, kind: m.kind, label: m.label, size: m.size, installed: false, progress: null, error: null })),
@@ -147,6 +148,7 @@ function main(): void {
   let target: BrowserWindow | null = null
   const dev = SIM && !argv.includes('--no-dev') ? windows.dev() : null
 
+  const journal = new Journal(join(app.getPath('userData'), 'journal'), () => settings.general.journal)
   const revive = (win: BrowserWindow, again: () => void) => win.webContents.on('render-process-gone', () => {
     if (!win.isDestroyed()) win.destroy()
     if (!quitting) setTimeout(again, 500)
@@ -224,7 +226,7 @@ function main(): void {
 
   const vision: VisionController = new VisionController(core, () => windows.hidden('vision'), () => {
     const step = takes.active ? takes.step : null
-    if (step) return { ...step.rates, record: step.extra }
+    if (step) return { ...step.rates, look: 5, record: step.extra }
     const f = settings.features
     const session = guard.engine.checking && f.guard
     const airOn = !state.paused && !state.suspended && (f.air || state.air.practice)
@@ -233,9 +235,12 @@ function main(): void {
     const maybePhone = session && core.idleMs() > 3000 && (core.live.phoneLike || core.live.headDown === true || core.live.zone === 'none' || core.live.zone === 'phone')
     const lipsOn = speech.listening || state.training !== null || speech.watching
     return {
-      face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : gazeOn || vision.viewing ? 20 : session || airOn ? 5 : 0,
-      hands: airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : maybePhone ? 10 : 0,
-      phone: maybePhone ? 4 : session || vision.viewing ? 1.5 : 0
+      face: state.calibration || lipsOn ? 30 : gazeOn && settings.gaze.tracker ? 30 : vision.viewing || (gazeOn && !gaze.byRay) ? 20 : gazeOn ? 10 : session || airOn ? 5 : 0,
+      // While the eyes are set up the graphics chip belongs to them.
+      hands: state.calibration ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? 30 : maybePhone ? 10 : 0,
+      phone: maybePhone || vision.viewing ? 3 : session ? 1 : 0,
+      // With the line of sight, pictures without it only tell about the lids. Reading the line of sight takes 45 ms of the graphics chip, so it runs only as often as somebody notices.
+      look: state.calibration ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
     }
   }, () => micOn || (settings.features.lips && installed(chosenSpeech())), (on) => {
     if (!on) takes.close()
@@ -281,6 +286,8 @@ function main(): void {
     calibration = d ? windows.calibration(d.dip) : null
     calibrationAt = d?.id ?? null
   })
+  gaze.onLearn = (r) => journal.add(core.now(), { k: 'click', want: r.want, got: r.got, cm: r.errorCm, used: r.used, g: r.f })
+  guard.onHappened = air.onHappened = (h) => journal.add(core.now(), h)
   let apps: InstalledApp[] = sim ? [{ name: 'Notepad', id: 'notepad' }, { name: 'Zen Browser', id: 'zen' }] : []
   /** The Start menu is read when it may be needed, and again when it is a day old. */
   let appsAt = 0
@@ -445,6 +452,7 @@ function main(): void {
       air.stop()
       speech.abort()
       speechHost.stop()
+      journal.flush(core.now())
       // Everything visible goes first, so nothing stays on screen if the rest is slow.
       for (const w of BrowserWindow.getAllWindows()) w.destroy()
       bridge.stop()
@@ -567,9 +575,20 @@ function main(): void {
 
   const sounds = new SoundPlan()
   const schedule = new Schedule()
+  let moments = 0
+  /** Every second of a session, and now and then outside of one. */
+  const writeDown = () => {
+    if (state.paused || state.recorder || state.calibration || state.camera !== 'on' || (!guard.engine.checking && ++moments % 5 !== 0)) return
+    const l = core.live
+    journal.add(core.now(), {
+      k: 's', ...gaze.moment, zone: l.zone, ...guard.apps(), state: guard.engine.checking ? guard.engine.state : null, why: guard.engine.why?.source ?? null,
+      idle: Math.round(core.idleMs() / 1000), face: l.face, phone: l.signalConfidence.phone, down: l.headDown, habit: l.habit, held: l.held, light: l.light
+    })
+  }
   const tickSecond = () => {
     if (!sim) tabs.tick(settings.guard.readTabs && guard.engine.checking, Date.now())
     guard.tick()
+    writeDown()
     const sound = sounds.next(state.session, core.now())
     if (sound && settings.company.sounds && !state.paused) sendTo(pill, 'cue', { name: sound, volume: settings.company.volume })
     const due = schedule.tick(settings.company.times, core.now(), state.session !== null || !settings.features.guard)
@@ -929,6 +948,8 @@ function main(): void {
     },
     'data.deleteAll': () => {
       if (guard.engine.running) return core.hint('End the session first')
+      journal.clear()
+      settings.general.journal = false
       store.deleteAll()
       if (!SIM && app.isPackaged) app.setLoginItemSettings({ openAtLogin: false })
       app.relaunch()

@@ -65,12 +65,13 @@ export const setOwnHand = (h: OwnHand | null): void => void (own = h)
 /** The network, corrected by the user's own examples where the hand looks like one of them. */
 export function poseOf(p: HandPoints, size: number): { pose: Pose; trust: number } {
   const net = netPose(p, size)
-  const mine = own?.look(shapeOf(p, size))
-  if (!mine) return { pose: net, trust: 0 }
-  const pose = { ...net }
-  for (const k of Object.keys(net) as (keyof Pose)[]) pose[k] = net[k] * (1 - mine.trust) + mine.pose[k] * mine.trust
-  return { pose, trust: mine.trust }
+  return own?.correct(net, shapeOf(p, size)) ?? { pose: net, trust: 0 }
 }
+
+/** How sure a sign and a pinch have to be. Whoever taught the own hand is read well enough for less. */
+const STRICT = { sign: 0.8, pinch: 0.6 }
+const TAUGHT_LIMITS = { sign: 0.6, pinch: 0.5 }
+export const limits = (taught = own !== null): { sign: number; pinch: number } => (taught ? TAUGHT_LIMITS : STRICT)
 
 export const SWIPES = ['swipeUp', 'swipeDown', 'swipeLeft', 'swipeRight'] as const
 export type Swipe = (typeof SWIPES)[number]

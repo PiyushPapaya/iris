@@ -274,6 +274,8 @@ const parts = {
     ok('a long look at the tablet is asked about', await until(async () => (await session()).question?.text === 'Tablet or phone?'), await session())
     await t.run('skip:16')
     ok('no answer counts as a phone', await until(async () => (await session()).reason?.text === 'Looking down, no answer'), await session())
+    const lines = readdirSync(join(t.data, 'journal')).flatMap((f) => readFileSync(join(t.data, 'journal', f), 'utf8').trim().split('\n').map((l) => JSON.parse(l)))
+    ok('the journal wrote down the session', lines.some((l) => l.k === 'start') && lines.some((l) => l.k === 's' && l.on === 'tablet-1' && l.g?.length === 28), lines.slice(0, 3))
   },
   async dictation(t) {
     await t.set('features.lips', true)

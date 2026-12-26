@@ -2,13 +2,13 @@ import { GESTURE_NAMES } from '../shared/labels'
 import type { Watch } from '../shared/recording'
 import type { VisionFrame } from '../shared/signals'
 import { handShape, ownHands, PINCH_RELEASE, PINCH_START, type AirEvent, type HandShape } from './hand'
-import type { Pose, Swipe } from './nets'
+import { limits, type Pose, type Swipe } from './nets'
 
 /** Says in words what the hand engine saw and how sure it was. It only watches. */
 const SIGNS: Record<keyof Pose, string> = { palm: 'Open hand', two: 'Two fingers', point: 'Pointing', fist: 'Fist', index: 'Thumb and index finger', middle: 'Thumb and middle finger', pinky: 'Thumb and little finger' }
 const pct = (v: number) => `${Math.round(v * 100)} %`
 /** The engine acts from here on, see hand.ts. */
-const SURE = { sign: 0.8, pinch: 0.6, swipe: 0.85 }
+const SURE = { get sign() { return limits().sign }, get pinch() { return limits().pinch }, swipe: 0.85 }
 
 const ATTEMPT_MS = 400
 const KEEP = 60

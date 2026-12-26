@@ -1,3 +1,4 @@
+import { FaceLandmarker } from '@mediapipe/tasks-vision'
 import { THING_NAMES } from '../../shared/labels'
 import type { Thing, VisionFrame } from '../../shared/signals'
 
@@ -42,22 +43,24 @@ export function setView(on: boolean): void {
 const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 const EYES = [[33, 160, 158, 133, 153, 144], [362, 385, 387, 263, 373, 380]]
 const LIPS = [61, 39, 0, 269, 291, 405, 17, 181]
+/** The iris centre and four points on its edge. */
 const IRIS = [468, 473]
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
 
-/** Models run at different rates, so the last result of each stays until the next one. */
+/** Models run at different rates, so the last result of each stays until the next one. `aim` is the line of sight, right and down, 0 into the camera. */
 const seen: { face: P[] | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, aim: null, hands: [], phones: [], things: [] }
 
 export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P[] | null | undefined, phones: Box[] | undefined): void {
   if (frame) ran('camera', 0)
   if (outline !== undefined) {
     seen.face = outline
-    seen.aim = f.face?.gaze ?? null
+    // Until the slower network looks again, its last line of sight stays.
+    if (f.face?.ray) seen.aim = [f.face.ray[0]!, -f.face.ray[1]!].map((cm) => cm / Math.hypot(cm, 50 - f.face!.gaze[13]! * 50))
+    else if (!f.face) seen.aim = null
   }
   if (f.hands !== undefined) seen.hands = f.hands
   if (phones !== undefined) seen.phones = phones
-  // The closer look at a hand only sees a part, so it does not clear the rest.
-  if (f.things !== undefined && (phones !== undefined || f.things.length > 0 || !frame)) seen.things = f.things
+  if (f.things !== undefined) seen.things = f.things
   const c = stage.canvas
   const g = c?.getContext('2d')
   if (!c || !g) return
@@ -99,19 +102,35 @@ export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P
     path(OVAL.map(at), true)
     for (const e of EYES) path(e.map(at), true)
     path(LIPS.map(at), true)
-    for (const i of IRIS) dot(...at(i), 3)
-    if (seen.aim) {
-      const [x, y] = at(1)
-      path([[x, y], [x + Math.sin(seen.aim[8]!) * 90 * u, y + Math.sin(seen.aim[9]!) * 90 * u]], false)
+    g.beginPath()
+    for (const { start, end } of FaceLandmarker.FACE_LANDMARKS_TESSELATION) {
+      g.moveTo(...at(start))
+      g.lineTo(...at(end))
     }
-  } else if (!frame && f.face) path(circle(f.face.x * H, f.face.y * H, (f.face.size * H) / 2), true)
+    g.strokeStyle = 'rgba(255,255,255,0.28)'
+    g.lineWidth = 0.6 * u
+    g.stroke()
+    for (const i of IRIS) {
+      const [x, y] = at(i)
+      dot(x, y, 1.5)
+      const r = [1, 2, 3, 4].reduce((n, k) => n + Math.hypot(at(i + k)[0] - x, at(i + k)[1] - y) / 4, 0)
+      path(circle(x, y, r, r), true)
+    }
+    if (seen.aim) for (const i of IRIS) {
+      const [x, y] = at(i)
+      path([[x, y], [x + seen.aim[0]! * 160 * u, y + seen.aim[1]! * 160 * u]], false)
+    }
+  } else if (!frame && f.face) path(circle(f.face.x * H, f.face.y * H, (f.face.size * H) * 0.4, (f.face.size * H) / 2), true)
   for (const h of seen.hands) {
     const at = (i: number): [number, number] => [h.points[i]![0] * H, h.points[i]![1] * H]
+    // A hand that is seen badly is drawn faintly. Iris learns nothing from it.
+    g.globalAlpha = h.sure === undefined ? 1 : Math.min(1, 0.3 + h.sure)
     for (const b of BONES) path(b.map(at), false)
     for (let i = 0; i < 21; i++) dot(...at(i), 2.5)
+    g.globalAlpha = 1
   }
   const p = seen.phones[0]
-  const named: [string, number, number[]][] = [...seen.things.map((x): [string, number, number[]] => [THING_NAMES[x.kind], x.score, x.box]), ...(p && p[4] >= 0.25 ? [['Phone', p[4], p] as [string, number, number[]]] : [])]
+  const named: [string, number, number[]][] = [...seen.things.map((x): [string, number, number[]] => [THING_NAMES[x.kind], x.score, x.box]), ...(p && p[4] >= 0.35 ? [['Phone', p[4], p] as [string, number, number[]]] : [])]
   for (const [name, score, box] of named) {
     const [x, y, w, h] = box.map((v) => v * H) as unknown as Box
     path([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true)
@@ -125,4 +144,4 @@ export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P
     g.fillText(text, x + 6 * u, top + 16 * u)
   }
 }
-const circle = (x: number, y: number, r: number): [number, number][] => Array.from({ length: 32 }, (_, i) => [x + Math.cos((i * Math.PI) / 16) * r * 0.8, y + Math.sin((i * Math.PI) / 16) * r])
+const circle = (x: number, y: number, a: number, b: number): [number, number][] => Array.from({ length: 32 }, (_, i) => [x + Math.cos((i * Math.PI) / 16) * a, y + Math.sin((i * Math.PI) / 16) * b])

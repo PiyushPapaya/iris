@@ -68,6 +68,7 @@ function Run() {
   }), [x, y, progress, dot])
   if (!c || !s) return null
   const [w, h] = SHAPE[c.surface] as [number, number]
+  const move = s.type === 'dot' && s.move
   const spot = s.type === 'dot' ? WHERE.find(([, a, b]) => a === s.at.x && b === s.at.y) : undefined
   return (
     <div className="cal" style={{ cursor: dot ? 'none' : 'default' }} onClick={() => step('next')}>
@@ -77,7 +78,8 @@ function Run() {
         <small>{s.total > 1 ? `${s.index + 1} of ${s.total}` : ''}</small></div>}
       {s.type === 'dot' && device && <div className="mid">
         <div className="thing" style={{ width: w, height: h }}><i data-on={recording} style={{ left: `${s.at.x * 100}%`, top: `${s.at.y * 100}%` }} /></div>
-        <h1>{recording ? 'Hold on' : `${c.name}: ${spot?.[0] ?? 'middle'}`}</h1><p className="dim">{recording ? 'Until the sound.' : 'Look at the real one, not at this picture. Then press Space.'}</p></div>}
+        <h1>{move ? `${c.name}: now move` : recording ? 'Hold on' : `${c.name}: ${spot?.[0] ?? 'middle'}`}</h1><p className="dim">{move ? 'Press Space, then keep looking at its middle for 8 seconds. Lean back, lean forward, turn the chair, until the sound.' : recording ? 'Until the sound.' : 'Look at the real one, not at this picture. Then press Space.'}</p></div>}
+      {dot && move && <p className="dim" style={{ position: 'absolute', left: 0, right: 0, top: '62%', textAlign: 'center' }}>{recording ? 'Keep looking at the dot and move.' : 'Press Space, then keep looking at the dot for 8 seconds. Lean back, lean forward, turn the chair, until the sound.'}</p>}
       {s.type === 'done' && <div className="mid"><h1>{c.kind === 'touchup' ? 'Touched up' : s.results.map((r) => `${r.name}: ${r.errorCm.toFixed(1)} cm`).join(', ')}</h1>
         <p className="dim">{c.kind === 'touchup' ? '' : 'That is how far off it is on average. '}{s.right !== null ? `The right place was picked in ${Math.round(s.right * 100)} % of the pictures. ` : ''}Now look around on all displays: the dot shows where Iris thinks you look.</p></div>}
       {s.type === 'failed' && <div className="mid"><h1>That did not work</h1><p className="dim">{s.message}</p></div>}

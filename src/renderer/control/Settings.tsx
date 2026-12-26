@@ -57,6 +57,7 @@ export function Settings({ go }: PageProps) {
       </section>
       <section>
         <h2>Your data</h2>
+        <Setting name="Journal" about="Numbers about your eyes, head and gestures and the names of the apps in use, every second of a session. Iris is improved with them. No pictures, sound, titles or text. Kept for 45 days."><Switch label="Journal" on={x.general.journal} onChange={(v) => set('general.journal', v)} /></Setting>
         <Setting name="Export" about="Settings, calibration, command templates, your hand signs, parked thoughts and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
         <Setting name="Recorded examples" about={gone ? 'Deleted.' : 'Landmark numbers of your hands and face from the live view recorder. No pictures.'}><button className="btn" onClick={() => void call('rec.run', 'delete').then(() => setGone(true))}>Delete</button></Setting>
         <Setting name="Delete all data" about={sure ? 'Removes all of that and restarts Iris. This cannot be undone.' : 'Everything listed above. Downloaded models stay.'}>

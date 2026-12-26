@@ -126,6 +126,14 @@ describe('guard and the phone', () => {
     run(3, {})
     expect(view().state).not.toBe('DRIFTING')
   })
+  it('takes a tablet in the hands for work only if the session has one', () => {
+    start(['laptop', 'tablet'])
+    run(120, { ...LAP, held: 'tablet' })
+    expect(view()).toMatchObject({ question: null, step: 'none' })
+    start()
+    run(9, { ...LAP, held: 'tablet' })
+    expect(view().question?.kind).toBe('phone')
+  })
   it('stays quiet about a bent head when paper was chosen', () => {
     start(['laptop', 'paper'])
     run(120, { headDown: true })

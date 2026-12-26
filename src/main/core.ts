@@ -16,6 +16,8 @@ export interface Core {
   windows: WindowInfo[]
   /** The app in use. Stays put while an Iris window has the focus; without one, the topmost window. */
   front: WindowInfo | null
+  /** The window the eyes rest on. Missing or null: nobody knows. */
+  looked?: WindowInfo | null
   /** Last real mouse or keyboard event, and last key press. */
   lastPhysical: number
   lastKey: number

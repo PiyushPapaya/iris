@@ -136,7 +136,9 @@ export const settingsSchema = z.object({
     setupDone: z.boolean().default(false),
     startWithWindows: z.boolean().default(false),
     reducedMotion: z.boolean().default(false),
-    developer: z.boolean().default(false)
+    developer: z.boolean().default(false),
+    /** Writes numbers about every session into the journal, see main/journal.ts. */
+    journal: z.boolean().default(true)
   }).prefault({}),
   devices: z.object({
     cameraAllowed: z.boolean().default(false),

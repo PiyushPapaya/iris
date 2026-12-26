@@ -3,7 +3,7 @@ import { HabitBook, HABITS, HabitSense, isPhone, setHabits, type Habit, type Hab
 import { HABIT_STEPS, lesson, signName, type LessonId, type Take } from '../../engine/lesson'
 import { cut, MotionBook, motionBook, seen, setMotions, type Motion } from '../../engine/motion'
 import { HABIT_PHONE } from '../../engine/phone'
-import { netPose, ownHand, setOwnHand, type Pose } from '../../engine/nets'
+import { limits, netPose, ownHand, setOwnHand, type Pose } from '../../engine/nets'
 import { OwnHand, shapeOf, TAUGHT, type HandSample, type Taught } from '../../engine/personal'
 import { runAir } from '../../replay/air'
 import { GESTURE_NAMES } from '../../shared/labels'
@@ -27,11 +27,11 @@ export const OWN_LIMIT = 6
  * with it, the user's open hand was read right in 12 % of the pictures, without it in 92 %.
  */
 const clear = (all: HandSample[]): HandSample[] => all.filter((s) => s.sign !== 'other' || netPose(Array.from({ length: 21 }, (_, i) => [s.x[i * 3]!, s.x[i * 3 + 1]!, 0]), 1).palm < 0.5)
-const LIMIT = (s: keyof Pose) => (s === 'index' || s === 'middle' || s === 'pinky' ? 0.6 : 0.8)
+const LIMIT = (s: keyof Pose, taught: boolean) => (s === 'index' || s === 'middle' || s === 'pinky' ? limits(taught).pinch : limits(taught).sign)
 
-export const said = (p: Pose): Taught => {
+export const said = (p: Pose, taught = false): Taught => {
   const top = (Object.keys(p) as (keyof Pose)[]).reduce((a, b) => (p[b] > p[a] ? b : a))
-  return p[top] > LIMIT(top) ? top : 'other'
+  return p[top] > LIMIT(top, taught) ? top : 'other'
 }
 /** One pose every third of a second, as Guard sees them. */
 const poses = (d: Taken): HabitSample[] => {
@@ -56,15 +56,15 @@ export function compare(first: Shown[], second: Shown[]): TeachResult[] {
   const own = new OwnHand(clear(first))
   return TAUGHT.map((sign) => {
     const all = second.filter((s) => s.sign === sign)
-    const share = (read: (s: Shown) => Pose) => (all.length ? all.filter((s) => said(read(s)) === sign).length / all.length : 0)
-    return { id: sign, name: signName(sign), before: share((s) => s.net), after: share((s) => mix(s.net, own.look(s.x))), wrong: 0 }
+    const share = (taught: boolean, read: (s: Shown) => Pose) => (all.length ? all.filter((s) => said(read(s), taught) === sign).length / all.length : 0)
+    return { id: sign, name: signName(sign), before: share(false, (s) => s.net), after: share(true, (s) => own.correct(s.net, s.x)?.pose ?? s.net), wrong: 0 }
   })
 }
-const mix = (net: Pose, own: { pose: Pose; trust: number } | null): Pose =>
-  own ? (Object.fromEntries((Object.keys(net) as (keyof Pose)[]).map((k) => [k, net[k] * (1 - own.trust) + own.pose[k] * own.trust])) as Pose) : net
 
-/** The raised hand counts, not the one that presses the key. */
-const raised = (f: VisionFrame) => ownHands(f).sort((a, b) => a[9]![1] - b[9]![1])[0]
+/** Below this the joints are mostly guessed. One hand in a hundred of the test pictures is. */
+const SEEN = 0.2
+/** The raised hand counts, not the one that presses the key, and only while it is seen well: a guess is a bad example. */
+const raised = (f: VisionFrame) => ownHands({ ...f, hands: f.hands?.filter((h) => (h.sure ?? 1) >= SEEN) }).sort((a, b) => a[9]![1] - b[9]![1])[0]
 const shown = (t: Taken): Shown[] => t.frames.flatMap((f) => {
   const hand = raised(f)
   if (!hand) return []
@@ -127,7 +127,10 @@ export class Teacher {
   }
   /** Learns from an answer: this is how the head was held. */
   addHabits(habit: Habit, all: number[][]): void {
-    if (all.length > 0) this.keepHabits([...this.store.habits(), ...all.map((x) => ({ habit, x: rounded(x) }))])
+    // While the face is gone its last pose repeats. The same pose twenty times is one example, and would push out the others.
+    const seen = new Set<string>()
+    const fresh = [...this.store.habits(), ...all.map((x) => ({ habit, x: rounded(x) }))].filter((s) => !seen.has(JSON.stringify(s)) && seen.add(JSON.stringify(s)))
+    if (all.length > 0) this.keepHabits(fresh)
   }
   forgetHabits(): void {
     this.keepHabits([])

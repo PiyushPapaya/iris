@@ -1,14 +1,18 @@
 import { fork, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
-import { AirEngine, type AirEvent, type Button } from '../../engine/hand'
+import { AirEngine, handShape, handSize, ownHands, type AirEvent, type Button } from '../../engine/hand'
+import { shapeOf } from '../../engine/personal'
 import type { AirView } from '../../engine/observe'
 import { ALLOWED_ACTIONS, GESTURES, type Action, type GestureAction, type GestureId } from '../../shared/settings'
 import type { Point, VisionFrame } from '../../shared/signals'
 import { warnIfAdmin } from '../actions'
 import type { Core } from '../core'
+import type { Happened } from '../journal'
 import { clampToDisplays } from '../win32/coords'
 
 const STEP_MS = 8
+/** Whoever reaches for the mouse or the keyboard this soon did not mean the gesture. */
+const UNDONE_MS = 1500
 
 /** Turns hand events into mouse and keyboard input. */
 export class AirController {
@@ -23,6 +27,11 @@ export class AirController {
   /** The button this controller really pressed. */
   private pressed: Button | null = null
   wheel: { at: Point; index: number | null } | null = null
+  /** Told about every gesture once it is known whether it was undone, for the journal. */
+  onHappened: (h: Happened) => void = () => {}
+  private done: (Extract<Happened, { k: 'air' }> & { at: number }) | null = null
+  private seen: VisionFrame | null = null
+  private toldOff = false
 
   constructor(
     private readonly core: Core,
@@ -84,6 +93,7 @@ export class AirController {
   }
 
   onPhysical(): void {
+    this.settle(true)
     this.pausedUntil = this.core.now() + 1000
     this.target = null
     if (this.engine.state.engaged) this.handle(this.engine.suspend())
@@ -94,9 +104,28 @@ export class AirController {
     const s = this.core.state.session
     const zone = this.core.live.zone
     const paper = s?.phase === 'running' && (s.places.includes('paper') || s.places.includes('tablet'))
-    this.engine.suppressScroll = paper === true && (zone === 'paper' || zone === 'tablet' || zone === null)
+    this.engine.suppressScroll = paper === true && (zone === 'paper' || zone === 'tablet' || (zone === null && !this.core.state.gaze.calibrated))
+    this.seen = f
     this.handle(this.engine.frame(f, this.core.now()))
     this.publish()
+  }
+
+  private settle(undone: boolean): void {
+    const d = this.done
+    if (!d) return
+    this.done = null
+    const { at, ...h } = d
+    this.onHappened({ ...h, undone: undone && this.core.now() - at < UNDONE_MS })
+  }
+  private note(id: GestureId): void {
+    this.settle(false)
+    const hand = this.seen && ownHands(this.seen)[0]
+    this.done = { k: 'air', id, undone: false, at: this.core.now(), x: hand ? shapeOf(hand, handSize(hand)) : null, pose: hand ? handShape(hand).pose : null }
+    // A gesture that is switched off looks like one that was not seen.
+    if (this.core.settings.air.unsure.includes(id) && !this.toldOff) {
+      this.toldOff = true
+      this.core.hint('Seen, but this gesture is off until you teach it: Training, Movements')
+    }
   }
 
   private publish(): void {
@@ -116,6 +145,7 @@ export class AirController {
   /** Runs faster than the camera, so the cursor glides between two hand positions. */
   private step(): void {
     const now = this.core.now()
+    if (this.done && now - this.done.at >= UNDONE_MS) this.settle(false)
     if (now >= this.pausedUntil) this.handle(this.engine.tick(now))
     this.publish()
     if (!this.target) return
@@ -142,6 +172,7 @@ export class AirController {
     for (const e of events) {
       if (e.type === 'gesture') {
         this.core.state.air.lastGesture = { id: e.id, at: this.core.now() }
+        if (!practice) this.note(e.id)
         this.core.changed()
       }
       if (practice && e.type !== 'move') continue

@@ -28,6 +28,10 @@ describe('the current activity', () => {
     const a = say('UNKNOWN', null, base, { place: null, because: null })
     expect([a.fits, sureWord(a.sure)]).toEqual(['unknown', 'Not clear'])
   })
+  it('names what is looked at, not where the keyboard is', () => {
+    const a = say('FOCUSED', null, base, { place: 'display 1', because: null, looking: 'Claude' })
+    expect(a).toMatchObject({ text: 'Looking at Claude', fits: 'yes', reason: 'Eyes on display 1, typing or clicking in OneNote' })
+  })
   it('names paper and the phone', () => {
     expect(say('FOCUSED', null, { ...base, eyes: 'paper' }, { place: 'paper', because: null }).text).toBe('Working on paper')
     expect(say('DRIFTING', { source: 'phone', key: 'phone', label: 'Phone', text: 'Phone in hand', target: null }, base, { place: null, because: null })).toMatchObject({ text: 'On your phone', fits: 'no' })
