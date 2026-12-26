@@ -131,6 +131,14 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - **UniGaze** (ViT-B/16) reads the line of sight. Smaller ones (L2CS, MobileGaze) were only 4 to 9 % better than MediaPipe's numbers and were rejected. Its licence forbids commercial use (ModelGo MG-NC-RAI-2.0): **if Iris is ever sold, it has to go.** Without it Iris works the old way. The weights are not in git; `npm install` downloads them and checks them.
 - **RTMPose-hand** (Apache 2.0) places the joints. It is in `assets/models`.
 - **D-FINE** medium, trained on Objects365 (Apache 2.0), finds things. It knows tablets and paper, which the 80 names of COCO do not. The small size found fewer phones and books, half precision was not faster. EfficientDet-Lite2 stands in where it does not run.
-- All run in the camera window on the graphics chip with onnxruntime-web. Only their numbers leave it. The runtime does one thing at a time: loading, freeing and running go through one queue in `main.ts`.
+- All run in the camera window with onnxruntime-web. Only their numbers leave it.
+- Every network has a thread and a runtime of its own (`aside.worker.ts`), so none waits for another. Within one, loading, freeing and running go through one queue, because a runtime does one thing at a time.
+- Line of sight and hand joints run on the neural processor through WebNN: 6 and 5 times as fast, and out of the way of everything else. Things do not: slower there, and with different answers.
+- The neural processor has to prove its speed when a network is loaded, because Chromium may quietly use a slower chip. Otherwise the graphics chip takes over.
+- The finer hand network follows a hand from picture to picture. MediaPipe looks every 150 ms which hands there are, and at once when the finer one lost its hand. A hand that MediaPipe does not see is gone, whatever the finer one says.
+- The face runs on the processor: as quick as on the graphics chip alone, and the hands need that one.
+- Every network sends its own result with the time of its picture, instead of one message per picture.
+- The threads get rules of their own for what they may load (`protocol.ts`). They hold pictures and do not take over the page's rules. The runtime needs `unsafe-eval` for WebNN, so only the threads allow it, not the page.
+- Not done, because it would not help: reading fewer pixels back and cutting on the graphics chip (0.1 to 0.5 ms), a rate for the line of sight that follows the load (it has a chip of its own now).
 - The line of sight is used only if every display and device was set up with it. Scores of the two ways cannot be compared.
 - Points of the finer network tremble where a joint is hidden. Such a joint follows slower, the less surely it was seen.

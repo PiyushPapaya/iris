@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { buildSurface, DriftWatch, GAZE_FEATURES, GazeModel, robustMean, solve, Steady } from '../src/engine/gaze'
-import { AirEngine, handShape, wheelIndex, type AirEvent } from '../src/engine/hand'
+import { AirEngine, handShape, ownHands, wheelIndex, type AirEvent } from '../src/engine/hand'
 import { LipRecognizer, prepare } from '../src/engine/lips'
 import { OneEuro } from '../src/engine/oneEuro'
+import { limitAt } from '../src/engine/pace'
 import { gazeFeatures, lipFrames, synthFace, synthHand, type HandPose } from '../src/engine/synth'
 import { defaultSettings, DEFAULT_COMMANDS } from '../src/shared/settings'
 import type { VisionFrame } from '../src/shared/signals'
@@ -30,9 +31,10 @@ class Rig {
   t = 1000
   air = new AirEngine(cfg)
   log: AirEvent[] = []
+  constructor(private readonly step = 33) {}
   hand(p: HandPose, frames = 1, step?: (i: number) => Partial<HandPose>): this {
     for (let i = 0; i < frames; i++) {
-      this.t += 33
+      this.t += this.step
       const f: VisionFrame = { t: this.t, latency: 10, fps: 30, light: 0.5, face: synthFace(), hands: [{ score: 0.9, right: true, points: synthHand({ ...p, ...step?.(i) }) }] }
       this.log.push(...this.air.frame(f, this.t), ...this.air.tick(this.t))
     }
@@ -165,6 +167,33 @@ describe('air control', () => {
       expect(r.log.filter((e) => e.type === 'swipe')).toEqual([{ type: 'swipe', action }])
     }
   })
+  it('clicks, swipes and opens the wheel with seven or ten pictures a second too', () => {
+    for (const step of [100, 140]) {
+      const n = (ms: number) => Math.ceil(ms / step)
+      const r = new Rig(step).hand({ pose: 'palm' }, n(700))
+      expect(r.types()).toEqual(['engage'])
+      r.hand({ pose: 'point' }, n(400)).hand({ pose: 'point', pinch: 'index' }, 2).hand({ pose: 'point' }, 2)
+      expect(r.types()).toEqual(['engage', 'down:left', 'up:left'])
+      const f = new Rig(step).hand({ pose: 'palm' }, n(700)).hand({ pose: 'fist' }, n(500))
+      expect(f.types()).toEqual(['engage', 'wheelOpen'])
+      const s = new Rig(step).hand({ pose: 'palm' }, n(900)).hand({ pose: 'palm' }, n(600), (i) => ({ x: 0.8 - Math.min(1, ((i + 1) * step) / 300) * 0.4 }))
+      expect(s.log.filter((e) => e.type === 'swipe')).toEqual([{ type: 'swipe', action: 'previousApp' }])
+    }
+  })
+  it('holds a drag through one late picture at a low rate, and lets go soon after', () => {
+    const r = new Rig(180).hand({ pose: 'palm' }, 5).hand({ pose: 'point' }, 3).hand({ pose: 'point', pinch: 'index' }, 3)
+    r.none(230)
+    expect(r.types()).toEqual(['engage', 'down:left'])
+    r.none(250)
+    expect(r.types()).toEqual(['engage', 'down:left', 'up:left'])
+  })
+  it('stretches a limit only for a pace, not for one late picture', () => {
+    expect(limitAt(120, [0, 33, 66, 99, 132])).toBe(120)
+    expect(limitAt(120, [0, 33, 66, 266, 299])).toBe(120)
+    expect(limitAt(120, [0, 100, 200, 300])).toBeCloseTo(220)
+    expect(limitAt(120, [0, 390, 780, 1170])).toBeCloseTo(440)
+    expect(limitAt(120, [0, 900, 1800, 2700])).toBe(120)
+  })
   it('freezes with a fist', () => {
     const r = new Rig()
     r.air.configure({ ...cfg, mapping: { ...cfg.mapping, fist: 'freeze' } })
@@ -204,6 +233,12 @@ describe('air control', () => {
       r.log.push(...r.air.frame({ t: r.t, latency: 0, fps: 30, light: 0.5, face: { ...synthFace(), x: 0.2, size: 0.12 }, hands: [{ score: 1, right: true, points: synthHand({ pose: 'palm', x: 1.5 }) }] }, r.t))
     }
     expect(r.log).toEqual([])
+  })
+  it('ignores them too when the hands come without the face', () => {
+    const far = { t: 0, latency: 0, fps: 30, light: 0.5, hands: [{ score: 1, right: true, points: synthHand({ pose: 'palm', x: 1.5 }) }] }
+    expect(ownHands(far)).toHaveLength(1)
+    expect(ownHands({ ...far, user: { x: 0.2, y: 0.4, size: 0.12 } })).toEqual([])
+    expect(ownHands({ ...far, user: { x: 1.4, y: 0.4, size: 0.12 } })).toHaveLength(1)
   })
   it('reads the basic hand shapes', () => {
     expect(handShape(synthHand({ pose: 'palm' }))).toMatchObject({ palmOpen: true, fist: false, scrollPose: false })

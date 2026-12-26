@@ -138,6 +138,7 @@ npm run shots      # photographs every screen at 100% and 150%, over white and b
 npm run camera -- file.mjpeg          # real camera pipeline with a video file as the webcam
 npm run replay                        # recordings through the engines, see above
 node scripts/live.mjs file.mjpeg      # live view and recorder with the real models and a video file
+node scripts/speed.mjs file.mjpeg     # how often every network runs, how long it takes and how old its results are
 node scripts/dictate.mjs file.wav     # dictates a sound file through the whole program and times it
 npm run extension                     # browser extension in a real Chromium
 node scripts/shield.mjs file.mjpeg    # who sees Iris in a screenshot, and what Guard's own capture gets

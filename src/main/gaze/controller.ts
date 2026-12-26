@@ -287,10 +287,11 @@ export class GazeController {
   // Live --------------------------------------------------------------------
 
   onFrame(f: VisionFrame): void {
-    if (f.face === undefined) return
-    const now = this.core.now()
+    const face = f.sight ? f.sight.face : f.face
+    if (face === undefined) return
+    // The line of sight belongs to a picture that is some moments old.
+    const now = this.core.now() - (f.sight ? Math.max(0, Date.now() - f.sight.at) : 0)
     const live = this.core.live
-    const face = f.face
     const usable = face !== null && face.confidence > 0.5 && f.light > 0.06
     if (!usable) {
       const b = this.below

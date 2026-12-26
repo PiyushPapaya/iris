@@ -1,4 +1,6 @@
 import type { InferenceSession } from 'onnxruntime-web/webgpu'
+import { Pace } from '../../engine/pace'
+import { onChip, type Chip } from './chip'
 
 /**
  * RTMPose for hands (Apache-2.0). MediaPipe finds and follows a hand, this network then looks closely at it.
@@ -56,15 +58,30 @@ export function joints(x: ArrayLike<number>, y: ArrayLike<number>, c: Cut): Join
 
 /** A hand seen this long ago says nothing about where its joints are now. */
 const OLD_MS = 150
-/**
- * A joint that is hidden jumps between two places that are both likely. It follows slower the less surely it was seen, within
- * the hand, so a hand that moves as a whole is not held back. A joint that is seen clearly is taken as it is.
- */
 const place = (h: readonly XY[]): { at: XY; size: number } => ({
   at: [(h[5]![0] + h[9]![0]) / 2, (h[5]![1] + h[9]![1]) / 2],
   size: Math.max(Math.hypot(h[0]![0] - h[9]![0], h[0]![1] - h[9]![1]), Math.hypot(h[5]![0] - h[17]![0], h[5]![1] - h[17]![1]), 1)
 })
+/** Joints that are surer than this on average are no guess. */
+export const CLEAR = 0.35
+/**
+ * Whether these are the joints of the hand that was there a picture ago. `near`: clearly seen, about as large and about where
+ * it was. `far`: the same hand, but it moved so much that it was only half inside the cut-out. Null: a guess of the network.
+ */
+export function same(before: readonly XY[], now: readonly Joint[]): 'near' | 'far' | null {
+  const [a, b] = [place(before), place(now)]
+  const sure = now.reduce((n, q) => n + q[2], 0) / now.length
+  if (sure <= CLEAR || b.size < a.size * 0.7 || b.size > a.size * 1.4) return null
+  const way = Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) / a.size
+  return way < 0.3 ? 'near' : way < 1.3 ? 'far' : null
+}
+
+/**
+ * A joint that is hidden jumps between two places that are both likely. It follows slower the less surely it was seen, within
+ * the hand, so a hand that moves as a whole is not held back. A joint that is seen clearly is taken as it is.
+ */
 export class Calm {
+  private readonly pace = new Pace()
   private last: { t: number; at: XY; form: [number, number][]; off: Joint[]; used: boolean }[] = []
 
   /**
@@ -73,15 +90,16 @@ export class Calm {
    */
   guess(rough: readonly XY[], t: number): Joint[] | null {
     const { at, size } = place(rough)
-    const l = this.last.find((x) => t - x.t < OLD_MS && Math.hypot(x.at[0] - at[0], x.at[1] - at[1]) < size)
+    const l = this.last.find((x) => t - x.t < this.pace.limit(OLD_MS) && Math.hypot(x.at[0] - at[0], x.at[1] - at[1]) < size)
     if (!l || l.used) return null
     l.used = true
     return rough.map(([x, y], i): Joint => [x + l.off[i]![0] * size, y + l.off[i]![1] * size, l.off[i]![2]])
   }
 
   add(now: Joint[], t: number, rough: readonly XY[]): Joint[] {
+    this.pace.see(t)
     const { at, size } = place(now)
-    this.last = this.last.filter((l) => t - l.t < OLD_MS)
+    this.last = this.last.filter((l) => t - l.t < this.pace.limit(OLD_MS))
     const same = this.last.find((l) => l.t < t && Math.hypot(l.at[0] - at[0], l.at[1] - at[1]) < size)
     const form = now.map(([x, y, sure], i): [number, number] => {
       const p: [number, number] = [(x - at[0]) / size, (y - at[1]) / size]
@@ -100,11 +118,11 @@ export class Calm {
 export class FineHand {
   private readonly pen = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!
   private readonly input = new Float32Array(3 * SIZE * SIZE)
-  private constructor(private readonly ort: Ort, private readonly net: InferenceSession) {}
+  private constructor(private readonly ort: Ort, private readonly net: InferenceSession, readonly chip: Chip) {}
 
   static async load(ort: Ort, url: string): Promise<FineHand> {
-    const net = await ort.InferenceSession.create(url, { executionProviders: ['webgpu'], freeDimensionOverrides: { batch: 1 }, logSeverityLevel: 3 })
-    return new FineHand(ort, net)
+    const { net, chip } = await onChip(ort, url, { freeDimensionOverrides: { batch: 1 } }, 15, (n) => n.run({ input: new ort.Tensor('float32', new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) }))
+    return new FineHand(ort, net, chip)
   }
 
   /** `hand` is where the hand roughly is, in pixels of the picture. */

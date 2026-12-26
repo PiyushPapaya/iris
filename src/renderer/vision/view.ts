@@ -4,25 +4,32 @@ import type { Thing, VisionFrame } from '../../shared/signals'
 
 /**
  * The live view is drawn in the window that owns the camera. A picture goes from the camera to the
- * canvas and is replaced by the next one; it is never copied, sent or stored.
+ * canvas and is replaced by the next one. Copies only go to the threads of this window; it is never sent or stored.
  */
 export type Box = [x: number, y: number, width: number, height: number, score: number]
-type Model = 'camera' | 'face' | 'hands' | 'phone'
+type Model = 'camera' | 'face' | 'hands' | 'look' | 'phone'
 type P = { x: number; y: number }
 
 export const stage: { canvas: HTMLCanvasElement | null; picture: boolean } = { canvas: null, picture: true }
 let close: (() => void) | null = null
 let open = false
 
-const log: Record<Model, { t: number; ms: number }[]> = { camera: [], face: [], hands: [], phone: [] }
-export function ran(m: Model, ms: number): void {
-  const now = performance.now()
-  log[m] = [...log[m].filter((x) => now - x.t < 3000), { t: now, ms }]
+/** scripts/speed.mjs asks for this list. `age` is that of the picture. Numbers only. */
+export function trace(part: string, ms: number, age: number | null = null): void {
+  ;(globalThis as { irisTrace?: unknown[] }).irisTrace?.push([part, performance.now(), ms, age])
 }
-/** Real runs per second and mean duration over the last three seconds. */
-export function stats(m: Model): { rate: number; ms: number } | null {
+const log: Record<Model, { t: number; ms: number; age: number }[]> = { camera: [], face: [], hands: [], look: [], phone: [] }
+/** `t0` is when the picture arrived. */
+export function ran(m: Model, ms: number, t0: number): void {
+  const now = performance.now()
+  log[m] = [...log[m].filter((x) => now - x.t < 3000), { t: now, ms, age: now - t0 }]
+  if (m !== 'camera') trace(m, ms, now - t0)
+}
+/** Real runs per second over the last three seconds, how long one takes and how old its picture is when the answer is there. */
+export function stats(m: Model): { rate: number; ms: number; age: number } | null {
   const l = log[m].filter((x) => performance.now() - x.t < 3000)
-  return l.length < 2 ? null : { rate: ((l.length - 1) * 1000) / (l.at(-1)!.t - l[0]!.t), ms: l.reduce((n, x) => n + x.ms, 0) / l.length }
+  const mean = (k: 'ms' | 'age') => l.reduce((n, x) => n + x[k], 0) / l.length
+  return l.length < 2 ? null : { rate: ((l.length - 1) * 1000) / (l.at(-1)!.t - l[0]!.t), ms: mean('ms'), age: mean('age') }
 }
 
 export function setView(on: boolean): void {
@@ -48,19 +55,23 @@ const IRIS = [468, 473]
 const BONES = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [5, 9, 10, 11, 12], [9, 13, 14, 15, 16], [13, 17, 18, 19, 20], [0, 17]]
 
 /** Models run at different rates, so the last result of each stays until the next one. `aim` is the line of sight, right and down, 0 into the camera. */
-const seen: { face: P[] | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, aim: null, hands: [], phones: [], things: [] }
+const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[] } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [] }
 
-export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P[] | null | undefined, phones: Box[] | undefined): void {
-  if (frame) ran('camera', 0)
-  if (outline !== undefined) {
-    seen.face = outline
-    // Until the slower network looks again, its last line of sight stays.
-    if (f.face?.ray) seen.aim = [f.face.ray[0]!, -f.face.ray[1]!].map((cm) => cm / Math.hypot(cm, 50 - f.face!.gaze[13]! * 50))
-    else if (!f.face) seen.aim = null
-  }
+/** Takes over what a network found. It is drawn on the pictures from now on. */
+export function take(f: Partial<VisionFrame>, outline?: P[] | null, phones?: Box[]): void {
+  if (outline !== undefined) seen.face = outline
+  if (f.face !== undefined) seen.plain = f.face
+  if (f.face === null) seen.aim = null
+  const { sight } = f
+  if (sight?.face.ray) seen.aim = [sight.face.ray[0]!, -sight.face.ray[1]!].map((cm) => cm / Math.hypot(cm, 50 - sight.face.gaze[13]! * 50))
   if (f.hands !== undefined) seen.hands = f.hands
   if (phones !== undefined) seen.phones = phones
   if (f.things !== undefined) seen.things = f.things
+}
+
+/** Draws every picture of the camera, with the last answer of each network. */
+export function drawPicture(frame: VideoFrame | null): void {
+  if (frame) ran('camera', 0, performance.now())
   const c = stage.canvas
   const g = c?.getContext('2d')
   if (!c || !g) return
@@ -120,7 +131,7 @@ export function drawPicture(frame: VideoFrame | null, f: VisionFrame, outline: P
       const [x, y] = at(i)
       path([[x, y], [x + seen.aim[0]! * 160 * u, y + seen.aim[1]! * 160 * u]], false)
     }
-  } else if (!frame && f.face) path(circle(f.face.x * H, f.face.y * H, (f.face.size * H) * 0.4, (f.face.size * H) / 2), true)
+  } else if (!frame && seen.plain) path(circle(seen.plain.x * H, seen.plain.y * H, (seen.plain.size * H) * 0.4, (seen.plain.size * H) / 2), true)
   for (const h of seen.hands) {
     const at = (i: number): [number, number] => [h.points[i]![0] * H, h.points[i]![1] * H]
     // A hand that is seen badly is drawn faintly. Iris learns nothing from it.

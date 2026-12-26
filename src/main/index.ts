@@ -58,6 +58,8 @@ app.setPath('userData', process.env['IRIS_DATA'] ?? (SIM ? `${dataDir}-sim` : da
 registerScheme()
 // Without this Chromium stops painting covered transparent windows and slows the hidden camera window.
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion')
+// Lets the camera window use the neural processor, see renderer/vision/chip.ts. Only pages of Iris itself are ever loaded.
+app.commandLine.appendSwitch('enable-features', 'WebMachineLearningNeuralNetwork')
 app.on('window-all-closed', () => {})
 
 if (!app.requestSingleInstanceLock()) app.exit(0)

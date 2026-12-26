@@ -1,4 +1,5 @@
 import type { InferenceSession } from 'onnxruntime-web/webgpu'
+import { onChip, type Chip } from './chip'
 
 /**
  * UniGaze, base size: a network that reads where the eyes point from the picture of the whole face, also of a turned head.
@@ -26,11 +27,11 @@ export function faceCut(l: P[], m: ArrayLike<number>, W: number, H: number): { x
 export class FineLook {
   private readonly pen = new OffscreenCanvas(SIZE, SIZE).getContext('2d', { willReadFrequently: true })!
   private readonly input = new Float32Array(3 * SIZE * SIZE)
-  private constructor(private readonly ort: Ort, private readonly net: InferenceSession) {}
+  private constructor(private readonly ort: Ort, private readonly net: InferenceSession, readonly chip: Chip) {}
 
   static async load(ort: Ort, graph: string, weights: string): Promise<FineLook> {
-    const net = await ort.InferenceSession.create(graph, { executionProviders: ['webgpu'], externalData: [{ path: 'gaze_fine.bin', data: weights }], logSeverityLevel: 3 })
-    return new FineLook(ort, net)
+    const { net, chip } = await onChip(ort, graph, { externalData: [{ path: 'gaze_fine.bin', data: weights }] }, 35, (n) => n.run({ input: new ort.Tensor('float32', new Float32Array(3 * SIZE * SIZE), [1, 3, SIZE, SIZE]) }))
+    return new FineLook(ort, net, chip)
   }
 
   /** Where the eyes point, up and sideways, in radians, as seen from the level face cut-out. */

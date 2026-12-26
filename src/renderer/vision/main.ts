@@ -1,14 +1,15 @@
-import { FaceLandmarker, FilesetResolver, GestureRecognizer, HandLandmarker, ObjectDetector, type ObjectDetectorResult } from '@mediapipe/tasks-vision'
+import { FilesetResolver, GestureRecognizer, ObjectDetector, type ObjectDetectorResult } from '@mediapipe/tasks-vision'
 import { FACE_POINTS, RECOGNIZED, SHAPES, type RecFrame } from '../../shared/recording'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
 import { THINGS, type ThingKind } from '../../shared/signals'
 import { ThingTracker } from '../../engine/things'
 import { gazeOf, lipsOf, rayOf } from './features'
-import { Calm, FineHand } from './fine'
-import { FineLook } from './look'
-import { FineSpot, HEIGHT, WIDTH, type Area, type Kind, type Spotted } from './spot'
+import { Calm, CLEAR, same, type Joint } from './fine'
+import { Aside } from './aside'
+import type { Faces, Hands } from './aside.worker'
+import { HEIGHT, WIDTH, type Area, type Kind, type Spotted } from './spot'
 import { record } from './mic'
-import { drawPicture, ran, setView, type Box } from './view'
+import { drawPicture, ran, setView, take, trace, type Box } from './view'
 
 /** Owns the camera. Frames are looked at and dropped here; only numbers leave this window. */
 const RES = 'iris://app/res'
@@ -27,59 +28,34 @@ class Lazy<T extends Closable> {
   value: T | null = null
   private loading = false
   private failed = 0
-  constructor(private readonly make: () => Promise<T>, private readonly turn: <R>(f: () => Promise<R>) => Promise<R> = (f) => f()) {}
+  constructor(private readonly make: () => Promise<T>) {}
   want(on: boolean): T | null {
     if (!on) {
-      const old = this.value
-      if (old) void this.turn(async () => old.close())
+      void this.value?.close()
       this.value = null
       this.failed = 0
     } else if (!this.value && !this.loading && this.failed < 3) {
       this.loading = true
-      this.turn(this.make).then((v) => (this.value = v), (e: unknown) => {
+      this.make().then((v) => (this.value = v), (e: unknown) => {
         this.failed++
         console.error('model failed', e)
       }).finally(() => (this.loading = false))
     }
     return this.value
   }
-  /** It does not run on this computer. */
-  get hopeless(): boolean {
-    return this.failed >= 3
-  }
 }
 const base = (name: string) => ({ baseOptions: { modelAssetPath: `${RES}/models/${name}`, delegate: 'GPU' as const }, runningMode: 'VIDEO' as const })
-const face = new Lazy(async () => FaceLandmarker.createFromOptions(await files, { ...base('face_landmarker.task'), numFaces: 3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true }))
-const hands = new Lazy(async () => HandLandmarker.createFromOptions(await files, { ...base('hand_landmarker.task'), numHands: 4, minHandDetectionConfidence: 0.4, minTrackingConfidence: 0.5 }))
 const detector = (name: string, also: string[] = []) => new Lazy(async () => ObjectDetector.createFromOptions(await files, { ...base(name), scoreThreshold: 0.1, maxResults: also.length > 0 ? 12 : 3, categoryAllowlist: ['cell phone', ...also] }))
-const runtime = async () => {
-  const ort = await import('onnxruntime-web/webgpu')
-  ort.env.wasm.wasmPaths = `${RES}/ort/`
-  ort.env.wasm.numThreads = 1
-  return ort
-}
-/**
- * The runtime does one thing at a time. A network that is set up or freed while another one works breaks all of them, so it
- * waits for the work, and meanwhile the frames do without.
- */
-let before: Promise<unknown> = Promise.resolve()
-let working: Promise<unknown> = Promise.resolve()
-let setting = 0
-const inTurn = <T>(f: () => Promise<T>): Promise<T> => {
-  setting++
-  const mine = before.then(() => working).then(f)
-  before = mine.catch(() => {}).then(() => setting--)
-  return mine
-}
-const work = <T>(f: () => Promise<T>): Promise<T> => {
-  const mine = f()
-  working = mine.catch(() => {})
-  return mine
-}
-const fine = new Lazy(async () => FineHand.load(await runtime(), `${RES}/models/hand_fine.onnx`), inTurn)
-const sight = new Lazy(async () => FineLook.load(await runtime(), `${RES}/models/gaze_fine.onnx`, `${RES}/models/gaze_fine.bin`), inTurn)
+const face = new Aside('face')
+/** MediaPipe: finds the hands. */
+const hands = new Aside('find')
+const fine = new Aside('hand')
+const sight = new Aside('look')
+const spots = new Aside('spot')
 /** On a slow graphics chip the second look costs more than it gives. Gestures need the speed. */
 const FINE_MS = 60
+/** How often MediaPipe looks for hands while the finer network follows the known ones. */
+const FIND_MS = 150
 const SIGHT_MS = 150
 const SPOT_MS = 300
 /** With no hand in sight for a while, looking for one this often is enough. */
@@ -87,7 +63,6 @@ const SEARCH = 12
 const SEARCH_AFTER_MS = 3000
 /** The first runs compile a network and say nothing about its speed. */
 const usual = (mean: number, ms: number) => Math.min(mean * 0.95 + ms * 0.05, mean + 1)
-const spots = new Lazy(async () => FineSpot.load(await runtime(), `${RES}/models/things_fine.onnx`), inTurn)
 /** Stands in where the larger network does not run. */
 const phone = detector('efficientdet_lite2.tflite', Object.values(THINGS).flat())
 // Only for recordings: other models look at the same moments, so they can be compared later without pictures.
@@ -224,17 +199,49 @@ function fast(hand: number[][], before: number[][][], ms: number): boolean {
   return way < 2 && (way / Math.max(ms, 1)) * 1000 > FAST
 }
 
+/** What MediaPipe found a moment ago, with the joints that were followed since. A hand it does not see is gone, a new one is added. */
+function merge<T extends { points: number[][]; sure?: number | undefined }>(known: T[], found: T[]): T[] {
+  const left = [...known]
+  return found.map((f) => {
+    const [a, b] = [f.points[0]!, f.points[9]!]
+    const size = Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!)
+    const far = (k: T) => Math.hypot(k.points[9]![0]! - b[0]!, k.points[9]![1]! - b[1]!) / size
+    const best = left.sort((x, y) => far(x) - far(y))[0]
+    if (!best || far(best) > 2) return f
+    left.shift()
+    return (best.sure ?? 0) > CLEAR ? { ...f, points: best.points, sure: best.sure } : f
+  })
+}
+
 const short = (v: number) => Math.round(v * 1e5) / 1e5
 
+/** One picture of the camera. `t0` is when it was there, on the clock of this page, and `at` the same moment on the wall clock. */
+interface Picture { frame: VideoFrame; t0: number; at: number; stamp: number }
+type Raw = Pick<RecFrame, 'faceRaw' | 'handsWorld' | 'phones' | 'extra'>
+
+/** While a hand moves fast, the slow networks wait this long for the graphics chip to be free of it. */
+const QUICK_MS = 250
+/** But never longer than this many of their turns. */
+const PATIENCE = 2.5
+/** With a hand in sight, more than this only takes speed from the hand, unless it has a chip of its own. */
+const LOOK_BESIDE = 7
+/** Someone who looked away or is covered by their own hand for this long is still where they were. */
+const USER_MS = 1000
+
+/**
+ * Takes every picture of the camera, draws it, and hands it to whichever network is free. The hands come first and wait for
+ * nobody, the face runs between them, and the larger networks work on copies in aside.worker.ts.
+ */
 async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   // A queue of one: old frames are dropped, never worked off.
   const reader = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 }).readable.getReader()
-  const last = { face: 0, hands: 0, phone: 0, look: 0, light: 0, sent: 0 }
-  const times: number[] = []
+  const last = { face: 0, hands: 0, find: 0, phone: 0, look: 0, light: 0, sent: 0 }
+  let times: number[] = []
   let lum = { mean: 0.5, spread: 0.2, colour: 0.1 }
   let lastHands: number[][][] = []
   let handsAt = 0
   let handSeen = performance.now()
+  let quickAt = -1e9
   const tracker = new ThingTracker<Kind>()
   let turn = 0
   const calm = new Calm()
@@ -246,6 +253,177 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   let flatSince: number | null = null
   let stamp = 0
   let detail = ''
+  let quickest = Infinity
+
+  /** Every network reports on its own, with the time of its picture. */
+  const send = (p: Picture, found: Partial<VisionFrame>, raw: Raw = {}, ms: RecFrame['ms'] = {}): void => {
+    if (mine !== epoch) return
+    const now = performance.now()
+    last.sent = now
+    if (!times.includes(p.t0)) times.push(p.t0)
+    times = times.filter((t) => t >= now - 1000)
+    const out: VisionFrame = { t: p.at, latency: now - p.t0, fps: times.length, light: lum.mean, ...found }
+    void window.iris.call('vision.frame', out)
+    if (rates.record) void window.iris.call('vision.record', { ...out, ...raw, t: Date.now(), at: p.at, ms })
+  }
+  const failed = (e: unknown) => console.error('frame failed', e)
+
+  type Hand = NonNullable<VisionFrame['hands']>[number]
+  /** The hands with their newest joints. */
+  let known: Hand[] = []
+  /** The finer network does not see the hand clearly any more, so MediaPipe has to say where it is. */
+  let lost = true
+  /** Seen by MediaPipe, but not clearly enough to be followed. They wait for its next look. */
+  const unclear = new WeakSet<Hand>()
+  let finding = false
+  let following: Promise<void> | null = null
+
+  let user: { t: number; x: number; y: number; size: number } | null = null
+  const tell = (p: Picture, found: Hand[], ms: number, raw: Raw = {}): void => {
+    const main = closer(found.map((x) => x.points))
+    if (main.some((i) => fast(found[i]!.points, lastHands, p.t0 - handsAt))) quickAt = p.t0
+    known = found
+    lastHands = found.map((x) => x.points)
+    handsAt = p.t0
+    if (found.length > 0) handSeen = p.t0
+    ran('hands', ms, p.t0)
+    take({ hands: found })
+    send(p, { hands: found, ...(user && p.t0 - user.t < USER_MS ? { user: { x: user.x, y: user.y, size: user.size } } : {}) }, raw, { hands: ms })
+  }
+  type Spots = (readonly [x: number, y: number])[]
+  const pixels = ({ points }: Hand, { displayWidth: W, displayHeight: H }: VideoFrame): Spots => points.map(([u, v]) => [W - u! * H, v! * H])
+  /** A close look at one hand. `seen` is false when it is not clearly there. */
+  const closeLook = async (frame: VideoFrame, x: Hand): Promise<{ rough: Spots; joints: Joint[]; seen: boolean }> => {
+    let rough: Spots = pixels(x, frame)
+    for (let again = false; ; again = true) {
+      const { value: joints, ms } = await fine.run<Joint[]>({ do: 'hand', frame: frame.clone(), rough })
+      fineMs = usual(fineMs, ms)
+      trace(`hands.fine ${fine.chip}`, ms)
+      const is = same(rough, joints)
+      if (is !== 'far' || again || fine.chip !== 'npu') return { rough, joints, seen: is === 'near' }
+      rough = joints.map(([u, v]) => [u, v])
+    }
+  }
+  const set = (x: Hand, joints: Joint[], { displayWidth: W, displayHeight: H }: VideoFrame): Hand => ({ ...x, points: x.points.map((q, j) => [(W - joints[j]![0]) / H, joints[j]![1] / H, q[2]]), sure: joints.reduce((n, q) => n + q[2], 0) / joints.length })
+
+  /**
+   * On the neural processor the finer network is quick enough to follow a hand from picture to picture by itself. MediaPipe
+   * takes four times as long and needs the graphics chip, so it only checks now and then which hands there are.
+   */
+  const follow = async (p: Picture): Promise<void> => {
+    const from = performance.now()
+    const frame = p.frame.clone()
+    try {
+      const were = known
+      const out = [...were]
+      for (const [n, i] of closer(were.map((x) => x.points)).entries()) {
+        if (unclear.has(were[i]!)) continue
+        const { rough, joints, seen } = await closeLook(frame, were[i]!)
+        if (seen) out[i] = set(were[i]!, calm.add(joints, p.t0, rough), frame)
+        else if (n === 0 || (were[i]!.sure ?? 0) > CLEAR) {
+          lost = true
+          return
+        } else unclear.add(were[i]!)
+      }
+      if (mine === epoch && known === were) tell(p, out, performance.now() - from)
+    } finally {
+      frame.close()
+    }
+  }
+
+  const find = async (p: Picture, exact: boolean): Promise<void> => {
+    const from = performance.now()
+    const frame = p.frame.clone()
+    try {
+      const { value: r, ms } = await hands.run<Hands>({ do: 'find', frame: frame.clone(), stamp: p.stamp })
+      trace('hands.find', ms)
+      await following
+      if (mine !== epoch) return
+      const [W, H] = [frame.displayWidth, frame.displayHeight]
+      const out = r.landmarks.map((l, i): Hand => ({
+        score: r.handedness[i]?.[0]?.score ?? 0, right: r.handedness[i]?.[0]?.categoryName === 'Left',
+        points: l.map((q) => [((1 - q.x) * W) / H, q.y, q.z] as [number, number, number])
+      }))
+      // While the hands are followed, their joints are newer than this. Only hands that came or went are news.
+      if (!lost && p.t0 < handsAt) {
+        known = merge(known, out)
+        lost = known.length === 0
+        if (lost) tell(p, [], performance.now() - from)
+        return
+      }
+      const raw: Raw = rates.record ? { handsWorld: r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number])) } : {}
+      const npu = fine.chip === 'npu'
+      if (exact) for (const i of closer(out.map((x) => x.points))) {
+        // A swipe is blurred. On the graphics chip the finer network also takes too long for it.
+        if (!npu && fast(out[i]!.points, lastHands, p.t0 - handsAt)) {
+          quickAt = p.t0
+          continue
+        }
+        const guess = npu ? null : calm.guess(pixels(out[i]!, frame), p.t0)
+        if (guess) out[i] = set(out[i]!, guess, frame)
+        else {
+          const { rough, joints, seen } = await closeLook(frame, out[i]!)
+          if (!npu || seen) out[i] = set(out[i]!, calm.add(joints, p.t0, rough), frame)
+        }
+      }
+      if (mine !== epoch) return
+      lost = !exact || !npu || out.length === 0
+      tell(p, out, performance.now() - from, raw)
+    } finally {
+      frame.close()
+    }
+  }
+
+  /** The face of the user, and what the line of sight needs from the same picture. */
+  const lookAtFace = (p: Picture, r: Faces, ms: number): { face: NonNullable<VisionFrame['face']>; l: { x: number; y: number }[]; m: number[] } | null => {
+    const aspect = p.frame.displayWidth / p.frame.displayHeight
+    const flip = (x: number) => (1 - x) * aspect
+    const size = (l: { x: number }[]) => Math.abs(l[454]!.x - l[234]!.x) * aspect
+    // The user is the large face near the middle.
+    const best = r.faceLandmarks.map((l, i) => ({ l, i, score: size(l) - Math.abs(l[1]!.x - 0.5) * 0.5 })).sort((a, b) => b.score - a.score)[0]
+    const m = best && r.facialTransformationMatrixes[best.i]
+    let face: VisionFrame['face'] = null
+    const raw: Raw = {}
+    if (best && m) {
+      const s = Object.fromEntries((r.faceBlendshapes[best.i]?.categories ?? []).map((c) => [c.categoryName, c.score]))
+      if (rates.record) raw.faceRaw = {
+        points: FACE_POINTS.flatMap((i) => [flip(best.l[i]!.x), best.l[i]!.y, best.l[i]!.z].map(short)), matrix: [...m.data].map(short),
+        shapes: Array.from({ length: SHAPES }, (_, i) => short(r.faceBlendshapes[best.i]?.categories[i]?.score ?? 0))
+      }
+      const w = size(best.l)
+      const l = best.l.map((q) => ({ x: q.x * aspect, y: q.y, z: q.z }))
+      face = {
+        // Tiny or half visible faces are less trustworthy.
+        confidence: Math.min(1, w / 0.12) * (Math.abs(Math.atan2(m.data[8]!, m.data[10]!)) > 1.25 ? 0.4 : 1),
+        x: flip(best.l[1]!.x), y: best.l[1]!.y, size: w,
+        gaze: gazeOf(l, s, m.data), lips: lipsOf(l, s),
+        blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0
+      }
+    }
+    if (face) user = { t: p.t0, x: face.x, y: face.y, size: face.size }
+    ran('face', ms, p.t0)
+    take({ face }, best && m ? best.l : null)
+    send(p, { face }, raw, { face: ms })
+    return face && { face, l: best!.l, m: [...m!.data] }
+  }
+
+  const lookAtThings = (p: Picture, all: Spotted[], area: Area, closely: boolean, hands: number[][][] | null, ms: number): void => {
+    const [W, H] = [p.frame.displayWidth, p.frame.displayHeight]
+    const box = (a: Area): [number, number, number, number] => [(W - a.x - a.w) / H, a.y / H, a.w / H, a.h / H]
+    const found = all.filter((x) => x.kind === 'phone').map((x): Box => [...box(x), x.score]).sort((a, b) => b[4] - a[4])
+    ran('phone', ms, p.t0)
+    const score = found[0]?.[4] ?? 0
+    const now = all.filter((x) => x.score >= (spots.hopeless || spotMs >= SPOT_MS ? 0.3 : 0.4)).map((x) => ({ kind: x.kind, score: x.score, held: (hands ?? []).some((h) => touches([...box(x), 0], h)), box: box(x) }))
+    const kept = tracker.add(now, closely ? box(area) : null, p.t0)
+    const out: Partial<VisionFrame> = {
+      things: kept.flatMap(({ kind, ...x }) => (kind === 'phone' ? [] : [{ kind, ...x }])).slice(0, 12),
+      phone: { visible: score >= 0.5, confidence: score, ...(hands && found[0] ? { inHand: hands.some((x) => touches(found[0]!, x)) } : {}) }
+    }
+    take(out, undefined, kept.filter((x) => x.kind === 'phone').map((x): Box => [...x.box, x.score]))
+    // Recordings keep the whole picture and the closer look apart.
+    send(p, out, closely ? {} : { phones: found.slice(0, 5) }, { phone: ms })
+  }
+
   for (;;) {
     const { value: frame, done } = await reader.read()
     if (done || mine !== epoch) {
@@ -277,142 +455,97 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       const big = large.want(rates.extra === 'phone')
       const near = handPhone.want(rates.extra === 'phone')
       const g = ready.want(rates.extra === 'gesture')
-      const arrived = Date.now()
-      const ms: RecFrame['ms'] = {}
-      const raw: Pick<RecFrame, 'faceRaw' | 'handsWorld' | 'phones' | 'extra'> = {}
-      let outline: { x: number; y: number }[] | null | undefined
-      const out: VisionFrame = { t: Date.now(), latency: 0, fps: 0, light: lum.mean }
       // MediaPipe wants strictly rising timestamps.
       stamp = Math.max(stamp + 1, Math.round(t0))
-      // Mirrored, and in units of the image height, so distances are the same in both directions.
-      const aspect = frame.displayWidth / frame.displayHeight
-      const flip = (x: number) => (1 - x) * aspect
-      let any = false
-      let shown: Box[] | undefined
-      if (!h) lastHands = []
-      if (h && due('hands', t0 - handSeen > SEARCH_AFTER_MS ? Math.min(SEARCH, rates.hands) : rates.hands)) {
+      // The camera stamps its pictures with a clock of its own. The quickest one lately tells how the two clocks lie, so the
+      // time a picture waited here is known too.
+      quickest = Math.min(quickest + 0.01, t0 - frame.timestamp / 1000)
+      const waited = Math.max(0, t0 - frame.timestamp / 1000 - quickest)
+      const now: Picture = { frame, t0: t0 - waited, at: Date.now() - waited, stamp }
+      const shape = { displayWidth: frame.displayWidth, displayHeight: frame.displayHeight }
+      /** What is left of a picture once a slow network has answered. */
+      const later = (): Picture => ({ ...now, frame: shape as VideoFrame })
+      if (!h) {
+        lastHands = known = []
+        lost = true
+      }
+      if (h && !finding && (lost ? due('hands', t0 - handSeen > SEARCH_AFTER_MS ? Math.min(SEARCH, rates.hands) : rates.hands) : t0 - last.find >= FIND_MS)) {
+        last.find = t0
+        if (lost) last.hands = t0
+        finding = true
+        void find(now, exact).catch(failed).finally(() => (finding = false))
+      }
+      if (h && exact && !lost && !following && due('hands')) {
         last.hands = t0
-        any = true
-        const from = performance.now()
-        const r = h.detectForVideo(frame, stamp)
-        if (rates.record) raw.handsWorld = r.worldLandmarks.map((l) => l.map((q) => [short(q.x), short(q.y), short(q.z)] as [number, number, number]))
-        out.hands = r.landmarks.map((l, i) => ({
-          score: r.handedness[i]?.[0]?.score ?? 0, right: r.handedness[i]?.[0]?.categoryName === 'Left',
-          points: l.map((q) => [flip(q.x), q.y, q.z] as [number, number, number])
-        }))
-        if (exact) {
-          const W = frame.displayWidth
-          const H = frame.displayHeight
-          for (const i of closer(out.hands.map((x) => x.points))) {
-            if (fast(out.hands[i]!.points, lastHands, t0 - handsAt)) continue
-            const rough = r.landmarks[i]!.map((q) => [q.x * W, q.y * H] as const)
-            let joints = calm.guess(rough, t0)
-            if (!joints) {
-              if (setting) continue
-              const at = performance.now()
-              joints = calm.add(await work(() => exact.look(frame, rough)), t0, rough)
-              fineMs = usual(fineMs, performance.now() - at)
-            }
-            const x = out.hands[i]!
-            x.points = joints.map(([u, v], j) => [flip(u / W), v / H, x.points[j]![2]] as [number, number, number])
-            x.sure = joints.reduce((n, q) => n + q[2], 0) / joints.length
-          }
-        }
-        lastHands = out.hands.map((x) => x.points)
-        handsAt = t0
-        if (lastHands.length > 0) handSeen = t0
-        ms.hands = performance.now() - from
-        ran('hands', ms.hands)
+        following = follow(now).catch(failed).finally(() => (following = null))
       }
-      // A moving hand cannot wait. The face can, unless something needs it at full speed.
-      const faceRate = lastHands.length > 0 && rates.face <= 20 ? Math.min(8, rates.face) : rates.face
-      if (f && due('face', faceRate)) {
+      const beside = (rate: number, most: number) => (lastHands.length > 0 && rate <= 20 ? Math.min(most, rate) : rate)
+      const lookRate = sight.chip === 'npu' ? rates.look : beside(rates.look, LOOK_BESIDE)
+      const quick = t0 - quickAt < QUICK_MS
+      const patient = (k: 'look' | 'phone', rate: number) => quick && t0 - last[k] <= (PATIENCE * 1000) / rate
+      // On the neural processor the line of sight is in nobody's way. On the graphics chip the two take turns.
+      const apart = sight.chip === 'npu'
+      const mayLook = eyes && !sight.busy && due('look', lookRate) && (apart || (!spots.busy && !patient('look', lookRate)))
+      const maySpot = spotter && !spots.busy && due('phone') && !patient('phone', rates.phone) && (apart || (!sight.busy && (!eyes || !due('look', lookRate) || t0 - last.phone > 1500 / rates.phone)))
+      if (f && !face.busy && due('face', rates.face)) {
         last.face = t0
-        any = true
-        const from = performance.now()
-        const r = f.detectForVideo(frame, stamp)
-        outline = null
-        const size = (l: { x: number }[]) => Math.abs(l[454]!.x - l[234]!.x) * aspect
-        // The user is the large face near the middle.
-        const best = r.faceLandmarks.map((l, i) => ({ l, i, score: size(l) - Math.abs(l[1]!.x - 0.5) * 0.5 })).sort((a, b) => b.score - a.score)[0]
-        const m = best && r.facialTransformationMatrixes[best.i]
-        if (best && m) {
-          const s = Object.fromEntries((r.faceBlendshapes[best.i]?.categories ?? []).map((c) => [c.categoryName, c.score]))
-          outline = best.l
-          if (rates.record) raw.faceRaw = {
-            points: FACE_POINTS.flatMap((i) => [flip(best.l[i]!.x), best.l[i]!.y, best.l[i]!.z].map(short)), matrix: [...m.data].map(short),
-            shapes: Array.from({ length: SHAPES }, (_, i) => short(r.faceBlendshapes[best.i]?.categories[i]?.score ?? 0))
-          }
-          const w = size(best.l)
-          const l = best.l.map((q) => ({ x: q.x * aspect, y: q.y, z: q.z }))
-          out.face = {
-            // Tiny or half visible faces are less trustworthy.
-            confidence: Math.min(1, w / 0.12) * (Math.abs(Math.atan2(m.data[8]!, m.data[10]!)) > 1.25 ? 0.4 : 1),
-            x: flip(best.l[1]!.x), y: best.l[1]!.y, size: w,
-            gaze: gazeOf(l, s, m.data), lips: lipsOf(l, s),
-            blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0
-          }
-          // A hand that moves needs the graphics chip more.
-          if (eyes && !setting && due('look', lastHands.length > 0 && rates.look <= 10 ? Math.min(3, rates.look) : rates.look)) {
-            last.look = t0
-            const at = performance.now()
-            out.face.ray = rayOf(await work(() => eyes.look(frame, best.l, m.data, frame.displayWidth, frame.displayHeight)), m.data)
-            sightMs = usual(sightMs, performance.now() - at)
-          }
-        } else out.face = null
-        ms.face = performance.now() - from
-        ran('face', ms.face)
+        const then = later()
+        const copy = mayLook ? frame.clone() : null
+        if (copy) last.look = t0
+        void face.run<Faces>({ do: 'face', frame: frame.clone(), stamp }).then(({ value, ms }) => {
+          const seen = mine === epoch && lookAtFace(then, value, ms)
+          if (!seen || !copy) return copy?.close()
+          return sight.run<[number, number]>({ do: 'look', frame: copy, l: seen.l.map(({ x, y }) => ({ x, y })), m: seen.m }).then(({ value, ms }) => {
+            sightMs = usual(sightMs, ms)
+            ran('look', ms, then.t0)
+            const out = { sight: { at: then.at, face: { ...seen.face, ray: rayOf(value, seen.m) } } }
+            take(out)
+            send(then, out)
+          })
+        }).catch((e: unknown) => {
+          copy?.close()
+          failed(e)
+        })
       }
-      if ((spotter ? !setting : p) && due('phone')) {
+      if (maySpot || (p && !spotter && due('phone'))) {
         last.phone = t0
-        any = true
-        const from = performance.now()
         // A phone is small in the whole picture, so every second look goes closely at a hand.
-        const hand = ++phoneTurn % 2 === 0 ? lastHands[(phoneTurn / 2) % Math.max(1, lastHands.length)] : undefined
+        const close = ++phoneTurn % 2 === 0 ? lastHands[(phoneTurn / 2) % Math.max(1, lastHands.length)] : undefined
         const [W, H] = [frame.displayWidth, frame.displayHeight]
-        const area = hand ? around(hand, W, H) : { x: 0, y: 0, w: W, h: H }
-        viewer.imageSmoothingQuality = 'high'
-        viewer.drawImage(frame, area.x, area.y, area.w, area.h, 0, 0, WIDTH, HEIGHT)
-        const all = spotter ? await work(() => spotter.look(viewer, area)) : plain(p!.detectForVideo(view, stamp), area)
-        const box = (a: Area): [number, number, number, number] => [(W - a.x - a.w) / H, a.y / H, a.w / H, a.h / H]
-        const found = all.filter((x) => x.kind === 'phone').map((x): Box => [...box(x), x.score]).sort((a, b) => b[4] - a[4])
-        // Recordings keep the two apart.
-        if (!hand) raw.phones = found.slice(0, 5)
-        ms.phone = performance.now() - from
-        if (spotter) spotMs = usual(spotMs, ms.phone)
-        ran('phone', ms.phone)
-        const score = found[0]?.[4] ?? 0
-        const now = all.filter((x) => x.score >= (spotter ? 0.4 : 0.3)).map((x) => ({ kind: x.kind, score: x.score, held: lastHands.some((h) => touches([...box(x), 0], h)), box: box(x) }))
-        const calm = tracker.add(now, hand ? box(area) : null, t0)
-        out.things = calm.flatMap(({ kind, ...x }) => (kind === 'phone' ? [] : [{ kind, ...x }])).slice(0, 12)
-        shown = calm.filter((x) => x.kind === 'phone').map((x): Box => [...x.box, x.score])
-        out.phone = { visible: score >= 0.5, confidence: score, ...(h && found[0] ? { inHand: lastHands.some((x) => touches(found[0]!, x)) } : {}) }
+        const area = close ? around(close, W, H) : { x: 0, y: 0, w: W, h: H }
+        const own = h ? lastHands : null
+        if (spotter) {
+          const then = later()
+          void spots.run<Spotted[]>({ do: 'spot', frame: frame.clone(), area }).then(({ value, ms }) => {
+            spotMs = usual(spotMs, ms)
+            lookAtThings(then, value, area, close !== undefined, own, ms)
+          }).catch(failed)
+        } else {
+          viewer.imageSmoothingQuality = 'high'
+          viewer.drawImage(frame, area.x, area.y, area.w, area.h, 0, 0, WIDTH, HEIGHT)
+          lookAtThings(now, plain(p!.detectForVideo(view, stamp), area), area, close !== undefined, own, performance.now() - t0)
+        }
       }
       if (rates.extra && t0 - extraAt >= EXTRA_MS) {
         extraAt = t0
         turn++
-        if (g) raw.extra = { gestures: g.recognizeForVideo(frame, stamp).gestures.map((c) => ({ name: RECOGNIZED.find((n) => n === c[0]?.categoryName) ?? 'None', score: short(c[0]?.score ?? 0) })) }
+        let extra: RecFrame['extra']
+        if (g) extra = { gestures: g.recognizeForVideo(frame, stamp).gestures.map((c) => ({ name: RECOGNIZED.find((n) => n === c[0]?.categoryName) ?? 'None', score: short(c[0]?.score ?? 0) })) }
         else if (big && near) {
-          const hand = lastHands[turn % Math.max(1, lastHands.length)]
-          if (turn % 2 === 0 || !hand) raw.extra = { large: boxes(big.detectForVideo(frame, stamp), frame) }
+          const close = lastHands[turn % Math.max(1, lastHands.length)]
+          if (turn % 2 === 0 || !close) extra = { large: boxes(big.detectForVideo(frame, stamp), frame) }
           else {
-            const part = cut(frame, hand)
-            raw.extra = { hand: boxes(near.detectForVideo(crop, stamp), frame, part), handLarge: boxes(big.detectForVideo(crop, stamp), frame, part) }
+            const part = cut(frame, close)
+            extra = { hand: boxes(near.detectForVideo(crop, stamp), frame, part), handLarge: boxes(big.detectForVideo(crop, stamp), frame, part) }
           }
         }
+        if (extra) send(now, {}, { extra })
       }
-      drawPicture(frame, out, outline, shown)
-      if (any || t0 - last.sent > 1000) {
-        last.sent = t0
-        times.push(t0)
-        while (times[0]! < t0 - 1000) times.shift()
-        out.fps = times.length
-        out.latency = performance.now() - t0
-        void window.iris.call('vision.frame', out)
-        if (rates.record && any) void window.iris.call('vision.record', { ...out, ...raw, t: Date.now(), at: arrived, ms })
-      }
+      drawPicture(frame)
+      trace('camera', performance.now() - t0, waited)
+      if (t0 - last.sent > 1000) send(now, {})
     } catch (e) {
-      console.error('frame failed', e)
+      failed(e)
     } finally {
       frame.close()
     }

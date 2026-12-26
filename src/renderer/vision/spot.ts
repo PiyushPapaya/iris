@@ -1,5 +1,6 @@
 import type { InferenceSession } from 'onnxruntime-web/webgpu'
 import type { ThingKind } from '../../shared/signals'
+import type { Chip } from './chip'
 
 /**
  * D-FINE, medium size, trained on Objects365 (Apache-2.0). It finds phones, tablets, paper and what lies on a desk.
@@ -44,6 +45,8 @@ export function read(scores: ArrayLike<number>, boxes: ArrayLike<number>, names:
 }
 
 export class FineSpot {
+  /** On the neural processor it took 102 ms instead of 67 and answered differently, because parts of it do not run there. */
+  readonly chip: Chip = 'gpu'
   private readonly input = new Float32Array(3 * WIDTH * HEIGHT)
   private constructor(private readonly ort: Ort, private readonly net: InferenceSession) {}
 

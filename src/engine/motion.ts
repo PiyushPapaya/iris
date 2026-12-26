@@ -1,4 +1,5 @@
 import type { HandPoints } from '../shared/signals'
+import { limitAt } from './pace'
 
 /**
  * Movements the user showed: a few examples each, compared as wholes.
@@ -26,8 +27,9 @@ export function seen(p: HandPoints, size: number, t: number): Seen {
 
 /** The stretch from `from` to `to` in ten even steps, seen from where it ended. */
 function rows(track: Seen[], from: number, to: number): number[][] | null {
-  const part = track.filter((s) => s.t >= from - HOLE_MS && s.t <= to)
-  if (part.length < 4 || part[0]!.t > from + HOLE_MS || part.some((s, i) => i > 0 && s.t - part[i - 1]!.t > HOLE_MS)) return null
+  const hole = limitAt(HOLE_MS, track.map((s) => s.t))
+  const part = track.filter((s) => s.t >= from - hole && s.t <= to)
+  if (part.length < 4 || part[0]!.t > from + hole || part.some((s, i) => i > 0 && s.t - part[i - 1]!.t > hole)) return null
   const size = part.map((s) => s.size).sort((a, b) => a - b)[part.length >> 1]!
   const end = part.at(-1)!
   return Array.from({ length: ROWS }, (_, i) => {
@@ -121,7 +123,7 @@ export class MotionDetector {
   }
   add(p: HandPoints | null, size: number, t: number): string | null {
     if (!book || !p) return null
-    this.track = [...this.track.filter((s) => t - s.t < book!.longest * 1.25 + 2 * HOLE_MS), seen(p, size, t)]
+    this.track = [...this.track.filter((s) => t - s.t < book!.longest * 1.25 + 2 * limitAt(HOLE_MS, this.track.map((x) => x.t))), seen(p, size, t)]
     const b = book.best(this.track, t)
     if (!b || b.score > 1.3) this.armed = true
     if (!b || b.score >= 1 || !this.armed || t - this.at < REST_MS) return null

@@ -97,6 +97,75 @@ About 0.35 s pass between the key press and the open microphone (test device).
 
 Sample video at 720p with the live view open: 23 hand, 11 face and 1.5 phone results per second, 32, 16 and 35 ms each.
 
+## Version 6
+
+Follows `PROMPT-v6.md`. Milestones 1 and 2 are built. **Milestone 3 waits until the user has tried the speed with their own hand.** All numbers here come from a composed test video as the camera (a still portrait, a phone, a cut-out hand that moves and swipes), not from the user.
+
+### Milestone 1, screenshots
+
+A switch under Settings decides whether screenshots show Iris (`src/main/ui/shield.ts`). `node scripts/shield.mjs` with real windows: hidden, 0 pixels of the pill, the control center and the live view in a screenshot from outside; shown, all of them. Guard's own capture code saw none of them in 20 of 20 captures, 333 ms each, with the switch either way. **Not shown:** the same inside a whole Guard session, because a private browser window was open and Guard then takes no capture, as intended.
+
+### Milestone 2, speed
+
+`node scripts/speed.mjs load.mjpeg 60`, laptop on mains, live view open, everything on. "Age" is the time from the arrival of the picture in the camera window to the result. What the camera itself needs before that is not in it, nor the way to the hand engine.
+
+| | Goal | Before (25 s) | Now (60 s) | Now, live view closed (20 s) |
+| --- | --- | --- | --- | --- |
+| Hands per second | 20 | 9.6 | 27.1 | 30.0 |
+| Age of a hand result, 95 % | 80 ms | 124 ms | 25 ms | 28 ms |
+| Face per second | 12 | 5.7 | 15.8 | 16.0 |
+| Line of sight per second | 5 | 2.6 | 8.0 | 4.2, asks for less |
+| Things per second | 2 | 2.6 | 2.4 | 2.0, asks for less |
+| Pictures drawn per second | | 10.0 | 27.7 | |
+| Graphics chip | | 65 % | 60 % | 28 % |
+| Neural processor | | 0 % | 21 % | 18 % |
+
+Runs differ. Straight after a build the graphics chip was up to twice as slow; the worst run of the final version had 21.7 hands per second and 34 ms.
+
+**The cause.** Everything ran one after the other for each picture. Time for one run, before: MediaPipe hands 24 ms, finer hand network 32, face 15, line of sight 53, things 81. Drawing (0.7 ms) and reading pixels back (0.1 to 0.5 ms) were not the problem, so nothing was changed there. A second program on the graphics chip matters: an Iris that was still running took about 35 % of it.
+
+**What was done, in this order:**
+
+| Step | Hands per s, age 95 % | Face | Sight | Things |
+| --- | --- | --- | --- | --- |
+| Line of sight and things on a thread of their own, results sent apart | 20.0, 93 ms, but the finer hand network dropped out | 7.8 | 4.0 | 1.7 |
+| Line of sight on the neural processor | 17.2, 153 ms | 8.3 | 6.8 | 2.5 |
+| Finer hand network on the neural processor, follows the hand between two looks of MediaPipe | 14.0, 128 ms | 9.7 | 6.4 | 1.9 |
+| MediaPipe on threads of its own, the face on the processor, quick hands followed too | 18.3, 49 ms | 15.3 | 7.8 | 2.8 |
+| Second look after a quick move, no second try at an unclear hand | 21.7, 26 ms | 15.8 | 7.9 | 2.5 |
+| A check by MediaPipe no longer costs a picture | 26.3, 29 ms | 15.7 | 8.0 | 2.5 |
+
+**The neural processor** works through WebNN inside the camera window, first try. One run alone, graphics chip and neural processor: line of sight 64 and 11 ms, hand 26 and 5 ms, things 67 and 102 ms. Things stay on the graphics chip: slower on the other one, and with different answers. Same pictures, other chip: line of sight at most 0.24° apart (5 pictures), hand joints 0.5 of 256 pixels apart on 4 of 5 pictures; on the fifth one joint jumped 74 pixels.
+
+**Checks on quality:**
+
+- A followed hand does not drift: 1.3 % of the hand size away from a fresh look at the same picture, 1.6 % in 95 % of 133 pictures. MediaPipe's own points are 5.5 % away.
+- A hand that is covered suddenly is reported for at most 66 ms longer (one hand, some ten times).
+- The face now runs on the processor. Its numbers differ a little from those of the graphics chip: on 5 pictures of two scenes the point of sight moved by 0.1 to 0.3 cm in one and 0.4 to 1.3 cm in the other. **The user's calibration was made with the old numbers**, so it may be slightly off. With the face on the graphics chip only 8.3 faces and 19.5 hands per second were left.
+- 100 random changes of what is on, faster and slower than networks load: nothing broke, all networks ran afterwards.
+- Hands now come without the face in the same message. That switched off the rule that ignores hands of other people; found by reading, fixed and tested (`user` in `signals.ts`).
+- Limits in milliseconds that mean "in the next picture" grow with the pace of the pictures (`src/engine/pace.ts`). Click, swipe and wheel work in the tests at 7 and 10 pictures per second. Letting go of a held button takes 200 ms at a good rate and at most 440 ms at a very low one.
+- `npm run check` parts, 380 tests; `npm run smoke` air fist teach own teachPause posture lap gaze displays lips record guard company without a failure; `scripts/live.mjs`: recordings hold 25 to 30 hands per second, no picture on disk.
+
+**What does not work or is not known:**
+
+- **Without the neural processor** (`--gpu`) the goals are missed: hands 7.2 per second and 246 ms, face 16.1, line of sight 3.8, things 1.9. That is fewer hands than before. This laptop does not need it.
+- A hand that the finer network does not see clearly, for example one around a phone, is only followed by MediaPipe, 6 to 10 times per second.
+- **On battery:** not measured.
+- **Dim light:** whether the user's camera slows down is not known; the journal holds the light but not the pictures per second. The live view shows them.
+- The first start of the neural processor took up to 12 s for the line of sight. Until then the old way stands in.
+- WebNN is experimental in Chromium. An update of Electron can break it; `chip.ts` then falls back to the graphics chip.
+
+### Needs Piyush
+
+1. Restart Iris, open the live view and move a hand quickly and slowly. Is it quick enough?
+2. Look at a few spots. If the eyes are off, set them up once more.
+3. Unplug and run `node scripts/speed.mjs file.mjpeg`, or look at the numbers in the live view on battery and in the evening.
+
+### Next
+
+Milestone 3 of `PROMPT-v6.md`. The hand engine still counts from the moment a result arrives, not from the time of its picture.
+
 ## Version 5
 
 Follows `PROMPT-v5.md`, after the user tried version 4. Milestones 1 to 6 are built. **Milestone 7 needs the user's trainings first.**

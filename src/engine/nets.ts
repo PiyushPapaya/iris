@@ -1,4 +1,5 @@
 import type { HandPoints } from '../shared/signals'
+import { limitAt } from './pace'
 import { shapeOf, type OwnHand } from './personal'
 import raw from './nets.json' with { type: 'json' }
 
@@ -132,10 +133,11 @@ export class SwipeDetector {
 
   /** The hand on an even time grid: shape, way to its present place, speed, and whether it was seen at all. */
   private input(size: (p: HandPoints) => number, now: number): Float32Array[] | null {
+    const hole = limitAt(90, this.seen.map((s) => s.t))
     const grid = Array.from({ length: N }, (_, i) => {
       const t = now - (N - 1 - i) * STEP_MS
       const s = this.seen.findLast((q) => q.t <= t + 8)
-      return s && t - s.t < 90 ? s.p : null
+      return s && t - s.t < hole ? s.p : null
     })
     if (grid.slice(-4).every((p) => p === null)) return null
     let hold = grid.find((p) => p !== null)!

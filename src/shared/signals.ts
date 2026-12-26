@@ -20,26 +20,36 @@ export const THINGS = {
 } as const satisfies Record<string, readonly string[]>
 export type ThingKind = keyof typeof THINGS
 
-/** What the vision window sends. Numbers only: no pixels ever leave that window. */
+const seenFace = z.object({
+  confidence: num,
+  /** Image position of the face centre and its width, 0 to 1. */
+  x: num, y: num, size: num,
+  /** Raw gaze features, see engine/gaze.ts. */
+  gaze: z.array(num).length(28),
+  /** Where the line of sight goes, see renderer/vision/features.ts. Only on pictures that the slower network looked at. */
+  ray: z.array(num).length(6).optional(),
+  /** Lip features, see engine/lips.ts. */
+  lips: z.array(num).length(30),
+  blink: num, browRaise: num, jawOpen: num
+})
+
+/**
+ * What the vision window sends. Numbers only: no pixels ever leave that window. Every network answers when it is done, so
+ * one of these holds what one network saw in one picture.
+ */
 export const visionFrame = z.object({
+  /** When the picture arrived from the camera. */
   t: num,
   /** Milliseconds from camera frame to finished landmarks. */
   latency: num,
   fps: num,
   /** Mean image brightness, 0 to 1. */
   light: num,
-  face: z.object({
-    confidence: num,
-    /** Image position of the face centre and its width, 0 to 1. */
-    x: num, y: num, size: num,
-    /** Raw gaze features, see engine/gaze.ts. */
-    gaze: z.array(num).length(28),
-    /** Where the line of sight goes, see renderer/vision/features.ts. Only on pictures that the slower network looked at. */
-    ray: z.array(num).length(6).optional(),
-    /** Lip features, see engine/lips.ts. */
-    lips: z.array(num).length(30),
-    blink: num, browRaise: num, jawOpen: num
-  }).nullable().optional(),
+  face: seenFace.nullable().optional(),
+  /** The line of sight comes later than everything else, with the face of the picture it belongs to and the time of that picture. */
+  sight: z.object({ at: num, face: seenFace }).optional(),
+  /** Comes with the hands: where the face of the user was last, so the hands of other people can be left out. */
+  user: z.object({ x: num, y: num, size: num }).optional(),
   /** `sure` is how clearly the joints were seen. It is missing when only MediaPipe looked at this hand. */
   hands: z.array(z.object({ score: num, right: z.boolean(), sure: num.optional(), points: z.array(z.tuple([num, num, num])).length(21) })).max(4).optional(),
   /** `inHand` is missing when no hand was looked for. */

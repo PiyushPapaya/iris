@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { buildSurface, GazeModel, hasRay, type GazeProfile, type Spot } from '../src/engine/gaze'
 import { gazeFeatures } from '../src/engine/synth'
 import { rayOf } from '../src/renderer/vision/features'
-import { Calm, cutOf, joints, type Joint } from '../src/renderer/vision/fine'
+import { Calm, cutOf, joints, same, type Joint } from '../src/renderer/vision/fine'
 import { faceCut } from '../src/renderer/vision/look'
 import { read } from '../src/renderer/vision/spot'
 
@@ -123,6 +123,14 @@ describe('calm hand points', () => {
     const moved = rough.map(([x, y]) => [x + 10, y] as const)
     c.guess(moved, 33)!.forEach(([x], i) => expect(x).toBeCloseTo(rough[i]![0] + 13))
     expect(c.guess(moved, 66)).toBeNull()
+  })
+
+  it('follows the same hand, looks again after a quick move and lets go of a guess', () => {
+    expect(same(rough, exact(5))).toBe('near')
+    expect(same(rough, exact(60))).toBe('far')
+    expect(same(rough, exact(400))).toBeNull()
+    expect(same(rough, exact(5).map(([x, y]): Joint => [x, y, 0.2]))).toBeNull()
+    expect(same(rough, exact(0).map(([x, y]): Joint => [x * 0.3, y * 0.3, 0.9]))).toBeNull()
   })
 
   it('holds a hidden fingertip back but not a clear one', () => {

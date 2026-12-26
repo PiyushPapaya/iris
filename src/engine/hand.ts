@@ -3,6 +3,7 @@ import type { HandPoints, Point, VisionFrame } from '../shared/signals'
 import { MotionDetector } from './motion'
 import { limits, poseOf, SwipeDetector, SWIPES, type Pose, type Swipe } from './nets'
 import { OneEuro } from './oneEuro'
+import { Pace } from './pace'
 
 /** All distances are divided by hand size, so gestures work at any distance from the camera. */
 export const PINCH_START = 0.3
@@ -102,7 +103,7 @@ export const pinchStrength = (ratio: number) => Math.min(1, Math.max(0, (0.7 - r
 /** Keeps only hands that belong to the calibrated person: near their face, relative to its size. */
 export function ownHands(frame: VisionFrame): HandPoints[] {
   const hands = (frame.hands ?? []).filter((h) => h.score >= 0.5).map((h) => h.points)
-  const f = frame.face
+  const f = frame.face ?? frame.user
   if (!f) return hands
   return hands.filter((h) => {
     const x = (h[5]![0] + h[9]![0]) / 2
@@ -173,6 +174,8 @@ export class AirEngine {
     return out
   }
 
+  private readonly pace = new Pace()
+
   /** Real input took over: let go, but stay engaged. */
   suspend(): AirEvent[] {
     const out: AirEvent[] = []
@@ -210,8 +213,9 @@ export class AirEngine {
     this.tickAt = now
     if (this.state.engaged || this.held) {
       const gone = now - this.seenAt
-      if (gone > LOST_RELEASE_MS && (this.held || this.active)) this.letGo(out)
-      if (gone > LOST_RELEASE_MS) this.state = { ...this.state, present: false, pinch: 0 }
+      const lost = gone > this.pace.limit(LOST_RELEASE_MS)
+      if (lost && (this.held || this.active)) this.letGo(out)
+      if (lost) this.state = { ...this.state, present: false, pinch: 0 }
       if (gone > DISENGAGE_MS) return [...out, ...this.reset()]
     }
     if (!this.scrolling && Math.abs(this.scrollVel) > 30) {
@@ -223,6 +227,7 @@ export class AirEngine {
 
   frame(frame: VisionFrame, now: number): AirEvent[] {
     if (frame.hands === undefined) return []
+    this.pace.see(now)
     const out: AirEvent[] = []
     const hands = ownHands(frame)
     const main = this.pick(hands)
@@ -324,10 +329,10 @@ export class AirEngine {
 
   private watchFist(s: HandShape, now: number): void {
     const p = s.pose.fist
-    if (p < FIST_KEEP) this.openAt = this.fist && now - this.fist.seen <= FIST_GAP_MS ? this.openAt : now
+    if (p < FIST_KEEP) this.openAt = this.fist && now - this.fist.seen <= this.pace.limit(FIST_GAP_MS) ? this.openAt : now
     if (this.fist) {
       if (p >= FIST_KEEP) this.fist.seen = now
-      else if (now - this.fist.seen > FIST_GAP_MS) this.fist = null
+      else if (now - this.fist.seen > this.pace.limit(FIST_GAP_MS)) this.fist = null
     } else if (s.fist && now - this.openAt < CLOSING_MS && this.speed < CALM) this.fist = { since: now, seen: now, from: s.anchor }
   }
 
@@ -347,7 +352,7 @@ export class AirEngine {
     // A covered finger is often placed wrong, so the shape decides between two that are both close.
     const best = f.reduce((a, b) => (s.pose[b] > s.pose[a] ? b : a))
     const before = this.shut
-    if (before?.t !== now) this.shut = { finger: best, t: now, again: before?.finger === best && now - before.t <= AGAIN_MS }
+    if (before?.t !== now) this.shut = { finger: best, t: now, again: before?.finger === best && now - before.t <= this.pace.limit(AGAIN_MS) }
     return s.pose[best] > PLAIN || this.shut!.again ? best : null
   }
 

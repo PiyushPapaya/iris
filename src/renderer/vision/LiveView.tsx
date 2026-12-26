@@ -7,7 +7,7 @@ import { useDevices } from '../control/Settings'
 import { call, connect, useUi } from '../store'
 import { Select, Switch } from '../ui/controls'
 import { beep } from '../ui/sound'
-import { drawPicture, stage, stats } from './view'
+import { drawPicture, stage, stats, take } from './view'
 import '../styles.css'
 
 const rec = (c: RecCommand) => void call('rec.run', c)
@@ -29,7 +29,10 @@ function LiveView() {
   useEffect(() => window.iris.on('watch', setWatch), [])
   useEffect(() => window.iris.on('sound', beep), [])
   // The simulator has no camera picture, only the numbers.
-  useEffect(() => window.iris.on('view.frame', (f: VisionFrame) => drawPicture(null, f, undefined, undefined)), [])
+  useEffect(() => window.iris.on('view.frame', (f: VisionFrame) => {
+    take(f)
+    drawPicture(null)
+  }), [])
   useEffect(() => {
     stage.canvas = canvas.current
     return () => void (stage.canvas = null)
@@ -70,9 +73,9 @@ function Speed() {
   }, [])
   return (
     <dl className="speed">
-      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['phone', 'Things']] as const).map(([id, name]) => {
+      {([['camera', 'Pictures'], ['hands', 'Hands'], ['face', 'Face'], ['look', 'Line of sight'], ['phone', 'Things']] as const).map(([id, name]) => {
         const v = stats(id)
-        return <div key={id}><dt>{name}</dt><dd>{v ? `${v.rate.toFixed(v.rate < 10 ? 1 : 0)} per s` : 'Off'}</dd><dd className="dim">{v && id !== 'camera' ? `${Math.round(v.ms)} ms each` : ''}</dd></div>
+        return <div key={id}><dt>{name}</dt><dd>{v ? `${v.rate.toFixed(v.rate < 10 ? 1 : 0)} per s` : 'Off'}</dd><dd className="dim">{v && id !== 'camera' ? `${Math.round(v.ms)} ms each, ${Math.round(v.age)} ms old` : ''}</dd></div>
       })}
     </dl>
   )
