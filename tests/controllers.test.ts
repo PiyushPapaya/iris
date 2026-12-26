@@ -82,6 +82,13 @@ describe('gaze controller', () => {
     look(0.75, 0.5, 1500)
     expect(act.log).toContain('focus 2')
   })
+  it('frames the window in use as well, but does not offer it to a pinch', () => {
+    look(0.25, 0.5, 1500)
+    expect(gaze.framed?.hwnd).toBe(1)
+    expect(gaze.highlight).toBeNull()
+    look(0.75, 0.5, 1500)
+    expect(gaze.framed?.hwnd).toBe(2)
+  })
   it('leaves maximized windows alone', () => {
     core.front = { ...core.front!, maximized: true }
     look(0.75, 0.5, 2000)

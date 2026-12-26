@@ -5,6 +5,7 @@ import { call, set, useLive, useUi } from '../store'
 import { Segment, Select, Setting, Switch } from '../ui/controls'
 import { DotField, type Figure } from '../ui/DotField'
 import { lips } from '../ui/shapes'
+import { Guesses, SpeakButtons } from '../ui/speak'
 import { ActionForm, describe } from './Actions'
 import type { PageProps } from './Control'
 import { Models } from './Models'
@@ -27,6 +28,12 @@ export function Lips(_: PageProps) {
       <Setting name="Start with a gesture" about="Then you have three seconds. Turns the camera on all the time.">
         <Select label="Gesture" value={l.trigger} options={[['none', 'Off'], ['openMouth', 'Open mouth'], ['browRaise', 'Raise eyebrows']]} onChange={(v) => set('lips.trigger', v)} />
       </Setting>
+      <section>
+        <h2>Watch your mouth</h2>
+        <p className="dim" style={{ marginBottom: 8 }}>Press Silent speech and mouth one command. While your mouth moves you see what it looks like. When it rests, the command runs, or nothing if it was not clear.</p>
+        <div className="row"><SpeakButtons s={s} /><small className="grow" role="status">{s.lips.phase === 'listening' ? 'Mouth a command' : s.lips.phase === 'result' ? s.lips.text : ''}</small></div>
+        <div style={{ height: 72, marginTop: 12 }}>{s.lips.guesses && s.lips.guesses.length > 0 && <Guesses list={s.lips.guesses} />}</div>
+      </section>
       <section>
         <h2>Dictation</h2>
         <p className="dim" style={{ marginBottom: 8 }}>Hold {s.settings.hotkeys.dictate}, speak or whisper, let go: the text lands where your cursor is. Say "new line" or "neuer Absatz" after a pause for a line break.</p>

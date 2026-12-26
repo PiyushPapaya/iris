@@ -21,8 +21,8 @@ export interface Moment {
 export type Happened =
   | { k: 'start'; mode: string; places: string[] }
   | { k: 'end' }
-  /** A real click: the display it was on, the one Iris picked before it learned from it, and the error. */
-  | { k: 'click'; want: string; got: string | null; cm: number; used: boolean; g: number[] }
+  /** A real click: the display it was on, the one Iris picked before it learned from it, the error, and the place on the display from 0 to 1. */
+  | { k: 'click'; want: string; got: string | null; cm: number; used: boolean; g: number[]; at: [number, number] }
   | { k: 'asked'; about: string; answer: string }
   /** "That was wrong" about a warning. */
   | { k: 'wrong'; why: string }

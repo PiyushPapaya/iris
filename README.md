@@ -134,7 +134,8 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 | Guard is wrong about an app or page | "That was wrong" on the warning; edit it later under Guard, Rules |
 | Dictation gets a word wrong | Training, Voice, then add the word; or Lips, Your words and names |
 | A spoken command is not understood | Use its name as listed under Lips, Commands |
-| A swipe does nothing | Air, Teach my movements, or Use anyway |
+| A swipe does nothing | Air, Teach my movements |
+| Looking at the phone or paper is not noticed | Gaze: set it up again, it may be from before the line of sight |
 | Mouthed commands get mixed up | Lips shows which two look alike. Record both again with bigger mouth movements, or pick different words |
 
 ## For developers

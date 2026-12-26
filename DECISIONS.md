@@ -201,3 +201,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - The time of a value is the time of its picture (`at`), and the line of sight has its own because it comes later.
 - Names of places are stored once per recording, the pictures only carry their id.
 - The two older phone detectors no longer run along in recordings.
+
+## After the first try of version 6
+
+- Swipes are on from the start, because a gesture that silently does nothing is worse than a rare wrong one. Settings with all four switched off are the old default and are turned on; any other choice stays.
+- The head angle counts only as far as the calibration went, and not at all for which display it is.
+- The button for silent speech takes one command and ends when the mouth rests for 0.7 seconds, or after 6. Dictation by button runs until "Done".
+- The frame also shows on the window in use. A pinch still only brings other windows forward.

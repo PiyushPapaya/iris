@@ -12,13 +12,14 @@ import { DotField } from '../ui/DotField'
 import { Glyph } from '../ui/Glyph'
 import { RoomSound } from '../ui/room'
 import { cue } from '../ui/sound'
+import { Guesses, SpeakButtons } from '../ui/speak'
 import { figure, STRIP, type Look } from './figures'
 import { Timeline } from './Timeline'
 
 type View = 'idle' | 'session' | 'checking' | 'gaze' | 'hand' | 'lips' | 'nudge' | 'ask' | 'remind' | 'hover' | 'start' | 'exit' | 'finish' | 'report'
 const SIZE: Record<View, [w: number, h: number]> = {
   idle: [120, 10], session: [260, 36], checking: [260, 36], gaze: [160, 36], hand: [160, 36], lips: [260, 36], nudge: [380, 56], ask: [560, 56], remind: [560, 56],
-  hover: [420, 220], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 452]
+  hover: [420, 268], start: [640, 212], exit: [440, 188], finish: [420, 148], report: [640, 452]
 }
 const PANELS: View[] = ['hover', 'start', 'exit', 'finish', 'report']
 
@@ -46,13 +47,14 @@ export function Pill() {
     : s.report && !g ? 'report'
     : panel === 'exit' && g ? 'exit'
     : kind === 'nudge' ? (g?.question && !s.hint ? 'ask' : s.reminder && !g && !s.hint ? 'remind' : 'nudge')
-    : hover ? 'hover'
+    : hover && kind !== 'lips' ? 'hover'
     : kind === 'session' && s.judge.checking ? 'checking'
     : kind
   // The goal needs room next to the reason.
   const parked = s.report ? s.thoughts.filter((t) => t.at >= s.report!.startedAt) : []
   const { next, askNext } = s.settings.company
-  const [w, base] = view === 'nudge' && g && g.step !== 'none' ? [560, 56] : SIZE[view]
+  const guessing = view === 'lips' && s.lips.phase === 'listening' && (s.lips.guesses?.length ?? 0) > 0
+  const [w, base] = view === 'nudge' && g && g.step !== 'none' ? [560, 56] : guessing ? [370, 100] : SIZE[view]
   const h = base + (view === 'finish' && askNext ? 52 : view === 'start' && askNext && next ? 28 : view === 'report' && parked.length > 0 ? 44 : 0)
   const hidden = s.suspended === 'fullscreen' && !g?.block
 
@@ -191,8 +193,15 @@ function Session({ g, room }: { g: G; room: boolean }) {
 }
 
 function Lips({ s }: { s: UiState }) {
-  if (s.lips.phase === 'dictating' || !(s.lips.text || s.lips.phase === 'transcribing')) return <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
-  return <div className="cut late" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: s.lips.phase === 'listening' ? 0.6 : 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
+  const { phase, guesses } = s.lips
+  if (phase === 'dictating') return (
+    <div className="row" style={{ height: 36, padding: '0 28px 0 12px', justifyContent: 'space-between' }}>
+      <span role="status" style={{ position: 'absolute', opacity: 0 }}>Listening</span>
+      <button className="link" onClick={() => void call('lips.dictate', false)}>Done</button>
+    </div>
+  )
+  if (phase === 'listening') return guesses && guesses.length > 0 ? <div style={{ padding: '14px 28px 0 64px' }}><Guesses list={guesses} /></div> : <span role="status" style={{ position: 'absolute', opacity: 0 }}>Mouth a command</span>
+  return <div className="cut late" role="status" style={{ height: 36, lineHeight: '36px', padding: '0 28px 0 64px', opacity: 1 }}>{s.lips.phase === 'transcribing' ? 'Writing' : s.lips.text}</div>
 }
 
 function useSeconds(since: number | null): number {
@@ -263,6 +272,7 @@ function Hover({ s, open }: { s: UiState; open: (p: 'start' | 'exit') => void })
           {preset && s.settings.features.guard && <button className="btn cut" title={`${preset.goal}, ${preset.minutes} min`} onClick={() => void call('session.start', preset)}>{preset.goal}, {preset.minutes} min</button>}
         </>}
       </div>
+      <div className="row" style={{ marginTop: 12 }}><SpeakButtons s={s} /></div>
       <div className="row" style={{ marginTop: 'auto', justifyContent: 'space-between' }}>
         {toggles.map(([id, name]) => (
           <button key={id} className="link" role="switch" aria-checked={s.settings.features[id]} aria-label={name} disabled={id === 'guard' && g !== null} style={{ display: 'grid', justifyItems: 'center', gap: 4, width: 56 }} onClick={() => set(`features.${id}`, !s.settings.features[id])}>

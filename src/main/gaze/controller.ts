@@ -1,4 +1,4 @@
-import { arrangement, buildSurface, DriftWatch, GAZE_FEATURES, GazeModel, hasRay, plain, raysIn, robustMean, Steady, type GazeProfile, type GazeResult, type Spot, type Surface } from '../../engine/gaze'
+import { arrangement, buildSurface, byRay, DriftWatch, GAZE_FEATURES, GazeModel, hasRay, plain, raysIn, robustMean, Steady, type GazeProfile, type GazeResult, type Spot, type Surface } from '../../engine/gaze'
 import { LENS, lensOf } from '../../engine/room'
 import type { DeviceKind } from '../../shared/settings'
 import type { Point, Rect, VisionFrame, Zone } from '../../shared/signals'
@@ -6,7 +6,7 @@ import type { CalibrationView, SurfaceView } from '../../shared/state'
 import type { Core } from '../core'
 import type { WindowInfo } from '../guard/rules'
 import type { Store } from '../store'
-import { displayAt, rectToDip, toDip, toPhysical, type DisplayMap } from '../win32/coords'
+import { displayAt, toDip, toPhysical, type DisplayMap } from '../win32/coords'
 
 /** The eyes stay on a dot for a moment after the key press. */
 const RECORD_MS = 800
@@ -79,7 +79,7 @@ export class GazeController {
   private below: { zone: Zone; spot: NonNullable<Core['live']['spot']>; at: number } | null = null
   private rest: { hwnd: number; since: number } | null = null
   /** Told about every click that could be compared: what was looked at and what Iris thought. */
-  onLearn: (r: { want: string; got: string | null; errorCm: number; used: boolean; f: number[] }) => void = () => {}
+  onLearn: (r: { want: string; got: string | null; errorCm: number; used: boolean; f: number[]; at: [number, number] }) => void = () => {}
 
   constructor(
     private readonly core: Core,
@@ -155,7 +155,7 @@ export class GazeController {
       outdated: this.rayAt > 0 && p !== undefined && !raysIn(p.surfaces),
       surfaces: this.items().map((i): SurfaceView => {
         const device = this.core.settings.gaze.devices.find((d) => d.id === i.id)
-        return { id: i.id, kind: i.kind, name: i.name, rect: i.display ? i.rect : { x: device!.x, y: device!.y, width: i.rect.width * 40, height: i.rect.height * 40 }, errorCm: p?.surfaces.find((s) => s.id === i.id)?.errorCm ?? null, distraction: this.core.settings.gaze.distractions.includes(i.id) }
+        return { id: i.id, kind: i.kind, name: i.name, rect: i.display ? i.rect : { x: device!.x, y: device!.y, width: i.rect.width * 40, height: i.rect.height * 40 }, errorCm: p?.surfaces.find((s) => s.id === i.id && (!raysIn(p.surfaces) || byRay(s)))?.errorCm ?? null, distraction: this.core.settings.gaze.distractions.includes(i.id) }
       })
     }
     this.core.changed()
@@ -359,7 +359,7 @@ export class GazeController {
     this.scores = this.scores?.length === fresh.length ? fresh.map((v, i) => this.scores![i]! * (1 - w) + v * w) : fresh
     const raw = this.model.at(seen, this.scores)
     if (raw.surface?.id !== this.spot?.r.surface?.id) this.steady.reset()
-    const at = raw.surface ?? this.model.profile.surfaces[0]!
+    const at = raw.surface ?? this.model.surfaces[0]!
     const p = this.steady.add(raw.point, at.pxPerCm, this.model.rays)
     // Just beside a display still means its edge.
     const { x, y, width, height } = at.rect
@@ -517,8 +517,9 @@ export class GazeController {
     if (this.drift.needsTouchUp(this.core.state.gaze.errorCm ?? 0) !== before) this.publish()
   }
 
-  frameRect(): Rect | null {
-    return this.highlight ? rectToDip(this.core.displays, this.highlight.rect) : null
+  /** The window that gets the frame: the one a pinch would bring forward, otherwise the one the eyes rest on, on any display. */
+  get framed(): WindowInfo | null {
+    return this.highlight ?? this.core.looked ?? null
   }
 }
 

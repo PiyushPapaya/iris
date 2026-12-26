@@ -79,6 +79,18 @@ export class LipRecognizer {
     return frames ? this.toMatch(this.rank(frames)) : null
   }
 
+  /** The likeliest commands so far with their share, for the live view. */
+  guesses(raw: LipSequence, n = 3): { command: string; share: number }[] {
+    const frames = prepare(raw)
+    if (!frames) return []
+    const all = this.rank(frames)
+    const low = Math.max(all[0]?.distance ?? 1, 1e-9)
+    // Half as far away again counts for almost nothing: the runner-up has to be 12 % further for a clear answer.
+    const weight = all.map((x) => Math.exp((1 - x.distance / low) * 10))
+    const sum = weight.reduce((a, b) => a + b, 0)
+    return all.slice(0, n).map((x, i) => ({ command: x.command, share: weight[i]! / sum }))
+  }
+
   private toMatch(r: { command: string; distance: number }[]): Match | null {
     const first = r[0]
     if (!first) return null

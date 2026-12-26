@@ -279,6 +279,18 @@ How many examples a small network needs to beat the seven nearest, on hands of o
 | 80 | 97 % | 98 % |
 | 320 | 98 % | 98 % |
 
+### After the first try by the user (26 December, 13:43 to 14:04)
+
+- **The line of sight was never used.** The phone and the paper had been set up before it existed, and one such device switched it off for both displays. So a turned head did not work, and 3 clicks on the second display were read as "phone". Devices from before now wait until they are set up again. A display from before still switches it off. On the user's 21 stored clicks with a line of sight the display is right in 18, as before: two of the three that were "phone" are "tablet" now.
+- **Turned head.** With the user's own calibration and the head angle changed by up to 70 degrees on paper: right display 99 % (before the change to the fit 44 to 92 %), 1.4 to 1.9 cm off instead of up to 6.8. Same samples as in the fit, so this shows that the angle does no harm, not how exact it is live.
+- **Faces from the side**, other people (Pointing'04): the face is found in 91 of 96 pictures at 60 degrees, 83 of 96 at 75, 58 of 96 at 90 (before 90, 82, 50). Beyond that there is no face, so no line of sight. The face now counts by its distance, not by how narrow it looks.
+- **Hand that stood still**: when nobody looked for hands any more, the last ones were still sent and drawn. Test video, hands switched off: 2 hands before, 0 now. A network that does not answer for 30 seconds is started again.
+- **Swipes** were off until they were taught, and nobody had taught them. The journal has one that was seen and did nothing. They are on now. With other people's landmarks (IPN Hand, every fourth video, 15 pictures per second) 45 of 52, 0.5 wrong per minute. Not measured with the user. A test video with a victory sign that rushes past gives none, that is no swipe hand.
+- Tried and dropped: asking MediaPipe at once for unsure hands, a third close look, filling the gap of a lost hand with a straight line, and calling a jump of a lost hand a swipe (2.0 instead of 0.5 wrong ones per minute, none more found).
+- **Silent speech and dictation** ran into each other: an open mouth while dictating started the lips, and a hand resting with thumb and finger together called the command off. Each has its own button now, and the three likeliest commands show while the mouth moves. The user's own 116 takes, each judged without itself: the first guess is right in 99.
+- **Frame around the looked-at window**: only windows not in use had one, and that of a maximized window lay outside its display. Now every window has it, on every display.
+- **Learning by itself**: a click far from the look was thrown away, 22 of 27 today. Four in a row that are off by the same way are learned now. The journal also keeps where on the display a click was.
+
 ### Speed at the end
 
 Live view open, test video, line of sight, hands, body, face and things together, 25 seconds:

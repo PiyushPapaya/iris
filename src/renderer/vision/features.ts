@@ -57,6 +57,12 @@ export function gazeOf(l: P[], s: Shapes, m: ArrayLike<number>): number[] {
   ]
 }
 
+/** MediaPipe's head pose assumes a camera that sees this many degrees from top to bottom. */
+export const LENS = 2 * Math.tan((31.5 * Math.PI) / 180)
+/** How wide the face would be from the front, in picture heights. */
+export const headWidth = (m: ArrayLike<number>): number => HEAD_CM / LENS / Math.max(5, -m[14]!)
+const HEAD_CM = 14
+
 const flat = (a: number) => Math.tan(Math.max(-1.2, Math.min(1.2, a)))
 /**
  * The line of sight that `look.ts` found, followed to the plane of the camera, in centimetres from the camera: the network

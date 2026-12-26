@@ -107,6 +107,13 @@ it('finds the words that were misheard', () => {
   expect(misheard('Heute lerne ich Analysis.', 'Heute lerne ich Analysis')).toEqual([])
 })
 
+it('turns swipes on that nobody had switched off', () => {
+  const of = (unsure: string[]) => migrateSettings({ version: 6, air: { unsure } }).air.unsure
+  expect(of(['swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown'])).toEqual([])
+  // Only some of them: that was measured.
+  expect(of(['swipeUp', 'fist'])).toEqual(['swipeUp', 'fist'])
+})
+
 it('moves the ring finger settings to the little finger', () => {
   const s = migrateSettings({ version: 4, air: { mapping: { ringPinch: 'click', pinch: 'rightClick' }, unsure: ['ringPinch', 'swipeUp'] } })
   const air = 'settings' in s ? (s as { settings: ReturnType<typeof defaultSettings> }).settings.air : (s as ReturnType<typeof defaultSettings>).air

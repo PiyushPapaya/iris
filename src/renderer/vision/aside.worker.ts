@@ -43,8 +43,9 @@ async function media(name: 'find' | 'face' | 'body'): Promise<Media> {
     const b = await PoseLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/pose_landmarker_full.task`, delegate: 'CPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numPoses: 1 })
     return { chip: 'cpu', close: () => b.close(), see: (p, t) => b.detectForVideo(p, t).landmarks }
   }
+  // Less sure than usual, because a face seen from the side is: at 75 to 90 degrees 141 of 192 instead of 132, see PROGRESS.md.
   // As quick on the processor as on the graphics chip, which the hands need.
-  const f = await FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/face_landmarker.task`, delegate: 'CPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numFaces: 3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true })
+  const f = await FaceLandmarker.createFromOptions(files, { baseOptions: { modelAssetPath: `${RES}/models/face_landmarker.task`, delegate: 'CPU' }, runningMode: 'VIDEO', canvas: new OffscreenCanvas(1, 1), numFaces: 3, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3, minTrackingConfidence: 0.3, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true })
   return { chip: 'cpu', close: () => f.close(), see: (p, t) => { const { faceLandmarks, faceBlendshapes, facialTransformationMatrixes } = f.detectForVideo(p, t); return { faceLandmarks, faceBlendshapes, facialTransformationMatrixes } } }
 }
 

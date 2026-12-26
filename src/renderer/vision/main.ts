@@ -5,7 +5,7 @@ import { SEEN_THINGS, STILL, THINGS, type SeenThing, type ThingKind } from '../.
 import { CalmBody, POSE_POINTS, SEEN, Sides } from '../../engine/body'
 import { Keep } from '../../engine/keep'
 import { ThingTracker } from '../../engine/things'
-import { gazeOf, lipsOf, rayOf } from './features'
+import { gazeOf, headWidth, lipsOf, rayOf } from './features'
 import { Calm, CLEAR, same, type Joint } from './fine'
 import { Aside } from './aside'
 import type { Bodies, Faces, Hands } from './aside.worker'
@@ -179,6 +179,9 @@ function closer(hands: number[][][]): number[] {
   return order.filter((h, n) => n === 0 || (n === 1 && h.up)).map((h) => h.i)
 }
 
+/** A hand without a new answer for this long is not drawn any more. */
+const GHOST_MS = 500
+
 /** Hand sizes per second. */
 const FAST = 2.5
 /** A swipe is blurred and over in a third of a second. It needs many pictures, not exact ones. */
@@ -230,6 +233,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   let lum = { mean: 0.5, spread: 0.2, colour: 0.1 }
   let lastHands: number[][][] = []
   let handsAt = 0
+  let handsShown = false
   let handSeen = performance.now()
   let quickAt = -1e9
   const tracker = new ThingTracker<Kind>()
@@ -288,6 +292,7 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     if (found.length > 0) handSeen = p.t0
     ran('hands', ms, p.t0)
     const all = keep.add(sides.hands(found, p.t0), p.t0, wide)
+    handsShown = all.length > 0
     take({ hands: all })
     send(p, { hands: all, ...(user && p.t0 - user.t < USER_MS ? { user: { x: user.x, y: user.y, size: user.size } } : {}) }, raw, { hands: ms })
   }
@@ -399,11 +404,12 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         points: FACE_POINTS.flatMap((i) => [flip(best.l[i]!.x), best.l[i]!.y, best.l[i]!.z].map(short)), matrix: [...m.data].map(short),
         shapes: Array.from({ length: SHAPES }, (_, i) => short(r.faceBlendshapes[best.i]?.categories[i]?.score ?? 0))
       }
-      const w = size(best.l)
+      // From the side a face is narrow, but not smaller. What counts is how far away it is.
+      const w = Math.max(size(best.l), headWidth(m.data))
       const l = best.l.map((q) => ({ x: q.x * aspect, y: q.y, z: q.z }))
       face = {
         // Tiny or half visible faces are less trustworthy.
-        confidence: Math.min(1, w / 0.12) * (Math.abs(Math.atan2(m.data[8]!, m.data[10]!)) > 1.25 ? 0.4 : 1),
+        confidence: Math.min(1, w / 0.12),
         x: flip(best.l[1]!.x), y: best.l[1]!.y, size: w,
         gaze: gazeOf(l, s, m.data), lips: lipsOf(l, s),
         blink: Math.min(s['eyeBlinkLeft'] ?? 0, s['eyeBlinkRight'] ?? 0), browRaise: s['browInnerUp'] ?? 0, jawOpen: s['jawOpen'] ?? 0,
@@ -502,6 +508,13 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
         lastHands = known = []
         lost = true
         keep.reset()
+      }
+      // Nobody looks for hands any more, or no answer came: the last hand must not stand there as if it were real.
+      if (handsShown && t0 - handsAt > GHOST_MS) {
+        handsShown = false
+        lastHands = known = []
+        take({ hands: [] })
+        send(now, { hands: [] })
       }
       if (h && !finding && (lost ? due('hands', t0 - handSeen > SEARCH_AFTER_MS ? Math.min(SEARCH, rates.hands) : rates.hands) : t0 - last.find >= FIND_MS)) {
         last.find = t0

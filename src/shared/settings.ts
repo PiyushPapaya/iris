@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 6
+export const SETTINGS_VERSION = 7
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -229,7 +229,7 @@ export const settingsSchema = z.object({
     }).prefault({}),
     wheel: z.array(commandSchema).length(6).default(DEFAULT_WHEEL),
     /** Gestures that missed their target when they were measured. They do nothing until they pass or the user wants them anyway. */
-    unsure: z.array(z.enum(GESTURES)).max(GESTURES.length).default(['swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown']),
+    unsure: z.array(z.enum(GESTURES)).max(GESTURES.length).default([]),
     /** Gestures the user recorded, and what they do. */
     own: z.array(commandSchema).max(6).default([]),
     signs: z.object({ thumbUp: chosen, thumbDown: chosen, victory: chosen }).prefault({})
@@ -304,6 +304,13 @@ const steps: Record<number, (s: Json) => Json> = {
     const guard = isObject(s['guard']) ? s['guard'] : {}
     const t = isObject(guard['thresholds']) ? guard['thresholds'] : {}
     return t['phone'] === 2 ? { ...s, guard: { ...guard, thresholds: { ...t, phone: 5 } } } : s
+  },
+  // 6: swipes were off until they were taught, and nobody taught them. All four together are that default, not a measurement.
+  6: (s) => {
+    const air = isObject(s['air']) ? s['air'] : {}
+    const unsure = air['unsure']
+    const swipes = ['swipeLeft', 'swipeRight', 'swipeUp', 'swipeDown']
+    return Array.isArray(unsure) && swipes.every((x) => unsure.includes(x)) ? { ...s, air: { ...air, unsure: unsure.filter((x) => !swipes.includes(x as string)) as unknown[] } } : s
   }
 }
 

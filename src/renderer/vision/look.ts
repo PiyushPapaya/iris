@@ -1,5 +1,6 @@
 import type { InferenceSession } from 'onnxruntime-web/webgpu'
 import { onChip, type Chip } from './chip'
+import { LENS } from './features'
 
 /**
  * UniGaze, base size: a network that reads where the eyes point from the picture of the whole face, also of a turned head.
@@ -11,8 +12,6 @@ type P = { x: number; y: number }
 const SIZE = 224
 /** The network was trained on faces cut out this wide, in centimetres, with the eyes level. */
 const WIDE = 14
-/** MediaPipe's head pose assumes a camera that sees this many degrees from top to bottom. */
-const LENS = 2 * Math.tan((31.5 * Math.PI) / 180)
 const MEAN = [0.485, 0.456, 0.406]
 const STD = [0.229, 0.224, 0.225]
 

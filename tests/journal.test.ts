@@ -14,11 +14,11 @@ describe('journal', () => {
   it('writes one line per moment into one file per day', () => {
     const j = new Journal(dir, () => true)
     j.add(day, { k: 'asked', about: 'phone', answer: 'Tablet' })
-    j.add(day + 1000, { k: 'click', want: 'a', got: 'b', cm: 1.23456789, used: true, g: [0.123456] })
+    j.add(day + 1000, { k: 'click', want: 'a', got: 'b', cm: 1.23456789, used: true, g: [0.123456], at: [0.5, 0.5] })
     j.flush(day + 2000)
     expect(readdirSync(dir)).toEqual(['2026-12-25.jsonl'])
     const rows = readFileSync(join(dir, '2026-12-25.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as unknown)
-    expect(rows).toEqual([{ t: day, k: 'asked', about: 'phone', answer: 'Tablet' }, { t: day + 1000, k: 'click', want: 'a', got: 'b', cm: 1.2346, used: true, g: [0.1235] }])
+    expect(rows).toEqual([{ t: day, k: 'asked', about: 'phone', answer: 'Tablet' }, { t: day + 1000, k: 'click', want: 'a', got: 'b', cm: 1.2346, used: true, g: [0.1235], at: [0.5, 0.5] }])
   })
   it('writes nothing when it is off', () => {
     const j = new Journal(dir, () => false)

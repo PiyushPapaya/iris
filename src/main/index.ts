@@ -9,7 +9,7 @@ import { allowed, calls, type CallArg, type CallName, type WindowRole } from '..
 import { pillKind } from '../shared/pill'
 import { FACE_SIGNS, migrateSettings, type Action, type Settings } from '../shared/settings'
 import type { Watch } from '../shared/recording'
-import type { VisionFrame } from '../shared/signals'
+import type { Rect, VisionFrame } from '../shared/signals'
 import type { Trained, BlockerView, CursorView, OverlayView, UiState } from '../shared/state'
 import { runAction, type IrisFn } from './actions'
 import { AirController } from './air/controller'
@@ -52,6 +52,8 @@ const argv = process.argv
 const lastOfEach = (all: Trained[]): Trained[] => [...new Map(all.map((t) => [t.kind, t])).values()]
 /** As often as any camera gives pictures. */
 const EVERY_PICTURE = 60
+/** The frame stays so many pixels inside its display. */
+const FRAME = 3
 const LOSSES = { edge: 'at the edge of the picture', dark: 'too dark', fast: 'too fast', small: 'too far away', unclear: 'fingers covered', other: 'no clear reason' } as const
 const SIM = argv.includes('--sim') || process.env['IRIS_SIM'] === '1'
 /** Lets design reviews take screenshots of Iris. Never on by default. */
@@ -301,7 +303,7 @@ function main(): void {
     calibrationAt = d?.id ?? null
   })
   const room = new RoomController(core, store, densityOf, () => gaze.lens, () => sendTo(control, 'cue', { name: 'cue' }))
-  gaze.onLearn = (r) => journal.add(core.now(), { k: 'click', want: r.want, got: r.got, cm: r.errorCm, used: r.used, g: r.f })
+  gaze.onLearn = (r) => journal.add(core.now(), { k: 'click', want: r.want, got: r.got, cm: r.errorCm, used: r.used, g: r.f, at: r.at })
   guard.onHappened = air.onHappened = (h) => journal.add(core.now(), h)
   let apps: InstalledApp[] = sim ? [{ name: 'Notepad', id: 'notepad' }, { name: 'Zen Browser', id: 'zen' }] : []
   /** The Start menu is read when it may be needed, and again when it is a day old. */
@@ -763,16 +765,24 @@ function main(): void {
     const guardDim = v?.step === 'dim'
     const gazeDim = gaze.active && core.front && !isProtected(core.front.process) && !core.front.maximized ? settings.gaze.dim : 0
     const frontRect = core.front ? rectToDip(displays, sim ? core.front.rect : (frameOf(core.front.hwnd) ?? core.front.rect)) : null
-    const target = gaze.active ? gaze.frameRect() : null
+    const framed = gaze.active ? gaze.framed : null
+    const target = framed && rectToDip(displays, sim ? framed.rect : (frameOf(framed.hwnd) ?? framed.rect))
+    // A maximized window reaches over the edges of its display, where nobody would see the frame.
+    const within = (r: Rect, d: DisplayMap): Rect | null => {
+      const [x, y] = [Math.max(r.x, d.dip.x + FRAME), Math.max(r.y, d.dip.y + FRAME)]
+      const [width, height] = [Math.min(r.x + r.width, d.dip.x + d.dip.width - FRAME) - x, Math.min(r.y + r.height, d.dip.y + d.dip.height - FRAME) - y]
+      return width > 40 && height > 40 ? { x, y, width, height } : null
+    }
     const wheelAt = air.wheel ? rectToDip(displays, { ...air.wheel.at, width: 0, height: 0 }) : null
     for (const d of displays) {
       const win = overlays.get(d.id)
       if (!win || win.isDestroyed()) continue
       const local = <T extends { x: number; y: number }>(r: T): T => ({ ...r, x: r.x - d.dip.x, y: r.y - d.dip.y })
+      const edge = !hide && target ? within(target, d) : null
       const view: OverlayView = {
         dim: hide || v?.step === 'block' ? 0 : guardDim ? 0.62 : gazeDim,
         hole: !guardDim && gazeDim > 0 && frontRect ? local(frontRect) : null,
-        frame: !hide && target ? local(target) : null,
+        frame: edge && local(edge),
         wheel: !hide && air.wheel && wheelAt && inside(d, wheelAt) ? { ...local({ x: wheelAt.x, y: wheelAt.y }), items: settings.air.wheel, index: air.wheel.index } : null
       }
       const json = JSON.stringify(view)
@@ -978,6 +988,7 @@ function main(): void {
       vision.sync()
     },
     'air.removeOwn': (id) => teacher.removeOwn(id),
+    'lips.listen': (on) => (on ? speech.startListening('mouth') : speech.stopListening()),
     'lips.dictate': (on) => (on ? speech.startDictation() : speech.stopDictation()),
     'speech.test': (c) => {
       // Stopping and closing always work.

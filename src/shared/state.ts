@@ -56,6 +56,8 @@ export interface ModelView { id: string; kind: string; label: string; size: numb
 export interface LipView {
   phase: 'idle' | 'listening' | 'result' | 'dictating' | 'transcribing'
   text: string
+  /** What the mouth looks like so far, best first, 0 to 1. */
+  guesses?: { label: string; score: number }[]
 }
 
 /** A display or device as the setup page draws it, on one common desk in DIP. */

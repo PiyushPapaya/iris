@@ -59,13 +59,40 @@ describe('line of sight', () => {
     expect(errs.right / N).toBeGreaterThan(0.85)
   })
 
-  it('uses the picture features when one surface was set up without a line of sight', () => {
+  it('knows the display and the place with the head turned far to the side, also beside a phone from before', () => {
+    const p = profile(rng(3))
+    p.surfaces.push({ ...structuredClone(p.surfaces[1]!), id: 'phone', kind: 'phone', samples: p.surfaces[1]!.samples.map((s) => ({ ...s, f: s.f.slice(0, 28) })) })
+    const m = new GazeModel(p)
+    expect(m.rays).toBe(true)
+    for (const yaw of [-1.5, -1, 1, 1.5]) for (const [x, side] of [[0.2, 'left'], [0.8, 'right']] as const) {
+      const target = { x: x * rect.width, y: 0.5 * rect.height }
+      const { surface, point } = m.at(look(target, { ...still, yaw }, rng(5)))
+      expect(surface?.id).toBe(side)
+      expect(Math.hypot(point.x - target.x, point.y - target.y) / PX).toBeLessThan(5)
+    }
+  })
+
+  it('uses the picture features when one display was set up without a line of sight', () => {
     const p = profile(rng(3))
     p.surfaces[1]!.samples = p.surfaces[1]!.samples.map((s) => ({ ...s, f: s.f.slice(0, 28) }))
     const m = new GazeModel(p)
     expect(m.rays).toBe(false)
     expect(hasRay(p.surfaces[0]!.samples[0]!.f)).toBe(true)
     expect(m.at(look({ x: 0.25 * rect.width, y: 0.5 * rect.height }, still, rng(5))).surface?.id).toBe('left')
+  })
+
+  it('learns from clicks that are all off by the same way, not from single ones', () => {
+    const r = rng(9)
+    const click = (m: GazeModel, wrong: number) => {
+      const target = { x: (0.1 + r() * 0.3) * rect.width, y: (0.3 + r() * 0.4) * rect.height }
+      return m.learn(look({ x: target.x + wrong * PX, y: target.y }, still, r), target)!
+    }
+    const moved = new GazeModel(profile(r))
+    const first = [6, 6, 6, 6].map((w) => click(moved, w))
+    expect(first.map((x) => x.used)).toEqual([false, false, false, true])
+    expect(click(moved, 6).errorCm).toBeLessThan(first[0]!.errorCm - 1)
+    const careless = new GazeModel(profile(r))
+    expect([6, -6, 7, -7, 6, -6].some((w) => click(careless, w).used)).toBe(false)
   })
 
   it('drops clicks that make it worse and keeps clicks that help', () => {

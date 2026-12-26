@@ -5,6 +5,7 @@ import { join, RATE, Segments } from '../../engine/segments'
 import { correct } from '../../engine/words'
 import type { Action } from '../../shared/settings'
 import type { VisionFrame } from '../../shared/signals'
+import type { LipView } from '../../shared/state'
 import type { Core } from '../core'
 import type { Store } from '../store'
 import type { Transcriber } from './host'
@@ -17,6 +18,10 @@ const CANCEL_MS = 700
 /** Quieter than this is a muted microphone, not a whisper. */
 const SILENT = 0.0015
 const LONGEST_COMMAND = RATE * 12
+/** A mouth that stays within this is still: pictures of a word are 0.1 apart, of a resting mouth 0.04. */
+const MOUTH_MOVES = 0.15
+const MOUTH_RESTS = 700
+const LONGEST_MOUTH = 6000
 
 export interface Recorder { start(): void; stop(): void }
 /** What may be said right now, and what happens then. */
@@ -36,6 +41,10 @@ export class SpeechController {
   private triggerSince: number | null = null
   private triggerRest = false
   private recording = false
+  /** Set when the mouth itself ends the listening. */
+  private ends: { from: number[] | null; last: number[] | null; still: number; moved: boolean } | null = null
+  /** Thumb and index finger were seen apart since the listening began. */
+  private apart = false
   /** Bumped by abort, so a dictation that was still being written is dropped. */
   private dictation = 0
   private current = 0
@@ -75,8 +84,8 @@ export class SpeechController {
     this.core.changed()
   }
 
-  private show(phase: Core['state']['lips']['phase'], text = '', forMs = 0): void {
-    this.core.state.lips = { phase, text }
+  private show(phase: Core['state']['lips']['phase'], text = '', forMs = 0, guesses: LipView['guesses'] = []): void {
+    this.core.state.lips = { phase, text, guesses }
     this.clearAt = forMs > 0 ? this.core.now() + forMs : 0
     this.core.changed()
   }
@@ -84,6 +93,10 @@ export class SpeechController {
     return this.core.settings.lips.commands.find((c) => c.id === id)?.label ?? id
   }
 
+  /** Speaking and writing down. */
+  private get busy(): boolean {
+    return this.recording || this.core.state.lips.phase === 'dictating' || this.core.state.lips.phase === 'transcribing'
+  }
   /** True while lip frames are needed. */
   get listening(): boolean {
     return this.frames !== null
@@ -97,12 +110,17 @@ export class SpeechController {
 
   // Silent commands ---------------------------------------------------------
 
-  startListening(forMs: number | null): void {
+  /** For so long, until the key is let go (null), or until the mouth has moved and rests again. */
+  startListening(forMs: number | 'mouth' | null): void {
     if (!this.core.settings.features.lips || this.core.state.paused || this.frames || this.core.state.training) return
+    // One at a time: the mouth moves while somebody dictates.
+    if (this.busy) return
     if (this.recognizer.commands.length === 0) return this.show('result', 'Train a command first', 2500)
     this.pending = null
     this.frames = []
-    this.until = forMs === null ? null : this.core.now() + forMs
+    this.until = forMs === null ? null : this.core.now() + (forMs === 'mouth' ? LONGEST_MOUTH : forMs)
+    this.ends = forMs === 'mouth' ? { from: null, last: null, still: this.core.now(), moved: false } : null
+    this.apart = false
     this.show('listening')
   }
 
@@ -142,20 +160,46 @@ export class SpeechController {
 
   onFrame(f: VisionFrame): void {
     const now = this.core.now()
-    if (this.needsHands && !this.core.state.training && f.hands?.some((h) => handShape(h.points).pinch.index < PINCH_START)) return this.cancel()
+    if (this.needsHands && !this.core.state.training && f.hands !== undefined) {
+      const shut = f.hands.some((h) => !h.guessed && handShape(h.points).pinch.index < PINCH_START)
+      // A hand that rests on the chin looks closed all the time. Only one that closes now calls it off.
+      if (shut && this.apart) return this.cancel()
+      this.apart ||= !shut
+    }
     const face = f.face
     if (!face) return
     this.core.live.mouth = face.jawOpen
     this.trigger(face, now)
     if (!this.frames) return
     this.frames.push(face.lips)
+    if (this.rested(face.lips, now)) return this.stopListening()
     if (this.core.state.training || now - this.preview < 200) return
     this.preview = now
-    const best = this.recognizer.best(this.frames)
-    if (best && best.margin > 0.05) this.show('listening', this.label(best.command))
+    const guesses = this.recognizer.guesses(this.frames).map((g) => ({ label: this.label(g.command), score: g.share }))
+    if (guesses.length > 0) this.show('listening', guesses[0]!.label, 0, guesses)
+  }
+
+  /** The word is over: the mouth moved and then stayed as it is. */
+  private rested(lips: number[], now: number): boolean {
+    const e = this.ends
+    if (!e) return false
+    const way = (a: number[] | null) => (a ? Math.hypot(...lips.map((v, i) => v - a[i]!)) : 0)
+    e.from ??= lips
+    e.last ??= lips
+    if (way(e.last) > MOUTH_MOVES) {
+      e.last = lips
+      e.still = now
+      e.moved ||= way(e.from) > MOUTH_MOVES
+    }
+    return e.moved && now - e.still > MOUTH_RESTS
   }
 
   private trigger(face: NonNullable<VisionFrame['face']>, now: number): void {
+    if (this.busy) {
+      this.triggerSince = null
+      this.triggerRest = false
+      return
+    }
     if (!this.watching || this.frames || this.core.state.training) return
     const on = this.core.settings.lips.trigger === 'openMouth' ? face.jawOpen > 0.55 : face.browRaise > 0.6
     if (!on) {
@@ -253,6 +297,8 @@ export class SpeechController {
     if (!this.core.settings.features.lips || this.core.state.paused || this.recording) return
     if (!this.modelReady()) return this.show('result', 'Download the speech model first', 2500)
     this.asr.start()
+    this.frames = null
+    this.pending = null
     this.recording = true
     this.current = ++this.dictation
     this.segments = new Segments()
