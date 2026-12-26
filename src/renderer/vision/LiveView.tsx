@@ -110,7 +110,7 @@ function Now({ w }: { w: Watch | null }) {
       {w.around.length > 0 && <p className="dim">Also there, without any effect: {w.around.join(', ')}</p>}
       <h2>Guard</h2>
       <p>{w.guard.text}</p>
-      {w.guard.evidence.length > 0 && <ul className="checks">{w.guard.evidence.map((e) => <li key={e.text} data-ok={e.seconds > 0}>{e.text}<span>{e.seconds} of {e.limit} s</span></li>)}</ul>}
+      {w.guard.evidence.length > 0 && <ul className="checks">{w.guard.evidence.map((e) => <li key={e.text} data-ok={e.seconds > 0}>{e.text}<span>{e.limit === null ? `${e.seconds} s` : `${e.seconds} of ${e.limit} s`}</span></li>)}</ul>}
       <h2>What happened</h2>
       <ol className="past" tabIndex={0} aria-label="What happened">{w.history.length === 0 ? <li className="dim">Nothing yet. Show a hand.</li> : w.history.map((h, i) => <li key={`${h.at}-${w.history.length - i}`}><time>{time(h.at)}</time>{h.text}</li>)}</ol>
       <div className="row" style={{ marginTop: 16 }}>

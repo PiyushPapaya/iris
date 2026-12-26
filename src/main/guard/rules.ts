@@ -128,6 +128,10 @@ export function classify(w: Pick<WindowInfo, 'hwnd' | 'process' | 'path' | 'titl
   }
 }
 
+/** Pages that never end. Whoever scrolls there for long is not looking for something. */
+const FEEDS = /^(instagram|tiktok|reddit|x|twitter|facebook|threads|linkedin|pinterest|tumblr|bluesky|9gag|youtube shorts|youtube start page)$/i
+export const isFeed = (c: Classified) => c.browser && (FEEDS.test(c.label) || (c.site !== null && (FEEDS.test(c.site) || c.site.startsWith('r/'))))
+
 /** "Analysis 1, sheet 8" and "Analysis 1, sheet 9" share the subject "analysis 1". */
 export const subjectOf = (goal: string) => goal.split(/[,;:–—]| - /)[0]!.trim().toLowerCase()
 

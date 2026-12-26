@@ -333,6 +333,17 @@ The larger size takes too much from the hands and calls more remote controls a p
 
 How fast a phone is named, 12 phone pictures that appear one after the other in the real program: 8 were named, most within 0.5 seconds, the slowest after 1.3. The other 4 stayed at 0.33 to 0.39 for the network, which is a hint but no name. COCO has no calculators, so a calculator next to a phone is only tested with made-up answers.
 
+### Milestone 8: doomscrolling
+
+New signs: the thumb goes back and forth for more than 10 seconds with pauses under 4 seconds on a hand that rests, and the line of sight meets the phone. They join phone in hand, head down and untouched keyboard. Without anything like a phone in the picture Iris only asks. On the laptop, 30 seconds of scrolling in a feed count. The live view lists every sign with its seconds.
+
+| Made-up rounds of 30 s, not a person | Noticed |
+|---|---|
+| Thumb scrolling, phone recognized in 15 to 87 % of looks | at least 9 of 10 |
+| Writing on paper, reading on the tablet, drinking, calculator, calculator not recognized, 3 s look at the phone | 0 of 10 each |
+
+The rounds go through the real signs and the real Guard, but hand and face are computed. The goal with a real person is open. Whether the touchpad of this laptop reports its scrolling the same way as a mouse wheel is not tested.
+
 ### Needs Piyush
 
 1. Restart Iris. It still runs the old code.

@@ -12,9 +12,10 @@ export type CameraStatus = z.infer<typeof cameraStatus>
 
 /** Things the detector knows that say what somebody is doing. The names are the ones of the COCO pictures. */
 export const THINGS = {
-  // Only the larger network knows these two.
+  // Only the larger network knows these three. A calculator is here because it looks like a phone and is none.
   tablet: [],
   paper: [],
+  calculator: [],
   drink: ['bottle', 'cup', 'wine glass'],
   food: ['banana', 'apple', 'sandwich', 'orange', 'broccoli', 'carrot', 'hot dog', 'pizza', 'donut', 'cake', 'fork', 'spoon', 'bowl'],
   book: ['book'],
@@ -24,7 +25,7 @@ export const THINGS = {
 export type ThingKind = keyof typeof THINGS
 /** Things that are only shown. Guard never hears of them, so a sofa in the picture changes nothing. The first ones do not move. */
 export const STILL = ['couch', 'tv', 'chair', 'bed', 'desk', 'lamp', 'plant', 'cabinet', 'clock', 'whiteboard', 'picture', 'speaker'] as const
-export const SEEN_THINGS = [...STILL, 'headphones', 'glasses', 'watch', 'pen', 'calculator', 'backpack', 'camera'] as const
+export const SEEN_THINGS = [...STILL, 'headphones', 'glasses', 'watch', 'pen', 'backpack', 'camera'] as const
 export type SeenThing = (typeof SEEN_THINGS)[number]
 
 const seenFace = z.object({

@@ -174,7 +174,7 @@ function phone(i: ReplayInput): Row[] {
       const t = runGuard(w.frames, w.from, w.to, i.guard)
       return t === null ? [] : [t - w.from]
     })
-    out.push(row('Phone', r.step.title, { hits: delays.filter((d) => d <= 5000).length, of: ws.length, delayMs: median(delays), note: share(ws.flatMap((w) => w.frames)) }))
+    out.push(row('Phone', r.step.title, { hits: delays.filter((d) => d <= 6500).length, of: ws.length, delayMs: median(delays), note: share(ws.flatMap((w) => w.frames)) }))
   }
   for (const r of i.recordings.filter((x) => x.step.label === 'none' && x.step.rates.phone > 0)) {
     const p = partOf(r, i.part)

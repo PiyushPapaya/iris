@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { EXIT_PHRASE } from '../src/shared/app'
 import { GuardEngine, type Facts } from '../src/main/guard/engine'
-import { classify, type Classified } from '../src/main/guard/rules'
+import { classify, type Classified, isFeed } from '../src/main/guard/rules'
 import { defaultSettings, type GuardMode } from '../src/shared/settings'
 
 const settings = defaultSettings()
@@ -58,9 +58,9 @@ describe('states', () => {
     run(1)
     expect(view().question?.kind).toBe('tabs')
   })
-  it('needs two seconds of phone and fifteen of looking away', () => {
+  it('needs five seconds of phone and fifteen of looking away', () => {
     start('adaptive')
-    run(2, { phone: true, eyes: null, idleMs: 60_000 })
+    run(5, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().state).not.toBe('DRIFTING')
     run(1, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().reason?.text).toBe('Phone in hand')
@@ -244,10 +244,20 @@ describe('modes and strikes', () => {
   })
   it('hardcore gives camera drift one five second nudge', () => {
     start('hardcore')
-    run(5, { phone: true, eyes: null, idleMs: 60_000 })
+    run(8, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view().step).toBe('nudge')
     run(5, { phone: true, eyes: null, idleMs: 60_000 })
     expect(view()).toMatchObject({ step: 'block', block: { hwnd: null } })
+  })
+  it('notices long scrolling in a feed that is no distraction by itself', () => {
+    const feed = { ...win('zen.exe', 'Feed | LinkedIn'), cls: 'neutral' as const, label: 'LinkedIn' }
+    start('nudge')
+    run(5, { front: feed, feedMs: 20_000 })
+    expect(view().state).not.toBe('DRIFTING')
+    run(1, { front: feed, feedMs: 31_000 })
+    expect(view().reason?.text).toBe('Scrolling LinkedIn')
+    expect(isFeed(win('zen.exe', 'Feed | LinkedIn — Zen Browser'))).toBe(true)
+    expect(isFeed(win('zen.exe', 'Series - Mathematics Stack Exchange — Zen Browser'))).toBe(false)
   })
   it('keeps the camera cover until the button is pressed', () => {
     start('hardcore')

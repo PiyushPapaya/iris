@@ -1,7 +1,8 @@
 import { EXIT_PHRASE } from '../../shared/app'
 import type { BodySigns } from '../../engine/body'
-import { HABIT_PHONE, HABIT_WORK, MAYBE_PHONE, phoneScore, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
+import { HABIT_PHONE, HABIT_WORK, MAYBE_PHONE, phoneScore, SCROLL_MS, SURE_PHONE, type PhoneSigns } from '../../engine/phone'
 import type { GuardMode, Place, Settings } from '../../shared/settings'
+import type { Watch } from '../../shared/recording'
 import type { Zone } from '../../shared/signals'
 import type { Activity, GuardState, GuardStep, MinuteDot, Question, SessionFacts, SessionRecord, SessionView, Strike } from '../../shared/state'
 import { subjectOf, type Classified } from './rules'
@@ -16,6 +17,8 @@ export type Beside = Classified & { watched?: boolean }
 export interface Facts extends Pick<PhoneSigns, 'phone' | 'headDown'>, Partial<Omit<PhoneSigns, 'phone' | 'headDown'>> {
   body?: BodySigns
   front: Classified | null
+  /** For how long the page in front, one that never ends, has been scrolled again and again. */
+  feedMs?: number
   askVideo?: boolean
   /** Distracting windows visible next to the front window. */
   beside: Beside[]
@@ -56,6 +59,10 @@ class Hold {
     } else if (this.since !== null && now - this.seen > this.gap) this.since = null
     return this.since === null ? 0 : now - this.since
   }
+  /** From the first to the last time it was true, without the gap that is forgiven. */
+  get lasted(): number {
+    return this.since === null ? 0 : this.seen - this.since
+  }
   reset(): void {
     this.since = null
   }
@@ -69,6 +76,8 @@ export const BREAK_MS = 5 * 60_000
 export const MAX_ALLOWANCES = 3
 export const EXIT_HOLD_MS = 10_000
 const GLANCE_MS = 3000
+/** Looking something up in a feed takes less. */
+const FEED_MS = 30_000
 const QUESTION_MS = 60_000
 /** Unsure signs of a phone need this long before Iris asks, and a "no" keeps them quiet for a while. */
 const MAYBE_MS = 8000
@@ -105,7 +114,9 @@ export class GuardEngine {
   private cfg: GuardConfig
   /** How long each camera signal has been true, for the live view. */
   private ran: Record<'phone' | 'posture' | 'eyes' | 'face' | 'idle' | 'camera', number> = { phone: 0, posture: 0, eyes: 0, face: 0, idle: 0, camera: 0 }
-  private holds = { phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold(), maybe: new Hold(), lap: new Hold(4000), up: new Hold() }
+  /** The single signs of a phone, only for the live view. */
+  private signs = { hand: 0, sight: 0, quiet: 0, scroll: 0, feed: 0 }
+  private holds = { hand: new Hold(), sight: new Hold(),  phone: new Hold(), posture: new Hold(), eyes: new Hold(), face: new Hold(3000), camera: new Hold(3000), sensitive: new Hold(1000), idle: new Hold(1000), glance: new Hold(), maybe: new Hold(), lap: new Hold(4000), up: new Hold() }
   private episode: { key: string; since: number; struck: string | null } | null = null
   private block: { why: Evidence; since: number; unlockAt: number; goneSince: number | null } | null = null
   private repeats = new Map<string, { at: number; count: number }>()
@@ -264,13 +275,13 @@ export class GuardEngine {
     const lap = habit !== null && habit >= HABIT_PHONE
     const busy = held !== null && !lap
     if (f.eyes === 'tablet' && !tablet) f = { ...f, eyes: 'none' }
-    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, habit, held, ...(f.body ? { body: f.body } : {}) }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
+    const score = f.camera !== 'ok' ? 0 : phoneScore({ phone: f.phone, phoneLike: f.phoneLike ?? false, inHand: f.inHand ?? null, headDown: f.headDown, thumb: f.thumb ?? false, scroll: f.scroll ?? 0, sight: f.sight ?? false, habit, held, ...(f.body ? { body: f.body } : {}) }, { eyes: f.eyes, idleMs: f.idleMs, screenStillMs: f.screenStillMs, paper })
     if (score < MAYBE_PHONE && f.eyes !== 'tablet' && f.headDown !== true) this.admitted = false
     const ms = {
       camera: h.camera.update(f.camera === 'blocked', now),
       face: h.face.update(f.camera === 'ok' && f.face === false && f.headDown !== true && f.eyes !== 'tablet' && f.eyes !== 'paper', now),
       // Typing while the camera claims otherwise is a conflict, and conflicts count as "cannot tell".
-      phone: h.phone.update(score >= SURE_PHONE || this.admitted, now),
+      phone: (h.phone.update(score >= SURE_PHONE || this.admitted, now), h.phone.lasted),
       // Writing on paper bends the head as well. A tablet of this session is known by its calibration.
       posture: h.posture.update(f.camera === 'ok' && f.headDown === true && f.idleMs > 3000 && !paper && !busy && !(habit !== null && habit <= HABIT_WORK) && (f.eyes !== 'tablet' || lap), now),
       eyes: h.eyes.update(f.camera === 'ok' && f.eyes === 'none' && f.idleMs > 5000, now),
@@ -279,6 +290,7 @@ export class GuardEngine {
     }
 
     this.ran = ms
+    this.signs = { hand: h.hand.update(f.camera === 'ok' && f.phone === true && f.inHand === true, now), sight: h.sight.update(f.camera === 'ok' && (f.sight === true || f.eyes === 'phone'), now), quiet: f.idleMs, scroll: f.scroll ?? 0, feed: f.feedMs ?? 0 }
     const strict = this.effectiveMode() === 'hardcore' || this.s!.mode === 'adaptive'
     const below = tablet && !paper && !busy && f.camera === 'ok' && f.idleMs > 3000 && (f.eyes === 'tablet' || f.headDown === true) && !(habit !== null && habit <= HABIT_WORK)
     if (h.up.update(!below, now) >= 2000 || f.idleMs < 1000) this.silent = false
@@ -294,10 +306,11 @@ export class GuardEngine {
     const app = f.front?.cls === 'distracting' ? f.front : (f.beside.find((b) => b.watched === undefined) ?? (looked ? watched : undefined))
     const candidates: (Evidence | null)[] = [
       app ? { source: 'app', key: app.key, label: app.label, text: app.label, target: app } : null,
+      f.front && (f.feedMs ?? 0) >= FEED_MS ? { source: 'app', key: f.front.key, label: f.front.label, text: `Scrolling ${f.front.label}`, target: f.front } : null,
       f.offGoal ? { source: 'screen', key: f.offGoal.target.key, label: f.offGoal.target.label, text: `Off goal: ${f.offGoal.target.label}`, target: f.offGoal.target } : null,
       f.sensitive === 'private' && ms.sensitive >= t.privateWindow * 1000 ? { source: 'private', key: 'private', label: 'Private window', text: 'Private window', target: f.front } : null,
       f.sensitive === 'excluded' && ms.sensitive >= t.excludedApp * 1000 ? { source: 'private', key: 'excluded', label: f.front?.label ?? 'Private app', text: `${f.front?.label ?? 'Private app'} open`, target: f.front } : null,
-      ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: f.phone ? 'Phone in hand' : f.eyes === 'phone' ? 'Eyes on your phone' : 'On your phone', target: null } : null,
+      ms.phone >= t.phone * 1000 ? { source: 'phone', key: 'phone', label: 'Phone', text: (f.scroll ?? 0) >= SCROLL_MS ? 'Scrolling on your phone' : f.phone ? 'Phone in hand' : f.eyes === 'phone' ? 'Eyes on your phone' : 'On your phone', target: null } : null,
       this.silent ? { source: 'phone', key: 'phone', label: 'Phone', text: 'Looking down, no answer', target: null } : null,
       ms.posture >= t.headDown * 1000 ? { source: 'posture', key: 'posture', label: 'Head down', text: `Head down for ${Math.round(ms.posture / 1000)} s, phone?`, target: null } : null,
       ms.idle >= t.fakeStudy * 1000 ? { source: 'idle', key: 'idle', label: 'No activity', text: 'Nothing has moved for a while', target: null } : null,
@@ -638,10 +651,11 @@ export class GuardEngine {
   }
 
   /** Seconds each signal has lasted, and when it starts to count. */
-  evidence(): { text: string; seconds: number; limit: number }[] {
+  evidence(): Watch['guard']['evidence'] {
     const t = this.cfg.thresholds
     const e = (text: string, ms: number, limit: number) => ({ text, seconds: Math.round(ms / 1000), limit })
-    return [e('Phone in hand', this.ran.phone, t.phone), e('Head down', this.ran.posture, t.headDown), e('Eyes off your work', this.ran.eyes, t.offZone), e('Nobody in view', this.ran.face, t.away), e('Nothing has moved', this.ran.idle, t.fakeStudy), e('Camera covered', this.ran.camera, t.cameraRestore)]
+    const sign = (text: string, ms: number) => ({ text, seconds: Math.round(ms / 1000), limit: null })
+    return [sign('Phone in your hand', this.signs.hand), sign('Eyes on the phone', this.signs.sight), e('Thumb scrolls', this.signs.scroll, SCROLL_MS / 1000), sign('Keyboard and mouse untouched', this.signs.quiet), e('All together: on your phone', this.ran.phone, t.phone), e('Scrolling a feed here', this.signs.feed, FEED_MS / 1000), e('Head down', this.ran.posture, t.headDown), e('Eyes off your work', this.ran.eyes, t.offZone), e('Nobody in view', this.ran.face, t.away), e('Nothing has moved', this.ran.idle, t.fakeStudy), e('Camera covered', this.ran.camera, t.cameraRestore)]
   }
 
   view(now: number, activity: Activity = NO_ACTIVITY): SessionView | null {

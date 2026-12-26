@@ -3,7 +3,7 @@ import type { Button } from '../../engine/hand'
 import { GetRawInputData, RegisterRawInputDevices } from './api'
 import { SIGNATURE } from './input'
 
-export type PhysicalInput = { kind: 'mouse'; down: Button | null } | { kind: 'key' }
+export type PhysicalInput = { kind: 'mouse'; down: Button | null; wheel?: true } | { kind: 'key' }
 
 const HEADER = 24
 /**
@@ -18,7 +18,7 @@ export function parseRaw(b: Buffer): PhysicalInput | null {
     const flags = b.readUInt16LE(HEADER + 4)
     const moved = b.readInt32LE(HEADER + 12) !== 0 || b.readInt32LE(HEADER + 16) !== 0
     if (!moved && flags === 0) return null
-    return { kind: 'mouse', down: flags & 1 ? 'left' : flags & 4 ? 'right' : flags & 0x10 ? 'middle' : null }
+    return { kind: 'mouse', down: flags & 1 ? 'left' : flags & 4 ? 'right' : flags & 0x10 ? 'middle' : null, ...(flags & 0x400 ? { wheel: true as const } : {}) }
   }
   if (type === 1) return b.readUInt32LE(HEADER + 12) === SIGNATURE ? null : { kind: 'key' }
   return null

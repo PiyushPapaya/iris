@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { phoneScore, PhoneSense, SURE_PHONE, type PhoneContext, type PhoneSigns } from '../src/engine/phone'
+import { phoneScore, PhoneSense, Rhythm, SURE_PHONE, type PhoneContext, type PhoneSigns } from '../src/engine/phone'
 import { PITCH } from '../src/engine/posture'
 import { gazeFeatures, synthFace, synthHand } from '../src/engine/synth'
 import { GuardEngine, type Facts } from '../src/main/guard/engine'
@@ -23,7 +23,11 @@ describe('the phone score', () => {
     expect(v({ phone: true, inHand: true }, { paper: true, eyes: 'paper' })).toBeGreaterThanOrEqual(SURE_PHONE)
   })
   it('is sure when several weak signs agree, and unsure of one', () => {
-    expect(v({ headDown: true, thumb: true }, { eyes: 'none' })).toBeGreaterThanOrEqual(SURE_PHONE)
+    expect(v({ headDown: true, thumb: true, phoneLike: true })).toBeGreaterThanOrEqual(SURE_PHONE)
+    // Without anything like a phone in the picture Iris only asks.
+    expect(v({ headDown: true, thumb: true, scroll: 20_000 }, { eyes: 'none' })).toBeLessThan(SURE_PHONE)
+    expect(v({ scroll: 12_000, phoneLike: true })).toBeGreaterThanOrEqual(SURE_PHONE)
+    expect(v({ scroll: 12_000, sight: true })).toBeGreaterThanOrEqual(SURE_PHONE)
     expect(v({ headDown: true, phoneLike: true }, { screenStillMs: 60_000 })).toBeGreaterThanOrEqual(SURE_PHONE)
     for (const s of [{ headDown: true }, { thumb: true }, { phoneLike: true }]) expect(v(s)).toBeLessThan(SURE_PHONE)
   })
@@ -104,9 +108,12 @@ describe('guard and the phone', () => {
     run(60, { ...LAP, thumb: true, phoneLike: true })
     expect(view()).toMatchObject({ state: 'DRIFTING', reason: { text: 'On your phone' } })
   })
-  it('reacts within three seconds when it is sure', () => {
+  it('reacts within six seconds when it is sure, and not to a short look', () => {
     start()
-    run(3, { phone: true, inHand: true })
+    run(4, { phone: true, inHand: true })
+    run(5, {})
+    expect(view().step).toBe('none')
+    run(6, { phone: true, inHand: true })
     expect(view().step).toBe('nudge')
   })
   it('asks once when it is unsure, and believes the answer', () => {
@@ -121,7 +128,7 @@ describe('guard and the phone', () => {
     start()
     run(9, LAP)
     g.answer('Yes', now)
-    run(3, LAP)
+    run(6, LAP)
     expect(view().reason?.text).toBe('On your phone')
     run(3, {})
     expect(view().state).not.toBe('DRIFTING')
@@ -138,5 +145,66 @@ describe('guard and the phone', () => {
     start(['laptop', 'paper'])
     run(120, { headDown: true })
     expect(view()).toMatchObject({ question: null, step: 'none' })
+  })
+})
+
+describe('a rhythm', () => {
+  it('needs many moves with short pauses', () => {
+    const r = new Rhythm(4000)
+    r.move(0)
+    expect(r.length(100)).toBe(0)
+    for (let t = 1000; t <= 12_000; t += 1000) r.move(t)
+    expect(r.length(12_500)).toBe(12_000)
+    expect(r.length(20_000)).toBe(0)
+  })
+})
+
+/** Made-up numbers, not a person: rounds of 30 seconds, played through the signs and Guard like the replay does. */
+describe('staged rounds', () => {
+  const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+  interface Act { thumb?: number; every?: number; moves?: number; bent?: boolean; phone?: number; until?: number; held?: 'drink' | 'calculator' | 'tablet' | 'paper' | undefined }
+  const play = (seed: number, a: Act, places: Place[] = ['laptop']): { said: string | null; asked: boolean } => {
+    const r = rng(seed + 11)
+    for (let i = 0; i < 5; i++) r()
+    const t0 = 1_000_000
+    const s = new PhoneSense()
+    const g = new GuardEngine(defaultSettings().guard)
+    g.start({ goal: 'x', minutes: 50, mode: 'nudge', places }, t0)
+    let asked = false
+    for (let k = 1; k <= 330; k++) {
+      const [t, on] = [t0 + k * 100, k * 100 < (a.until ?? 30_000)]
+      const p = synthHand({ pose: 'fist', x: 0.8 + (on ? Math.sin(k / 6) * (a.moves ?? 0) : 0), y: 0.6 })
+      const size = Math.hypot(p[9]![0] - p[0]![0], p[9]![1] - p[0]![1])
+      const way = on && a.thumb ? Math.max(0, Math.sin((k * 100 * 2 * Math.PI) / a.every!)) * a.thumb * size : 0
+      p[4] = [p[4]![0] + (r() - 0.5) * 0.06 * size, p[4]![1] - way + (r() - 0.5) * 0.06 * size, 0]
+      const gaze = gazeFeatures(0.5, 0.5)
+      if (on && a.bent) gaze[PITCH] = 0.5
+      const looks = k % 3 === 0
+      const conf = on && a.phone && r() < a.phone ? 0.5 + r() * 0.4 : r() * 0.3
+      s.frame({
+        t, latency: 0, fps: 30, light: 0.5, face: synthFace({ gaze }), hands: on ? [{ score: 0.9, right: true, points: p }] : [],
+        ...(looks ? { phone: { visible: conf >= 0.5, confidence: conf, inHand: on }, things: on && a.held && r() < 0.7 ? [{ kind: a.held, score: 0.6, held: true, box: [0.7, 0.5, 0.1, 0.1] as [number, number, number, number] }] : [] } : {})
+      }, t, false)
+      if (k % 10) continue
+      g.tick(t, { front: null, beside: [], sensitive: null, offGoal: null, onGoal: true, eyes: null, face: true, ...s.signs(t), tabs: [], camera: 'ok', idleMs: 60_000, screenStillMs: 0 })
+      const v = g.view(t)!
+      asked ||= v.question?.kind === 'phone'
+      if (v.reason?.phone) return { said: v.reason.text, asked }
+    }
+    return { said: null, asked }
+  }
+  it('notices thumb scrolling, also when the phone itself is seldom recognized', () => {
+    const said = Array.from({ length: 10 }, (_, i) => play(i, { thumb: 0.3 + i * 0.03, every: 1200 + i * 200, bent: i % 2 === 0, phone: 0.15 + i * 0.08 }).said)
+    expect(said.filter((x) => x !== null).length).toBeGreaterThanOrEqual(9)
+  })
+  it.each([
+    ['writing on paper', { moves: 0.05, bent: true, held: 'paper' }, ['laptop', 'paper']],
+    ['reading on the tablet', { bent: true, held: 'tablet' }, ['laptop', 'tablet']],
+    ['drinking', { moves: 0.1, held: 'drink' }, ['laptop']],
+    ['using a calculator', { thumb: 0.35, every: 1500, held: 'calculator', bent: true }, ['laptop']],
+    ['a calculator nobody recognized', { thumb: 0.35, every: 1500 }, ['laptop']],
+    ['looking at the phone for three seconds', { phone: 1, until: 3000, bent: true }, ['laptop']]
+  ] as [string, Act, Place[]][])('does not blame %s', (_, act, places) => {
+    for (let i = 0; i < 10; i++) expect(play(i, act, places).said).toBeNull()
   })
 })

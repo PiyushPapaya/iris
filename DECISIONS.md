@@ -186,3 +186,11 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - 640 x 352 found a few more phones but cost three pictures of the hand per second. Dropped.
 - Things that are only shown are written into the live view without a box. A box around a sofa would cover half the picture.
 - When nobody touched keyboard and mouse for a second, Iris looks for a phone three times per second instead of once.
+
+## Doomscrolling
+
+- The phone counts after 5 seconds instead of 2, because a look of 3 seconds must be let go. A limit that stood at the old default of 2 is moved to 5, any other value stays.
+- The calculator went from the things that are only shown to the things Guard knows. It speaks against the phone, like a cup.
+- Head down and a moving thumb without anything like a phone no longer make Iris sure, it asks. That could be a calculator.
+- Laptop feeds: a list of names in `rules.ts`. A page that was said to belong to the goal is never counted.
+- `npm run replay` counts a phone as noticed within 6.5 seconds, the length of a recorded round. Before it was 5.

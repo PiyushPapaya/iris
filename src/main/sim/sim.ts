@@ -29,6 +29,8 @@ export interface SimInput {
   lids: number
   light: number
   phone: boolean
+  /** The thumb scrolls. */
+  scroll: boolean
   /** Something else in the hand. */
   held: ThingKind | 'none'
   camera: CameraStatus
@@ -39,7 +41,7 @@ export interface SimInput {
   idle: boolean
 }
 export const SIM_START: SimInput = {
-  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, aim: '', headX: 0, brows: 0, jaw: 0, lids: 0, light: 0.5, phone: false, held: 'none',
+  hand: 'none', pinch: 'none', handX: 0.8, handY: 0.6, second: false, secondX: 1.3, face: true, gazeX: 0.5, gazeY: 0.5, aim: '', headX: 0, brows: 0, jaw: 0, lids: 0, light: 0.5, phone: false, scroll: false, held: 'none',
   camera: 'on', mouth: '', app: 'sheet', beside: 'none', verdict: 'yes', idle: false
 }
 
@@ -122,12 +124,14 @@ export class Simulator implements ScreenJudge {
       score: 0.95, right: true,
       points: synthHand({ pose, x: x + jitter(), y: i.handY + jitter(), ...(i.pinch === 'none' ? {} : { pinch: i.pinch }) })
     })
+    const first = hand(i.hand === 'none' ? 'fist' : i.hand, i.handX)
+    if (i.scroll) first.points[4]![1] -= Math.max(0, Math.sin(now / 250)) * 0.06
     const lips = this.mouth.shift() ?? new Array<number>(30).fill(0)
     const face = i.face ? synthFace({ gaze: gazeFeatures(i.gazeX, i.gazeY, this.random), lips, jawOpen: Math.min(1, Math.max(i.jaw, Math.abs(lips[21] ?? 0) * 3)), signs: { brows: [0.05 + i.brows, 0.08 + i.brows, 0.08 + i.brows], lids: [0.1 + i.lids, 0.1 + i.lids], smile: 0.02, up: 0.05 } }) : null
     return {
       t: now, latency: 12, fps: 30, light: i.light, face,
       ...(face && i.aim ? { sight: { at: Date.now(), face: this.aimed(face) } } : {}),
-      hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
+      hands: i.hand === 'none' ? [] : [first, ...(i.second ? [hand(i.hand, i.secondX)] : [])],
       phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 },
       ...(i.face ? { body: [[0.62, 0.72, 1], [1.16, 0.72, 1], [0.56, 0.98, 0.9], [1.22, 0.98, 0.9], [0.6, 1.2, 0.1], i.hand === 'none' ? [1.2, 1.2, 0.1] : [i.handX, i.handY + 0.1, 0.9], [0.74, 1.4, 0], [1.04, 1.4, 0]] as Body } : { body: null }),
       around: i.idle ? [] : [{ name: 'chair', score: 0.6, box: [0.1, 0.5, 0.3, 0.4] }],

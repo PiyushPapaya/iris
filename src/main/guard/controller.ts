@@ -13,15 +13,18 @@ import { displayAt } from '../win32/coords'
 import { isProtected } from '../win32/windows'
 import { GuardEngine, videoKey, type Facts, type SessionStart } from './engine'
 import type { Habit } from '../../engine/habits'
+import { Rhythm } from '../../engine/phone'
 import { ANSWERS, checkSentence, COMPANION, companionPrompt, fixedSentence, isMoment, parseTitle, REPLIES, TITLE, titlePrompt } from './companion'
 import { describe, type Hints } from './activity'
-import { classify, correctionRule, isBlankTab, isExcluded, isPrivateWindow, nameOf, type Classified, type TabInfo, type WindowInfo } from './rules'
+import { classify, correctionRule, isBlankTab, isExcluded, isFeed, isPrivateWindow, nameOf, type Classified, type TabInfo, type WindowInfo } from './rules'
 
 export type Capture = (width: number) => Promise<{ shots: Shot[]; hash: Uint8Array }>
 
 const STILL_EVERY = 10_000
 /** A video has the title of the start page while it loads. */
 const SETTLE_MS = 3000
+/** Reading a post takes a while before the next notch of the wheel. */
+const WHEEL_GAP_MS = 8000
 /** Then the fixed sentence has to do. */
 const WRITE_MS = 6000
 const FRESH_MS = 60_000
@@ -69,6 +72,15 @@ export class GuardController {
   sync(): void {
     this.engine.configure(this.core.settings.guard)
   }
+  /** One notch of the mouse wheel or a piece of a scroll on the touchpad. */
+  onWheel(): void {
+    const hwnd = this.core.front?.hwnd ?? null
+    if (hwnd !== this.wheelOn) this.wheel.stop()
+    this.wheelOn = hwnd
+    this.wheel.move(this.core.now())
+  }
+  private readonly wheel = new Rhythm(WHEEL_GAP_MS)
+  private wheelOn: number | null = null
   onTab(t: TabInfo | null): void {
     this.tab = t && { ...t, at: this.core.now() }
   }
@@ -114,10 +126,14 @@ export class GuardController {
   private classify(w: WindowInfo): Classified {
     const fresh = this.tab && w.hwnd === this.core.front?.hwnd && this.core.now() - this.tab.at < 5000 ? this.tab : null
     const c = classify(w, this.rules, this.engine.subject, fresh ?? this.tabs.find(w.title))
-    const said = this.engine.answerFor(c.key) ?? this.engine.answerFor(`video:${c.title}`) ?? this.engine.answerFor(`goal:${c.title}`)
+    const said = this.said(c)
     if (said === false) return { ...c, cls: 'distracting' }
     if (said === true && c.cls === 'distracting') return { ...c, cls: 'neutral' }
     return c
+  }
+
+  private said(c: Classified): boolean | undefined {
+    return this.engine.answerFor(c.key) ?? this.engine.answerFor(`video:${c.title}`) ?? this.engine.answerFor(`goal:${c.title}`)
   }
 
   private facts(): { facts: Facts; front: Classified | null } {
@@ -143,14 +159,15 @@ export class GuardController {
     return {
       front,
       facts: {
-        front, beside, askVideo: front ? this.askVideo(front) : false,
+        front, feedMs: front && !corrected && this.said(front) !== true && isFeed(front) && this.wheelOn === front.hwnd ? this.wheel.length(now) : 0,
+        beside, askVideo: front ? this.askVideo(front) : false,
         sensitive: w ? (isPrivateWindow(w) ? 'private' : isExcluded(w, excl) ? 'excluded' : null) : null,
         offGoal: corrected ? null : this.assessor.offGoal(front),
         // Reading in a study app counts, also while another window has the keyboard.
         onGoal: corrected || unjudged || this.assessor.onGoal(front) || (front?.cls !== 'distracting' && this.lookedAt()?.cls === 'work'),
         eyes: trust && live.face !== null && core.state.gaze.calibrated ? live.zone : null,
         face: trust ? live.face : null,
-        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, habit: trust ? live.habit : null, held: trust ? live.held : null,
+        phone: trust ? live.phone : null, phoneLike: trust && live.phoneLike, inHand: live.inHand, thumb: trust && live.thumb, scroll: trust ? (live.scroll ?? 0) : 0, sight: trust && live.room.phone, habit: trust ? live.habit : null, held: trust ? live.held : null,
         headDown: trust ? live.headDown : null, ...(trust ? { body: live.body } : {}),
         tabs: core.settings.guard.readTabs ? this.tabs.distracting(this.rules, this.engine.subject, now) : [],
         camera: blocked ? 'blocked' : trust ? 'ok' : 'unknown',
@@ -206,7 +223,7 @@ export class GuardController {
     const spot = this.core.live.spot
     const place = spot ? (this.core.state.gaze.surfaces.find((x) => x.id === spot.id)?.name.toLowerCase() ?? null) : null
     if (!front) return { place, because: null }
-    const said = this.engine.answerFor(front.key) ?? this.engine.answerFor(`video:${front.title}`) ?? this.engine.answerFor(`goal:${front.title}`)
+    const said = this.said(front)
     const because = front.rule?.source === 'correction' || said ? 'you said it belongs to your goal' : this.assessor.onGoal(front) ? 'the screen check says it fits' : front.cls === 'work' ? `${front.label} counts as work` : !this.slot.judge.ready() ? 'nothing speaks against it' : null
     return { place, because, looking: this.lookedAt()?.label ?? null }
   }

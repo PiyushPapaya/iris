@@ -59,6 +59,8 @@ describe('input', () => {
     expect(parseRaw(raw(1, SIGNATURE))).toBeNull()
     expect(parseRaw(raw(0, 0))).toEqual({ kind: 'mouse', down: null })
     expect(parseRaw(raw(0, 0, 1))).toEqual({ kind: 'mouse', down: 'left' })
+    expect(parseRaw(raw(0, 0, 0x400, 0))).toEqual({ kind: 'mouse', down: null, wheel: true })
+    expect(parseRaw(raw(0, SIGNATURE, 0x400, 0))).toBeNull()
     expect(parseRaw(raw(1, 0))).toEqual({ kind: 'key' })
   })
 })

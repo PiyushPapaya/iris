@@ -184,7 +184,7 @@ export interface Live {
   level: number
   face: boolean | null
   /** Signs of a phone, see engine/phone.ts. */
-  phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; habit: number | null
+  phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; scroll?: number; habit: number | null
   /** What else the camera recognizes, best first, and what of it is in the hand. */
   things: Thing[]; held: ThingKind | null
   /** Things that are only shown. */

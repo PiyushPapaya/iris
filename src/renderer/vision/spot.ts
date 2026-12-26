@@ -30,8 +30,8 @@ export function namesOf(id2label: Record<string, string>): Names {
   return new Map(Object.entries(WORDS).flatMap(([kind, words]) => words.flatMap((w) => (at.has(w) ? [[at.get(w)!, kind as Kind | SeenThing] as const] : []))))
 }
 const KINDS = namesOf(names)
-/** A sofa behind a book must not take its place, and the other way round. Only a calculator looks like a phone, so those two share a place. */
-const shared = (k: Kind | SeenThing) => k === 'calculator' || !(SEEN_THINGS as readonly string[]).includes(k)
+/** A sofa behind a book must not take its place, and the other way round. */
+const shared = (k: Kind | SeenThing) => !(SEEN_THINGS as readonly string[]).includes(k)
 const LEAST = 0.2
 
 const overlap = (a: Area, b: Area): number => {

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const SETTINGS_VERSION = 5
+export const SETTINGS_VERSION = 6
 
 export const activityClass = z.enum(['work', 'neutral', 'distracting'])
 export type ActivityClass = z.infer<typeof activityClass>
@@ -172,7 +172,7 @@ export const settingsSchema = z.object({
       strikeLimit: z.number().int().min(0).max(20).default(2)
     }).prefault({}),
     thresholds: z.object({
-      phone: secs(2),
+      phone: secs(5),
       headDown: secs(20),
       offZone: secs(15),
       away: secs(30),
@@ -298,6 +298,12 @@ const steps: Record<number, (s: Json) => Json> = {
     const { ringPinch, ...rest } = mapping
     const unsure = Array.isArray(air['unsure']) ? { unsure: air['unsure'].map((x) => (x === 'ringPinch' ? 'pinkyPinch' : (x as unknown))) } : {}
     return { ...s, air: { ...air, ...unsure, mapping: ringPinch === undefined ? rest : { ...rest, pinkyPinch: ringPinch } } }
+  },
+  // 5: a look at the phone for three seconds is no scrolling.
+  5: (s) => {
+    const guard = isObject(s['guard']) ? s['guard'] : {}
+    const t = isObject(guard['thresholds']) ? guard['thresholds'] : {}
+    return t['phone'] === 2 ? { ...s, guard: { ...guard, thresholds: { ...t, phone: 5 } } } : s
   }
 }
 

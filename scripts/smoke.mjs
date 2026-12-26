@@ -1,4 +1,4 @@
-// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|face|fist|teach|own|teachPause|posture|lap|room|gaze|displays|lips|dictation|voice|guard|company|record|keys]
+// Runs every feature once in the simulator and checks what it did. Usage: npm run smoke [-- air|face|fist|teach|own|teachPause|posture|lap|scroll|room|gaze|displays|lips|dictation|voice|guard|company|record|keys]
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
@@ -245,6 +245,20 @@ const parts = {
     ok('a long one is noticed', (await session()).reason?.text.startsWith('Head down'), await session())
     await t.sim({ gazeY: 0.5, idle: false })
     ok('and forgiven when the head comes up', await until(async () => (await session()).state === 'FOCUSED'), [await session(), (await t.state()).air])
+  },
+  async scroll(t) {
+    const session = async () => (await t.state()).session
+    await t.call('session.start', { goal: 'Analysis 1, sheet 8', minutes: 50, mode: 'nudge', places: ['laptop'] })
+    await until(async () => (await session())?.state === 'FOCUSED')
+    await t.sim({ phone: true, hand: 'fist', idle: true })
+    await wait(2500)
+    await t.sim({ phone: false })
+    await wait(4500)
+    ok('a short look at the phone is let go', (await session()).step === 'none', await session())
+    await t.sim({ phone: true, scroll: true })
+    ok('a thumb that scrolls is named', await until(async () => (await session()).reason?.text === 'Scrolling on your phone', 25_000), await session())
+    await t.sim({ phone: false, scroll: false, hand: 'none', idle: false })
+    ok('and forgotten when the work goes on', await until(async () => (await session()).state === 'FOCUSED'), await session())
   },
   async lap(t) {
     // The lap lies further down than the tablet, and the simulated tablet is far to the left.

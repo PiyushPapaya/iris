@@ -560,6 +560,7 @@ function main(): void {
     if (sim) return
     watchPhysical(pill, (e) => {
       core.lastPhysical = core.now()
+      if (e.kind === 'mouse' && e.wheel) guard.onWheel()
       if (e.kind === 'key') core.lastKey = core.now()
       if (settings.features.air) air.onPhysical()
       if (e.kind === 'mouse' && e.down === 'left' && settings.features.gaze) gaze.onClick(actuator.cursor())

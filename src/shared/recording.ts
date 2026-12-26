@@ -106,6 +106,6 @@ export interface Watch {
   things: string[]
   /** Things Guard does not care about. */
   around: string[]
-  guard: { text: string; evidence: { text: string; seconds: number; limit: number }[] }
+  guard: { text: string; evidence: { text: string; seconds: number; /** Null: it only counts together with others. */ limit: number | null }[] }
   history: { at: number; text: string }[]
 }
