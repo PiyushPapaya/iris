@@ -52,6 +52,10 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - Until 26 December: EfficientDet-Lite2 looks for the phone and for bottle, cup, food, book, remote control and laptop at once. On 400 pictures it took another thing for a doubtful phone in 1 % instead of 15 % with the small model, found about as many phones, and needs twice the time per look (56 instead of 27 ms).
 - A cup, food or a book in the hand cancels weak signs only. A remote control does not, because phones are often called one.
 
+- Guard's captures go through `Shield.without` (`src/main/ui/shield.ts`), which hides every Iris window, asks Windows whether it does, waits for two redraws and only then captures. With the switch off, Iris is missing for about a third of a second from a screen recording whenever Guard looks, which was accepted.
+- With `--allow-capture` Guard sees Iris too, as before. It is only for photos of the design.
+- Menus that Chromium opens as windows of their own (the lists in Settings) are not protected and never were. They are only there while the user holds one open.
+
 ## Camera
 
 - Every use of the camera gets a fresh window. The old page stops the camera itself. If it does not within 1.5 s, its process is ended.

@@ -44,6 +44,7 @@ export function Settings({ go }: PageProps) {
         <h2>General</h2>
         <Setting name="Start with Windows" about="Works in the installed app."><Switch label="Start with Windows" on={x.general.startWithWindows} onChange={(v) => set('general.startWithWindows', v)} /></Setting>
         <Setting name="Reduced motion" about="Follows Windows. Turn on to always keep things still."><Switch label="Reduced motion" on={x.general.reducedMotion} onChange={(v) => set('general.reducedMotion', v)} /></Setting>
+        <Setting name="Hide Iris from screenshots" about="Off: Iris shows up in screenshots, recordings and shared screens, also the live view with your camera picture."><Switch label="Hide Iris from screenshots" on={x.general.hideFromCapture} onChange={(v) => set('general.hideFromCapture', v)} /></Setting>
         <Setting name="Developer values" about="Frame rate, latency and confidence under What Iris sees."><Switch label="Developer values" on={x.general.developer} onChange={(v) => set('general.developer', v)} /></Setting>
         <Setting name="Setup" about="Camera, calibration and first gestures again."><button className="btn" onClick={() => go('setup')}>Open</button></Setting>
       </section>
@@ -57,7 +58,7 @@ export function Settings({ go }: PageProps) {
       </section>
       <section>
         <h2>Your data</h2>
-        <Setting name="Journal" about="Numbers about your eyes, head and gestures and the names of the apps in use, every second of a session. Iris is improved with them. No pictures, sound, titles or text. Kept for 45 days."><Switch label="Journal" on={x.general.journal} onChange={(v) => set('general.journal', v)} /></Setting>
+        <Setting name="Journal" about="Numbers about your eyes, head and gestures and the names of the apps in use, every second of a session and every fifth second outside of one. Iris is improved with them. No pictures, sound, titles or text. Kept for 45 days."><Switch label="Journal" on={x.general.journal} onChange={(v) => set('general.journal', v)} /></Setting>
         <Setting name="Export" about="Settings, calibration, command templates, your hand signs, parked thoughts and session numbers in one file."><button className="btn" onClick={() => void call('data.export')}>Export</button></Setting>
         <Setting name="Recorded examples" about={gone ? 'Deleted.' : 'Landmark numbers of your hands and face from the live view recorder. No pictures.'}><button className="btn" onClick={() => void call('rec.run', 'delete').then(() => setGone(true))}>Delete</button></Setting>
         <Setting name="Delete all data" about={sure ? 'Removes all of that and restarts Iris. This cannot be undone.' : 'Everything listed above. Downloaded models stay.'}>

@@ -101,9 +101,10 @@ To keep it in Zen for good, let Mozilla sign it for your own use: create a free 
 
 ## Privacy
 
-- Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either, and screen checks cannot see it.
+- Camera, microphone and screenshots are processed on this laptop. The camera window hands on numbers, never pictures. The live view is this same window made visible, so the picture does not leave it either.
+- Screenshots, recordings and shared screens leave Iris out. Turn that off under Settings, General, to photograph Iris yourself; then the live view with your camera picture is visible to them too. Guard's own screen checks never see Iris: it hides its windows for that moment, and makes no picture if Windows does not confirm it.
 - Screenshots exist in memory only and are dropped after the check. None is taken while a password manager, a banking page, a private window or an app on your list is open and not minimized.
-- The journal: numbers about eyes, head and gestures and the names of the apps in use, every second of a session, in `%APPDATA%\Iris\journal`. No pictures, sound, window titles or typed text. Kept for 45 days. Turn it off under Settings, Your data. `npm run learn` reads it and says where Iris is weakest. It is not part of the export.
+- The journal: numbers about eyes, head and gestures and the names of the apps in use, every second of a session and every fifth second outside of one, in `%APPDATA%\Iris\journal`. No pictures, sound, window titles or typed text. Kept for 45 days. Turn it off under Settings, Your data. `npm run learn` reads it and says where Iris is weakest. It is not part of the export.
 - Stored: settings, calibration numbers, command templates and hand signs (landmark numbers), examples you recorded (landmark numbers), your own words, parked thoughts, what you taught about your head (numbers), results of every training, the dictation test with what was written instead of its 20 fixed sentences, and session statistics with app and site names. Export or delete it under Settings, Your data. Recorded examples are not part of the export.
 - The browser's session file also holds cookies and form data. Iris takes only the address and title of each tab, keeps them in memory during the session and writes none of it down.
 - Every window can only load `iris://` addresses. All other requests are cancelled. Tests check that the code that handles screenshots has no way to write files or open connections.
@@ -139,6 +140,7 @@ npm run replay                        # recordings through the engines, see abov
 node scripts/live.mjs file.mjpeg      # live view and recorder with the real models and a video file
 node scripts/dictate.mjs file.wav     # dictates a sound file through the whole program and times it
 npm run extension                     # browser extension in a real Chromium
+node scripts/shield.mjs file.mjpeg    # who sees Iris in a screenshot, and what Guard's own capture gets
 node scripts/block.mjs                # covers real test windows and asks Windows what lies on top
 npm run real -- file.mjpeg [--all]    # the real program for a minute: load, screenshots, screen model
 npm run bench:judge -- qwen3.5-2b 1024   # accuracy and speed of a screen model

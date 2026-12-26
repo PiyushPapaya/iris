@@ -137,6 +137,8 @@ export const settingsSchema = z.object({
     startWithWindows: z.boolean().default(false),
     reducedMotion: z.boolean().default(false),
     developer: z.boolean().default(false),
+    /** Whether screenshots, recordings and shared screens leave Iris out, see main/ui/shield.ts. */
+    hideFromCapture: z.boolean().default(true),
     /** Writes numbers about every session into the journal, see main/journal.ts. */
     journal: z.boolean().default(true)
   }).prefault({}),

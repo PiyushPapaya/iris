@@ -2,6 +2,7 @@ import { BrowserWindow, screen, type BrowserWindowConstructorOptions } from 'ele
 import { join } from 'node:path'
 import { APP_NAME } from '../../shared/app'
 import type { WindowRole } from '../../shared/ipc'
+import type { Shield } from './shield'
 
 /** The pill window is larger than the pill, so panels can grow out of it. Empty areas let clicks through. */
 export const PILL = { width: 760, height: 560 }
@@ -12,7 +13,7 @@ export class WindowFactory {
   /** Design reviews run beside the visible desktop, so they never cover it. */
   private readonly aside = process.env['IRIS_ASIDE'] ? 20_000 : 0
 
-  constructor(private readonly devUrl: string | null, private readonly icon: string, /** Hides Iris from screen captures, including its own. */ private readonly shield: boolean) {}
+  constructor(private readonly devUrl: string | null, private readonly icon: string, private readonly shield: Shield<BrowserWindow>) {}
 
   place(win: BrowserWindow, b: Electron.Rectangle): void {
     win.setBounds({ ...b, x: b.x + this.aside })
@@ -29,7 +30,7 @@ export class WindowFactory {
     win.on('closed', () => this.roles.delete(id))
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     win.webContents.on('will-navigate', (e) => e.preventDefault())
-    if (this.shield && !['vision', 'model', 'dev'].includes(role)) win.setContentProtection(true)
+    if (role !== 'model' && role !== 'dev') this.shield.add(win)
     void win.loadURL(`${this.devUrl ?? 'iris://app/index.html'}?role=${role}`)
     return win
   }

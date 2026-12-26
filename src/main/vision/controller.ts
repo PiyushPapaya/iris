@@ -117,8 +117,6 @@ export class VisionController {
   private show(win: BrowserWindow): void {
     if (process.env['IRIS_ASIDE']) win.setBounds({ x: 20_000, y: 0, width: 1536, height: 960 })
     else win.setFullScreen(true)
-    // Guard's screen checks must not see the camera picture.
-    if (!process.argv.includes('--allow-capture') && process.env['IRIS_ALLOW_CAPTURE'] !== '1') win.setContentProtection(true)
     win.setSkipTaskbar(false)
     if (process.env['IRIS_ASIDE']) win.showInactive()
     else win.show()

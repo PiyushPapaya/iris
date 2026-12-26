@@ -36,12 +36,13 @@ import { SpeechHost } from './speech/host'
 import { Journal } from './journal'
 import { Store } from './store'
 import { Tabs } from './tabs/controller'
+import { Shield } from './ui/shield'
 import { pillBounds, WindowFactory } from './ui/windows'
 import { applyFrame, sense, VisionController } from './vision/controller'
 import { realActuator, RecordingActuator, type Actuator } from './win32/actuator'
 import { rectToDip, type DisplayMap } from './win32/coords'
 import { watchPhysical } from './win32/physical'
-import { exclusiveFullscreen, frameOf, idleMs, isProtected, keyDown, listWindows, pixelsPerCm } from './win32/windows'
+import { exclusiveFullscreen, frameOf, idleMs, isProtected, keyDown, leftOut, listWindows, pixelsPerCm, redrawn } from './win32/windows'
 
 const argv = process.argv
 /** Newer results stand further back in the list. */
@@ -71,8 +72,7 @@ function main(): void {
   setupSession(roots, devUrl)
 
   const store = new Store(app.getPath('userData'))
-  const windows = new WindowFactory(devUrl, join(art, 'icon.ico'), !CAPTURE_ALLOWED)
-
+  
   // Core --------------------------------------------------------------------
 
   const readDisplays = (): DisplayMap[] => {
@@ -87,6 +87,8 @@ function main(): void {
     return [a, { ...a, id: -1, dip: { ...a.dip, x: a.dip.x + a.dip.width }, physical: { ...a.physical, x: a.physical.x + a.physical.width } }]
   }
   const settings = store.settings()
+  const shield = new Shield<BrowserWindow>(CAPTURE_ALLOWED, () => settings.general.hideFromCapture, (w) => leftOut(Number(w.getNativeWindowHandle().readBigInt64LE(0))), redrawn)
+  const windows = new WindowFactory(devUrl, join(art, 'icon.ico'), shield)
   if (SIM) {
     settings.general.setupDone = true
     settings.general.developer = true
@@ -221,7 +223,7 @@ function main(): void {
   const chosenSpeech = () => installed(FIXED_SPEECH_MODEL) && (settings.dictation.language !== 'auto' || !installed(SPEECH_MODEL)) ? FIXED_SPEECH_MODEL : SPEECH_MODEL
   const speechHost = new SpeechHost(() => speechModel(chosenSpeech()))
   const tabs = new Tabs(['zen/Profiles', 'Mozilla/Firefox/Profiles'].map((p) => join(app.getPath('appData'), p)))
-  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : captureScreens, saveSettings, () => readWindows(), tabs)
+  const guard = new GuardController(core, store, { judge: sim ?? new LocalJudge(judgeHost) }, sim ? sim.capture : (width) => shield.without(() => captureScreens(width)), saveSettings, () => readWindows(), tabs)
   const installed = (id: string) => state.models.some((m) => m.id === id && m.installed)
 
   const vision: VisionController = new VisionController(core, () => windows.hidden('vision'), () => {
@@ -1017,6 +1019,7 @@ function main(): void {
     for (const k of Object.keys(clean) as (keyof Settings)[]) Object.assign(settings, { [k]: clean[k] })
     saveSettings()
     if (keys[0] === 'hotkeys') register()
+    shield.sync()
     if (path === 'guard.modelId') judgeHost.stop()
     syncAll()
   }

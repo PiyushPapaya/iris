@@ -151,6 +151,12 @@ export function cursorPos(): { x: number; y: number } {
   w.GetCursorPos(small)
   return { x: small.readInt32LE(0), y: small.readInt32LE(4) }
 }
+/** Whether Windows leaves this window of our own out of every capture (WDA_EXCLUDEFROMCAPTURE). */
+export const leftOut = (hwnd: number): boolean => w.GetWindowDisplayAffinity(hwnd, small) && small.readUInt32LE(0) === 0x11
+/** Waits until Windows has put the screen together twice, so a change made before is on it. Does not block. */
+export async function redrawn(): Promise<void> {
+  for (let i = 0; i < 2; i++) await new Promise<void>((done) => w.DwmFlush.async(() => done()))
+}
 export const keyDown = (vk: number) => (w.GetAsyncKeyState(vk) & 0x8000) !== 0
 
 /** Physical pixels per centimetre of the primary display. */

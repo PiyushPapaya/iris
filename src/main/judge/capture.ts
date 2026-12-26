@@ -14,7 +14,10 @@ export const mayCapture = (windows: Pick<WindowInfo, 'process' | 'title' | 'stat
 
 const pixels = (i: NativeImage): Shot => ({ data: i.toBitmap(), ...i.getSize() })
 
-/** Every display, in memory only. Iris windows are excluded by content protection. */
+/**
+ * Every display, in memory only. It must run inside `Shield.without`, which hides every window of Iris, the live view with
+ * the camera picture included, also when the user lets other programs see them.
+ */
 export async function captureScreens(width: number): Promise<{ shots: Shot[]; hash: Uint8Array }> {
   const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width, height: width } })
   const images = sources.map((s) => s.thumbnail).filter((i) => !i.isEmpty())
