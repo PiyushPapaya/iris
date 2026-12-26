@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
+import names from '../assets/models/things_fine.json'
 import { buildSurface, GazeModel, hasRay, type GazeProfile, type Spot } from '../src/engine/gaze'
 import { gazeFeatures } from '../src/engine/synth'
 import { rayOf } from '../src/renderer/vision/features'
 import { Calm, cutOf, joints, same, type Joint } from '../src/renderer/vision/fine'
 import { faceCut } from '../src/renderer/vision/look'
-import { read } from '../src/renderer/vision/spot'
+import { namesOf, read, WORDS } from '../src/renderer/vision/spot'
 
 const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
 const PX = 40
@@ -146,17 +147,27 @@ describe('calm hand points', () => {
 
 describe('things in the picture', () => {
   const NAMES = 366
+  const kinds = namesOf({ 1: 'Person', 51: 'Couch', 62: 'Cell Phone', 244: 'Tablet', 282: 'Notepaper', 317: ' Calculator' })
   const area = { x: 100, y: 50, w: 640, h: 360 }
   const answer = (...found: [name: number, p: number, box: number[]][]) => {
     const scores = new Float32Array(found.length * NAMES).fill(-8)
     found.forEach(([name, p], i) => (scores[i * NAMES + name] = Math.log(p / (1 - p))))
-    return read(scores, found.flatMap((f) => f[2]), NAMES, area)
+    return read(scores, found.flatMap((f) => f[2]), NAMES, area, kinds)
   }
   it('names what lies there, in pixels of the whole picture', () => {
     const [phone, paper, ...rest] = answer([62, 0.9, [0.5, 0.5, 0.1, 0.2]], [282, 0.6, [0.2, 0.8, 0.2, 0.2]], [1, 0.99, [0.5, 0.5, 1, 1]], [62, 0.1, [0.9, 0.9, 0.1, 0.1]])
     expect(phone).toMatchObject({ kind: 'phone', x: 388, y: 194, w: 64, h: 72 })
     expect(paper!.kind).toBe('paper')
     expect(rest).toEqual([])
+  })
+  it('keeps things for Guard and things that are only shown apart, but a calculator is no phone', () => {
+    expect(answer([62, 0.5, [0.5, 0.5, 0.3, 0.4]], [51, 0.9, [0.5, 0.5, 0.31, 0.4]]).map((x) => x.kind).sort()).toEqual(['couch', 'phone'])
+    expect(answer([62, 0.5, [0.5, 0.5, 0.3, 0.4]], [317, 0.7, [0.5, 0.5, 0.31, 0.4]]).map((x) => x.kind)).toEqual(['calculator'])
+  })
+  it('knows every word it asks the network for', () => {
+    expect(Object.values(names).length).toBe(NAMES)
+    const known = new Set(Object.values(names).map((x) => x.trim()))
+    expect(Object.values(WORDS).flat().filter((w) => !known.has(w))).toEqual([])
   })
   it('gives one place one name, tablet or phone', () => {
     expect(answer([62, 0.5, [0.5, 0.5, 0.3, 0.4]], [244, 0.7, [0.5, 0.51, 0.31, 0.4]]).map((x) => x.kind)).toEqual(['tablet'])

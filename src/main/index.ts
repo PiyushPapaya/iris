@@ -31,7 +31,7 @@ import { ALSO, ANSWERS_SAID, type Target } from '../engine/commands'
 import { download, FIXED_SPEECH_MODEL, isInstalled, MODELS, SPEECH_MODEL } from './models/store'
 import { registerScheme, setupSession, type Roots } from './protocol'
 import { Simulator } from './sim/sim'
-import { FACE_NAMES, THING_NAMES } from '../shared/labels'
+import { FACE_NAMES, SEEN_NAMES, THING_NAMES } from '../shared/labels'
 import { Recorder } from './recorder/controller'
 import { RecordingFiles } from './recorder/files'
 import { SpeechController } from './speech/controller'
@@ -205,7 +205,9 @@ function main(): void {
         state.air.practice = false
         teacher.close()
         if (speechTest.active) speechTest.close()
+        room.close()
         air.sync()
+        vision.sync()
       })
       if (page) win.webContents.once('did-finish-load', () => setTimeout(() => !win.isDestroyed() && win.webContents.send('nav', page), 200))
     } else {
@@ -249,7 +251,8 @@ function main(): void {
       // While the eyes are set up the graphics chip belongs to them.
       hands: state.calibration || room.busy ? 0 : airOn || (state.teach && !state.paused && !state.suspended) || speech.needsHands || vision.viewing ? EVERY_PICTURE : maybePhone ? 10 : 0,
       body: vision.viewing ? 8 : session || airOn ? 5 : 0,
-      phone: maybePhone || vision.viewing ? 3 : session ? 1 : 0,
+      // A phone has to be named within a second. While somebody types or uses the mouse it does not matter yet.
+      phone: maybePhone ? 4 : vision.viewing || (session && core.idleMs() > 1000) ? 3 : session ? 1 : 0,
       // With the line of sight, pictures without it only tell about the lids. Reading the line of sight takes 45 ms of the graphics chip, so it runs only as often as somebody notices.
       look: state.calibration || room.busy ? 30 : !gazeOn && !vision.viewing ? 0 : settings.gaze.tracker || vision.viewing ? 10 : state.onBattery ? 3 : 5
     }
@@ -669,7 +672,7 @@ function main(): void {
       map: room.map(),
       look: core.live.room.thing ? `${core.live.room.thing} in your hand` : core.live.room.place ? (state.room.places.find((p) => p.id === core.live.room.place)?.name ?? '') : !state.gaze.calibrated ? `Unknown. Your displays are not set up${state.room.places.length > 0 ? '' : ', and no place in the room is'}.` : core.live.spot ? (state.gaze.surfaces.find((s) => s.id === core.live.spot!.id)?.name ?? '') : core.live.zone ? 'Somewhere else' : core.live.look ? 'Not clear: a display or device is not calibrated' : 'Eyes not visible',
       body: sits(core.live.body), face: looks(),
-      phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
+      phone: { seen: core.live.phone, score: core.live.signalConfidence.phone }, things: core.live.things.map((x) => `${THING_NAMES[x.kind]}, ${Math.round(x.score * 100)} %${x.held ? ', in your hand' : ''}`), around: [...new Set(core.live.around)].map((x) => SEEN_NAMES[x]), guard: { text: said, evidence: v ? guard.engine.evidence() : [] }, history: observer.history
     }
   }
   let n = 0
@@ -682,6 +685,7 @@ function main(): void {
       const s = sim ? null : exclusiveFullscreen() ? ('fullscreen' as const) : null
       if (s !== state.suspended) {
         state.suspended = s
+        if (s) room.close()
         air.sync()
         vision.sync()
         dirty = true

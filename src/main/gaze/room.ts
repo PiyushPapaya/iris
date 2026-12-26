@@ -21,6 +21,7 @@ const LEAN = 8
 const WANDER = 7
 export const PLACES_MOST = 12
 const ROUNDS = 10
+const IDLE_MS = 180_000
 const HELD_MS = 1500
 const SIDES = ['middle', 'left', 'right'] as const
 
@@ -45,6 +46,7 @@ export class RoomController {
   private places: RoomPlace[]
   private tests: RoomTest[]
   private run: Run | null = null
+  private touched = 0
   private readonly sense = new SightSense()
   private sight: Sight | null = null
   private hands: { t: number; all: HandPoints[] } = { t: -1e9, all: [] }
@@ -108,6 +110,7 @@ export class RoomController {
   }
   private start(base: Run['base'], asked: Run['asked'] = []): void {
     this.run = { kind: asked.length > 0 ? 'test' : 'place', base, asked, index: 0, since: null, rows: [], looks: [], said: [], answers: [], problem: null, over: false }
+    this.touched = this.core.now()
     this.publish()
   }
   /** Names places and displays in a random order. */
@@ -133,6 +136,7 @@ export class RoomController {
     const r = this.run
     if (!r || r.since !== null) return
     if (r.over) return this.close()
+    this.touched = this.core.now()
     Object.assign(r, { since: this.core.now(), rows: [], said: [], problem: null })
     this.publish()
   }
@@ -178,6 +182,8 @@ export class RoomController {
 
   tick(): void {
     const r = this.run
+    // Nobody is there any more. The camera must not stay busy for it.
+    if (r && !r.over && r.since === null && this.core.now() - this.touched > IDLE_MS) return this.close()
     if (!r || r.since === null) return
     const past = this.core.now() - r.since - AWAY_MS
     if (past < LOOK_MS || (r.rows.length < FEWEST && past < LOOK_MS * LONGER)) return

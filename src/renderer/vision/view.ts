@@ -1,5 +1,5 @@
 import { FaceLandmarker } from '@mediapipe/tasks-vision'
-import { THING_NAMES } from '../../shared/labels'
+import { SEEN_NAMES, THING_NAMES } from '../../shared/labels'
 import { neck, SEEN } from '../../engine/body'
 import type { Body, Thing, VisionFrame } from '../../shared/signals'
 import { drawHand } from './skin'
@@ -65,7 +65,7 @@ const IRIS = [468, 473]
 const MOVING = 0.00012
 const AHEAD_MS = 160
 /** Models run at different rates, so the last result of each stays until the next one. `aim` is the line of sight, right and down, 0 into the camera. */
-const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[]; body: { at: number; now: Body; speed: [number, number][] } | null } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [], body: null }
+const seen: { face: P[] | null; plain: NonNullable<VisionFrame['face']> | null; aim: number[] | null; hands: NonNullable<VisionFrame['hands']>; phones: Box[]; things: Thing[]; around: NonNullable<VisionFrame['around']>; body: { at: number; now: Body; speed: [number, number][] } | null } = { face: null, plain: null, aim: null, hands: [], phones: [], things: [], around: [], body: null }
 
 /** Takes over what a network found. It is drawn on the pictures from now on. */
 export function take(f: Partial<VisionFrame>, outline?: P[] | null, phones?: Box[]): void {
@@ -87,6 +87,7 @@ export function take(f: Partial<VisionFrame>, outline?: P[] | null, phones?: Box
     }) }
   }
   if (f.things !== undefined) seen.things = f.things
+  if (f.around !== undefined) seen.around = f.around
 }
 
 /** Draws every picture of the camera, with the last answer of each network. */
@@ -162,6 +163,16 @@ export function drawPicture(frame: VideoFrame | null): void {
   } else if (!frame && seen.plain) path(circle(seen.plain.x * H, seen.plain.y * H, (seen.plain.size * H) * 0.4, (seen.plain.size * H) / 2), true)
   // A hand that is seen badly or only guessed is drawn faintly. Iris learns nothing from it.
   for (const h of seen.hands) drawHand(g, h.points, H, h.guessed ? 0 : h.sure === undefined ? 1 : 0.3 + h.sure)
+  // What is only shown is only written, without a box over half the picture.
+  g.font = `400 ${13 * u}px 'Geist Variable', sans-serif`
+  for (const { name, box } of seen.around) {
+    const text = SEEN_NAMES[name]
+    const [x, y] = [(box[0] + box[2] / 2) * H - g.measureText(text).width / 2, (box[1] + Math.min(box[3] / 2, 0.12)) * H]
+    g.fillStyle = 'rgba(0,0,0,0.6)'
+    g.fillText(text, x + u, y + u)
+    g.fillStyle = 'rgba(255,255,255,0.85)'
+    g.fillText(text, x, y)
+  }
   const p = seen.phones[0]
   const named: [string, number, number[]][] = [...seen.things.map((x): [string, number, number[]] => [THING_NAMES[x.kind], x.score, x.box]), ...(p && p[4] >= 0.35 ? [['Phone', p[4], p] as [string, number, number[]]] : [])]
   for (const [name, score, box] of named) {

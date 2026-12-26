@@ -107,6 +107,7 @@ function Now({ w }: { w: Watch | null }) {
       <p>{w.phone.seen === null ? 'Not checked right now' : w.phone.seen ? `In the picture, ${p} % sure` : p >= 10 ? `Not sure enough, ${p} %. It counts from 50 %` : 'Not in the picture'}</p>
       <h2>Things</h2>
       <p>{w.things.length > 0 ? w.things.join('. ') : 'Nothing that Iris knows: bottle, cup, food, book, remote control, laptop'}</p>
+      {w.around.length > 0 && <p className="dim">Also there, without any effect: {w.around.join(', ')}</p>}
       <h2>Guard</h2>
       <p>{w.guard.text}</p>
       {w.guard.evidence.length > 0 && <ul className="checks">{w.guard.evidence.map((e) => <li key={e.text} data-ok={e.seconds > 0}>{e.text}<span>{e.seconds} of {e.limit} s</span></li>)}</ul>}

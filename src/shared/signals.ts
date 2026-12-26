@@ -22,6 +22,10 @@ export const THINGS = {
   laptop: ['laptop', 'keyboard', 'mouse']
 } as const satisfies Record<string, readonly string[]>
 export type ThingKind = keyof typeof THINGS
+/** Things that are only shown. Guard never hears of them, so a sofa in the picture changes nothing. The first ones do not move. */
+export const STILL = ['couch', 'tv', 'chair', 'bed', 'desk', 'lamp', 'plant', 'cabinet', 'clock', 'whiteboard', 'picture', 'speaker'] as const
+export const SEEN_THINGS = [...STILL, 'headphones', 'glasses', 'watch', 'pen', 'calculator', 'backpack', 'camera'] as const
+export type SeenThing = (typeof SEEN_THINGS)[number]
 
 const seenFace = z.object({
   confidence: num,
@@ -63,7 +67,9 @@ export const visionFrame = z.object({
   /** `inHand` is missing when no hand was looked for. */
   phone: z.object({ visible: z.boolean(), confidence: num, inHand: z.boolean().optional(), /** Like the boxes of the things. */ box: z.tuple([num, num, num, num]).optional() }).optional(),
   /** Everything else that was recognized with the phone. `box` is x, y, width, height in units of the image height. */
-  things: z.array(z.object({ kind: z.enum(Object.keys(THINGS) as [ThingKind, ...ThingKind[]]), score: num, held: z.boolean(), box: z.tuple([num, num, num, num]) })).max(12).optional()
+  things: z.array(z.object({ kind: z.enum(Object.keys(THINGS) as [ThingKind, ...ThingKind[]]), score: num, held: z.boolean(), box: z.tuple([num, num, num, num]) })).max(12).optional(),
+  /** Only for the live view, see `SEEN_THINGS`. */
+  around: z.array(z.object({ name: z.enum(SEEN_THINGS), score: num, box: z.tuple([num, num, num, num]) })).max(20).optional()
 })
 /** `undefined` means "model did not run on this frame"; `null` or [] means "ran and found nothing". */
 export type VisionFrame = z.infer<typeof visionFrame>

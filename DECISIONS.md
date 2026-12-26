@@ -178,3 +178,11 @@ Choices the spec left open, or where the plan had to change. Newest facts win ov
 - A display wins over a place behind it. A phone in the hand wins over a display only when the line of sight goes right through it.
 - Places are kept away from Guard. Looking out of the window is thinking, not slacking.
 - Where a thing in the hand is follows from the size of the hand, 9.5 cm from the wrist to the middle knuckle.
+
+## Things
+
+- The numbers of the names come from the list its makers published (`assets/models/things_fine.json`). It is in the repository because the camera window may not load anything over the network.
+- A calculator and a phone share a place in the picture, the surer name wins. All other things that are only shown never hide a thing that Guard uses.
+- 640 x 352 found a few more phones but cost three pictures of the hand per second. Dropped.
+- Things that are only shown are written into the live view without a box. A box around a sofa would cover half the picture.
+- When nobody touched keyboard and mouse for a second, Iris looks for a phone three times per second instead of once.

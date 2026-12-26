@@ -164,7 +164,7 @@ export class VisionController {
     this.core.changed()
   }
   private clearLive(): void {
-    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], held: null, body: { slouch: null, lean: null, reach: null }, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
+    Object.assign(this.core.live, { gaze: null, look: null, zone: null, spot: null, face: null, phone: null, phoneLike: false, inHand: null, headDown: null, thumb: false, habit: null, things: [], around: [], held: null, body: { slouch: null, lean: null, reach: null }, pinch: 0, fps: 0, hand: { present: false, engageProgress: 0 } })
   }
 
   /** A camera that is on but silent means a stuck driver or a hung page. */
@@ -211,6 +211,7 @@ export function applyFrame(core: Core, f: VisionFrame): void {
   if (f.hands !== undefined) l.signalConfidence.hands = Math.max(0, ...f.hands.map((h) => h.score))
   if (f.phone !== undefined) l.signalConfidence.phone = f.phone.confidence
   if (f.things !== undefined) l.things = f.things
+  if (f.around !== undefined) l.around = f.around.map((x) => x.name)
   sense.frame(f, core.now(), core.now() - core.lastPhysical < 500)
   if (f.body !== undefined) sitting.add(f.body, f.face ?? seat, core.now(), core.now() - core.lastPhysical < 500)
   if (f.face !== undefined) seat = f.face && f.face.confidence > 0.5 ? { x: f.face.x, y: f.face.y, size: f.face.size } : null

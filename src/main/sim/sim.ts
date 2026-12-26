@@ -130,6 +130,7 @@ export class Simulator implements ScreenJudge {
       hands: i.hand === 'none' ? [] : [hand(i.hand, i.handX), ...(i.second ? [hand(i.hand, i.secondX)] : [])],
       phone: { visible: i.phone, confidence: i.phone ? 0.8 : 0.05 },
       ...(i.face ? { body: [[0.62, 0.72, 1], [1.16, 0.72, 1], [0.56, 0.98, 0.9], [1.22, 0.98, 0.9], [0.6, 1.2, 0.1], i.hand === 'none' ? [1.2, 1.2, 0.1] : [i.handX, i.handY + 0.1, 0.9], [0.74, 1.4, 0], [1.04, 1.4, 0]] as Body } : { body: null }),
+      around: i.idle ? [] : [{ name: 'chair', score: 0.6, box: [0.1, 0.5, 0.3, 0.4] }],
       things: i.held === 'none' ? [] : [{ kind: i.held, score: 0.7, held: true, box: [0.6, 0.6, 0.15, 0.25] }]
     }
   }

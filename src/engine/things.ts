@@ -24,6 +24,8 @@ const near = (a: ThingBox, b: ThingBox) => overlap(a, b) > 0.2 || Math.hypot(a[0
 
 export class ThingTracker<K extends string> {
   private tracks: Track<K>[] = []
+  /** Things that stand in the room are remembered longer than things in a hand. */
+  constructor(private readonly misses = MISSES) {}
 
   reset(): void {
     this.tracks = []
@@ -44,9 +46,9 @@ export class ThingTracker<K extends string> {
       // What was outside the closer look is not gone.
       if (area && !(x > area[0] && x < area[0] + area[2] && y > area[1] && y < area[1] + area[3])) continue
       t.missed++
-      t.score *= 0.8
+      if (this.misses === MISSES) t.score *= 0.8
     }
-    this.tracks = this.tracks.filter((t) => t.missed < MISSES)
+    this.tracks = this.tracks.filter((t) => t.missed < this.misses)
     for (const f of free) this.tracks.push({ ...f, looks: 1, missed: 0, heldAt: f.held ? now : -1e9 })
     const all = this.tracks.filter((t) => t.looks > 1 || t.score >= CLEAR).sort((a, b) => b.score - a.score)
     // Two names for one place: the one that was surer over time stays.

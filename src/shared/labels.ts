@@ -1,5 +1,5 @@
 import type { FaceSign, GestureAction, GestureId, GuardMode, HandSign, Place } from './settings'
-import type { ThingKind } from './signals'
+import type { SeenThing, ThingKind } from './signals'
 
 export const MODES: [GuardMode, string, string][] = [
   ['nudge', 'Nudge', 'Only a reminder in the pill.'],
@@ -34,6 +34,10 @@ export const FACE_NAMES: Record<FaceSign, [name: string, how: string]> = {
   longBlink: ['Long blink', 'Both eyes closed for a second. It counts when you open them.']
 }
 export const THING_NAMES: Record<ThingKind, string> = { tablet: 'Tablet', paper: 'Paper', drink: 'Bottle or cup', food: 'Food', book: 'Book', remote: 'Remote control', laptop: 'Laptop' }
+export const SEEN_NAMES: Record<SeenThing, string> = {
+  couch: 'Sofa', tv: 'TV or monitor', chair: 'Chair', bed: 'Bed', desk: 'Desk or table', lamp: 'Lamp', plant: 'Plant', cabinet: 'Cabinet or shelf', clock: 'Clock', whiteboard: 'Whiteboard', picture: 'Picture', speaker: 'Speaker',
+  headphones: 'Headphones', glasses: 'Glasses', watch: 'Watch', pen: 'Pen', calculator: 'Calculator', backpack: 'Backpack', camera: 'Camera'
+}
 export const ACTION_NAMES: Record<GestureAction, string> = {
   click: 'Click', rightClick: 'Right click', middleClick: 'Middle click', scroll: 'Scroll', previousApp: 'Previous app', nextApp: 'Next app',
   back: 'Back', forward: 'Forward', pageUp: 'Page up', pageDown: 'Page down', taskView: 'Task view', showDesktop: 'Show desktop', freeze: 'Freeze cursor', wheel: 'Quick wheel', zoom: 'Zoom', none: 'Nothing'

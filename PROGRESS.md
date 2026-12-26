@@ -314,6 +314,25 @@ These people turned the head but did not lean, and everything was done on one da
 
 Found on the way: MediaPipe takes a laptop camera for a wider one than it is and puts everybody too close. On 2,975 pictures of 15 people the factor was 1.5. Iris uses that and corrects it with your own setup of the displays.
 
+### Milestone 7: things
+
+19 more names (sofa, TV or monitor, chair, bed, desk, lamp, plant, cabinet, clock, whiteboard, picture, speaker, headphones, glasses, watch, pen, calculator, backpack, camera). They are only shown. They travel in a field of their own that Guard does not read. Things that stand still are remembered for about half a minute. With a hint, or when a hand comes up, three of four looks go closely at the hand.
+
+264 COCO pictures of people, input as wide as a camera picture, found above 0.4:
+
+| | 512 x 288, kept | 640 x 352 |
+|---|---|---|
+| Phones | 33 of 75 | 37 of 75 |
+| Bottles and cups | 82 of 111 | 90 of 111 |
+| TV, sofa, chair, bed | 6/6, 12/17, 32/59, 5/10 | 6/6, 11/17, 33/59, 6/10 |
+| Remote controls called a phone | 1 of 30 | 3 of 30 |
+| In the program: hands per second | 17.8 | 14.7 |
+| In the program: looks for things per second | 2.0 | 1.8 |
+
+The larger size takes too much from the hands and calls more remote controls a phone, so it was dropped. Both speeds were measured beside Piyush's running Iris, which takes a part of the graphics chip.
+
+How fast a phone is named, 12 phone pictures that appear one after the other in the real program: 8 were named, most within 0.5 seconds, the slowest after 1.3. The other 4 stayed at 0.33 to 0.39 for the network, which is a hint but no name. COCO has no calculators, so a calculator next to a phone is only tested with made-up answers.
+
 ### Needs Piyush
 
 1. Restart Iris. It still runs the old code.

@@ -104,6 +104,8 @@ export interface Watch {
   phone: { seen: boolean | null; score: number }
   /** What else is in the picture, in words. */
   things: string[]
+  /** Things Guard does not care about. */
+  around: string[]
   guard: { text: string; evidence: { text: string; seconds: number; limit: number }[] }
   history: { at: number; text: string }[]
 }

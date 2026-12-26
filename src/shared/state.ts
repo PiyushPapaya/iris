@@ -2,7 +2,7 @@ import type { LessonId } from '../engine/lesson'
 import type { RoomKind } from '../engine/room'
 import type { RecorderView } from './recording'
 import type { DeviceKind, GestureId, GuardMode, LipCommand, Place, Settings, StudyTime } from './settings'
-import type { Thing, ThingKind, CameraStatus, Point, Rect, Verdict, Zone } from './signals'
+import type { SeenThing, Thing, ThingKind, CameraStatus, Point, Rect, Verdict, Zone } from './signals'
 
 export type GuardState = 'FOCUSED' | 'DRIFTING' | 'SLACKING' | 'AWAY' | 'BREAK' | 'UNKNOWN'
 export type GuardStep = 'none' | 'nudge' | 'dim' | 'block'
@@ -187,6 +187,8 @@ export interface Live {
   phone: boolean | null; phoneLike: boolean; inHand: boolean | null; headDown: boolean | null; thumb: boolean; habit: number | null
   /** What else the camera recognizes, best first, and what of it is in the hand. */
   things: Thing[]; held: ThingKind | null
+  /** Things that are only shown. */
+  around: SeenThing[]
   /** How the person sits, see engine/body.ts. Weak signs. */
   body: { slouch: boolean | null; lean: boolean | null; reach: boolean | null }
   fps: number

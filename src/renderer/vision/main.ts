@@ -1,7 +1,7 @@
 import { FilesetResolver, GestureRecognizer, ObjectDetector, type ObjectDetectorResult } from '@mediapipe/tasks-vision'
 import { FACE_POINTS, RECOGNIZED, SHAPES, type RecFrame } from '../../shared/recording'
 import type { CameraStatus, VisionFrame, VisionRates } from '../../shared/signals'
-import { THINGS, type ThingKind } from '../../shared/signals'
+import { SEEN_THINGS, STILL, THINGS, type SeenThing, type ThingKind } from '../../shared/signals'
 import { CalmBody, POSE_POINTS, SEEN, Sides } from '../../engine/body'
 import { Keep } from '../../engine/keep'
 import { ThingTracker } from '../../engine/things'
@@ -61,6 +61,8 @@ const FINE_MS = 60
 const FIND_MS = 150
 const SIGHT_MS = 150
 const SPOT_MS = 300
+/** A sofa does not walk away: this many looks at the whole picture have to miss it, about half a minute. */
+const STILL_MISSES = 40
 /** With no hand in sight for a while, looking for one this often is enough. */
 const SEARCH = 12
 const SEARCH_AFTER_MS = 3000
@@ -260,6 +262,11 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
   let handSeen = performance.now()
   let quickAt = -1e9
   const tracker = new ThingTracker<Kind>()
+  const seenThings = new ThingTracker<SeenThing>()
+  const stillThings = new ThingTracker<SeenThing>(STILL_MISSES)
+  /** Something might be a phone, or a hand just came up: the next look goes there. */
+  let hint = false
+  let handThere = false
   let turn = 0
   const calm = new Calm()
   const keep = new Keep()
@@ -455,8 +462,15 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
     ran('phone', ms, p.t0)
     const score = found[0]?.[4] ?? 0
     const now = all.filter((x) => x.score >= (spots.hopeless || spotMs >= SPOT_MS ? 0.3 : 0.4)).map((x) => ({ kind: x.kind, score: x.score, held: (hands ?? []).some((h) => touches([...box(x), 0], h)), box: box(x) }))
-    const kept = tracker.add(now, closely ? box(area) : null, p.t0)
+    const where = closely ? box(area) : null
+    const of = <K extends string>(kinds: readonly K[]) => now.filter((x): x is typeof x & { kind: K } => (kinds as readonly string[]).includes(x.kind))
+    const kept = tracker.add(of(['phone', ...(Object.keys(THINGS) as ThingKind[])]), where, p.t0)
+    // From close up the edge of a sofa may look like anything.
+    const still = closely ? stillThings.add([], [0, 0, 0, 0], p.t0) : stillThings.add(of(STILL), null, p.t0)
+    const around = [...seenThings.add(of(SEEN_THINGS.filter((k) => !(STILL as readonly string[]).includes(k))), where, p.t0), ...still].map(({ kind, score, box }) => ({ name: kind, score, box })).slice(0, 20)
+    hint = score >= 0.2 && score < 0.5
     const out: Partial<VisionFrame> = {
+      around,
       things: kept.flatMap(({ kind, ...x }) => (kind === 'phone' ? [] : [{ kind, ...x }])).slice(0, 12),
       phone: { visible: score >= 0.5, confidence: score, ...(found[0] ? { box: found[0].slice(0, 4) as [number, number, number, number] } : {}), ...(hands && found[0] ? { inHand: hands.some((x) => touches(found[0]!, x)) } : {}) }
     }
@@ -559,7 +573,10 @@ async function read(track: MediaStreamTrack, mine: number): Promise<void> {
       if (maySpot || (p && !spotter && due('phone'))) {
         last.phone = t0
         // A phone is small in the whole picture, so every second look goes closely at a hand.
-        const close = ++phoneTurn % 2 === 0 ? lastHands[(phoneTurn / 2) % Math.max(1, lastHands.length)] : undefined
+        // With a hint three of four looks go there.
+        const nearer = ++phoneTurn % 2 === 0 || ((hint || (lastHands.length > 0 && !handThere)) && phoneTurn % 4 !== 1)
+        handThere = lastHands.length > 0
+        const close = nearer ? lastHands[(phoneTurn >> 1) % Math.max(1, lastHands.length)] : undefined
         const [W, H] = [frame.displayWidth, frame.displayHeight]
         const area = close ? around(close, W, H) : { x: 0, y: 0, w: W, h: H }
         const own = h ? lastHands : null
